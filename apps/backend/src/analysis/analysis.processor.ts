@@ -19,6 +19,15 @@ const STALE_PROCESSING_MS = 15 * 60_000;
 const MAX_ERROR_LENGTH = 2000;
 
 /**
+ * Failed jobs keep their audio fragment so they can be retried, but failures do not count toward the
+ * monthly limit. Without a bound, a user could fill the database by uploading files that always fail.
+ * Only the newest few failed fragments per user are kept, and none older than FAILED_PAYLOAD_TTL_MS.
+ */
+export const FAILED_PAYLOADS_KEPT_PER_USER = 10;
+export const FAILED_PAYLOAD_TTL_MS = 24 * 60 * 60_000;
+const FAILED_PAYLOAD_SWEEP_MS = 60 * 60_000;
+
+/**
  * In-process consumer of the Postgres-backed analysis queue.
  * Jobs are claimed with FOR UPDATE SKIP LOCKED, so several backend instances can run safely.
  */
@@ -26,6 +35,7 @@ const MAX_ERROR_LENGTH = 2000;
 export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly logger = new Logger(AnalysisProcessor.name);
     private timer: NodeJS.Timeout | null = null;
+    private sweepTimer: NodeJS.Timeout | null = null;
     private inFlight = 0;
     private ticking = false;
     private readonly concurrency: number;
@@ -52,12 +62,52 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
     async onModuleInit(): Promise<void> {
         if (!this.enabled) return;
         await this.requeueStale();
+        await this.dropExpiredFailedPayloads();
         this.timer = setInterval(() => void this.tick(), this.pollIntervalMs);
+        this.sweepTimer = setInterval(
+            () => void this.dropExpiredFailedPayloads(),
+            FAILED_PAYLOAD_SWEEP_MS
+        );
     }
 
     onModuleDestroy(): void {
         if (this.timer) clearInterval(this.timer);
+        if (this.sweepTimer) clearInterval(this.sweepTimer);
         this.timer = null;
+        this.sweepTimer = null;
+    }
+
+    /** Frees the audio of failed jobs older than FAILED_PAYLOAD_TTL_MS (they can no longer be retried). */
+    private async dropExpiredFailedPayloads(): Promise<void> {
+        try {
+            await this.dataSource.query(
+                `UPDATE analysis_jobs SET payload = NULL
+                 WHERE status = 'failed' AND payload IS NOT NULL
+                   AND finished_at < now() - ($1 || ' milliseconds')::interval`,
+                [String(FAILED_PAYLOAD_TTL_MS)]
+            );
+        } catch (error) {
+            this.logger.warn(`Failed-payload cleanup failed: ${String(error)}`);
+        }
+    }
+
+    /** Keeps the audio of only the user's newest FAILED_PAYLOADS_KEPT_PER_USER failed jobs. */
+    private async dropExcessFailedPayloads(userId: string): Promise<void> {
+        try {
+            await this.dataSource.query(
+                `UPDATE analysis_jobs SET payload = NULL
+                 WHERE user_id = $1 AND status = 'failed' AND payload IS NOT NULL
+                   AND id NOT IN (
+                       SELECT id FROM analysis_jobs
+                       WHERE user_id = $1 AND status = 'failed' AND payload IS NOT NULL
+                       ORDER BY finished_at DESC NULLS LAST
+                       LIMIT $2
+                   )`,
+                [userId, FAILED_PAYLOADS_KEPT_PER_USER]
+            );
+        } catch (error) {
+            this.logger.warn(`Failed-payload cleanup failed: ${String(error)}`);
+        }
     }
 
     /** Jobs left in "processing" by a crashed instance go back to the queue. */
@@ -152,6 +202,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
             const message = error instanceof Error ? error.message : String(error);
             this.logger.warn(`Job ${job.id} failed: ${message}`);
             await this.fail(job.id, message, Date.now() - started);
+            await this.dropExcessFailedPayloads(job.userId);
         }
 
         await this.notifyIfQueueEmpty(job.userId);
