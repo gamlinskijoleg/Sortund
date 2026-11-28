@@ -29,6 +29,10 @@ concurrency:
     group: pipeline-${{ github.event.pull_request.number || github.sha }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Least privilege for GITHUB_TOKEN; jobs that need more ask for it explicitly (android-release).
+permissions:
+    contents: read
+
 env:
     # Backend URL baked into the app (public HTTPS through Tailscale Funnel).
     # Can be overridden with the repository variable EXPO_PUBLIC_API_URL.
@@ -70,7 +74,7 @@ jobs:
             - uses: actions/checkout@v7
 
             - name: Install pnpm
-              uses: pnpm/action-setup@v6
+              uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
             - name: Setup Node.js
               uses: actions/setup-node@v6
@@ -79,7 +83,7 @@ jobs:
                   cache: "pnpm"
 
             - name: Setup uv (for Python)
-              uses: astral-sh/setup-uv@v7
+              uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
               with:
                   enable-cache: true
                   cache-dependency-glob: "apps/ai-worker/uv.lock"
@@ -137,7 +141,7 @@ jobs:
                   echo "name=1.0.$CODE" >> "$GITHUB_OUTPUT"
 
             - name: Install pnpm
-              uses: pnpm/action-setup@v6
+              uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
             - name: Setup Node.js
               uses: actions/setup-node@v6
@@ -152,7 +156,7 @@ jobs:
                   java-version: 17
 
             - name: Setup Gradle (with cache)
-              uses: gradle/actions/setup-gradle@v4
+              uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
             - name: Install dependencies
               run: pnpm install --frozen-lockfile
@@ -160,7 +164,7 @@ jobs:
             # Most of the build time is C++ compilation of native modules (Reanimated, Worklets,
             # gesture handler, Expo modules…). ccache keeps compiled objects between runs.
             - name: Setup ccache
-              uses: hendrikmuhs/ccache-action@v1.2
+              uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
               with:
                   key: android-arm64
                   max-size: 2G
@@ -174,21 +178,14 @@ jobs:
 
             # Release key from repository secrets. Without it the APK is signed with the debug key
             # (still installable, but updates must then keep using the debug key).
+            # The passwords are passed only to the Gradle step below — not through $GITHUB_ENV, which
+            # would expose them to every later step, including third-party actions' post steps.
             - name: Prepare signing key
               env:
                   KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-                  KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-                  KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-                  KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
               run: |
                   if [ -n "$KEYSTORE_BASE64" ]; then
                     echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-                    {
-                      echo "SORTUND_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
-                      echo "SORTUND_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-                      echo "SORTUND_KEY_ALIAS=$KEY_ALIAS"
-                      echo "SORTUND_KEY_PASSWORD=$KEY_PASSWORD"
-                    } >> "$GITHUB_ENV"
                     echo "Signing with the release key"
                   else
                     echo "::warning::ANDROID_KEYSTORE_BASE64 is not set — signing with the debug key"
@@ -197,6 +194,11 @@ jobs:
             - name: Build release APK
               working-directory: apps/frontend/android
               env:
+                  # with-release-signing.js switches to the release key only when the path is set.
+                  SORTUND_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && format('{0}/release.jks', runner.temp) || '' }}
+                  SORTUND_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+                  SORTUND_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+                  SORTUND_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
                   NODE_ENV: production
                   # Picked up by CMake (>= 3.17) for every native module.
                   CMAKE_C_COMPILER_LAUNCHER: ccache
@@ -209,6 +211,10 @@ jobs:
               run: |
                   ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --build-cache --no-daemon
                   ccache --show-stats
+
+            - name: Remove signing key
+              if: always()
+              run: rm -f "$RUNNER_TEMP/release.jks"
 
             - name: Rename APK
               run: |
@@ -242,7 +248,7 @@ jobs:
                   path: dist
 
             - name: Publish GitHub release
-              uses: softprops/action-gh-release@v2
+              uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
               with:
                   tag_name: android-v${{ env.VERSION_NAME }}
                   name: Sortund ${{ env.VERSION_NAME }}
@@ -264,15 +270,15 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
-            - uses: docker/setup-buildx-action@v4
-            - uses: docker/login-action@v4
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   username: ${{ secrets.DOCKERHUB_USERNAME }}
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
             # Pushed only as :<sha>; :latest is moved after a healthy deploy.
             # Context is the repo root so pnpm workspace deps are available.
             - name: Build and push
-              uses: docker/build-push-action@v7
+              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
               with:
                   context: .
                   file: ./apps/backend/Dockerfile
@@ -289,7 +295,7 @@ jobs:
             cancel-in-progress: false
         steps:
             - name: Connect to Tailscale
-              uses: tailscale/github-action@v4
+              uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
               with:
                   oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
                   oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
@@ -369,8 +375,8 @@ jobs:
                       fi
                       exit 1
 
-            - uses: docker/setup-buildx-action@v4
-            - uses: docker/login-action@v4
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   username: ${{ secrets.DOCKERHUB_USERNAME }}
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -390,13 +396,13 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
-            - uses: docker/setup-buildx-action@v4
-            - uses: docker/login-action@v4
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   username: ${{ secrets.DOCKERHUB_USERNAME }}
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
             - name: Build and push
-              uses: docker/build-push-action@v7
+              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
               with:
                   context: ./apps/ai-worker
                   push: true
@@ -412,7 +418,7 @@ jobs:
             cancel-in-progress: false
         steps:
             - name: Connect to Tailscale
-              uses: tailscale/github-action@v4
+              uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
               with:
                   oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
                   oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
@@ -471,8 +477,8 @@ jobs:
                       fi
                       exit 1
 
-            - uses: docker/setup-buildx-action@v4
-            - uses: docker/login-action@v4
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   username: ${{ secrets.DOCKERHUB_USERNAME }}
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
