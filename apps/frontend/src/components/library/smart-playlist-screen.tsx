@@ -33,7 +33,7 @@ import type {
 } from "../../data/types";
 import { useT, useValueLabel, type TranslationKey } from "../../i18n";
 import { collectFacets } from "../../library/filters";
-import { emptyRules, evaluateSmartPlaylist } from "../../library/smart";
+import { emptyRules, evaluateSmartPlaylist, hasSetConditions } from "../../library/smart";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
@@ -242,7 +242,7 @@ export default function SmartPlaylistScreen() {
             case "tag":
                 return [...new Set(library.flatMap((x) => x.tags ?? []))];
             case "artist":
-                return [...new Set(library.map((x) => x.artist))];
+                return [...new Set(library.map((x) => x.artist).filter(Boolean))];
             default:
                 return [];
         }
@@ -301,7 +301,8 @@ export default function SmartPlaylistScreen() {
         }
         router.back();
     };
-    const canSave = !!name.trim() && rules.groups.length > 0;
+    // A playlist without a filled-in condition would never contain anything.
+    const canSave = !!name.trim() && hasSetConditions(rules);
     const matchOptions = [
         { value: "all" as const, label: t("smart.all") },
         { value: "any" as const, label: t("smart.any") },

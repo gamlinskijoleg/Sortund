@@ -80,7 +80,8 @@ export default function LibraryScreen() {
     const [createOpen, setCreateOpen] = useState(false);
     const [name, setName] = useState("");
 
-    const favourites = useMemo(() => tracks.filter((x) => x.isFavourite).length, [tracks]);
+    // Same source as the Favourites list, which keeps favourited hidden duplicates.
+    const favourites = useMemo(() => allTracks.filter((x) => x.isFavourite).length, [allTracks]);
     const byId = useMemo(() => new Map(allTracks.map((x) => [x.assetId, x])), [allTracks]);
 
     const onImport = async () => {
@@ -184,7 +185,11 @@ export default function LibraryScreen() {
                 {playlists.map((p) => {
                     const items =
                         p.isSmart && p.rules
-                            ? evaluateSmartPlaylist(tracks, p.rules, { limit: p.limitCount })
+                            ? evaluateSmartPlaylist(tracks, p.rules, {
+                                  sortBy: p.sortBy,
+                                  sortDir: p.sortDir,
+                                  limit: p.limitCount,
+                              })
                             : p.trackIds.map((id) => byId.get(id)).filter((x) => !!x);
                     return (
                         <Pressable

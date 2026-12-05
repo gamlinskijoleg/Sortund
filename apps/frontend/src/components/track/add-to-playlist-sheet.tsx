@@ -78,35 +78,54 @@ export function AddToPlaylistSheet({
                     <MaterialCommunityIcons name="plus" size={22} color={theme.inverseText} />
                 </Pressable>
             </View>
-            {playlists.map((p) => (
-                <Pressable
-                    key={p.id}
-                    accessibilityRole="button"
-                    onPress={() => add(p.id, p.name)}
-                    style={({ pressed }) => ({
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 12,
-                        paddingVertical: 8,
-                        paddingHorizontal: 4,
-                        borderRadius: 12,
-                        backgroundColor: pressed ? theme.surface : "transparent",
-                    })}
-                >
-                    <Mosaic uris={p.trackIds.slice(0, 4).map((id) => artwork.get(id))} size={48} />
-                    <View style={{ flex: 1 }}>
-                        <Text
-                            style={{ color: theme.text, fontSize: 15, fontWeight: "500" }}
-                            numberOfLines={1}
-                        >
-                            {p.name}
-                        </Text>
-                        <Text style={{ color: theme.textSubtle, fontSize: 13, marginTop: 2 }}>
-                            {t("common.tracks", { n: p.trackIds.length })}
-                        </Text>
-                    </View>
-                </Pressable>
-            ))}
+            {playlists.map((p) => {
+                const added = assetIds.every((id) => p.trackIds.includes(id));
+                return (
+                    <Pressable
+                        key={p.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled: added }}
+                        accessibilityHint={added ? t("playlist.alreadyAdded") : undefined}
+                        disabled={added}
+                        onPress={() => add(p.id, p.name)}
+                        style={({ pressed }) => ({
+                            opacity: added ? 0.5 : 1,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 12,
+                            paddingVertical: 8,
+                            paddingHorizontal: 4,
+                            borderRadius: 12,
+                            backgroundColor: pressed ? theme.surface : "transparent",
+                        })}
+                    >
+                        <Mosaic
+                            uris={p.trackIds.slice(0, 4).map((id) => artwork.get(id))}
+                            size={48}
+                        />
+                        <View style={{ flex: 1 }}>
+                            <Text
+                                style={{ color: theme.text, fontSize: 15, fontWeight: "500" }}
+                                numberOfLines={1}
+                            >
+                                {p.name}
+                            </Text>
+                            <Text style={{ color: theme.textSubtle, fontSize: 13, marginTop: 2 }}>
+                                {added
+                                    ? t("playlist.alreadyAdded")
+                                    : t("common.tracks", { n: p.trackIds.length })}
+                            </Text>
+                        </View>
+                        {added && (
+                            <MaterialCommunityIcons
+                                name="check"
+                                size={22}
+                                color={theme.textSubtle}
+                            />
+                        )}
+                    </Pressable>
+                );
+            })}
         </Sheet>
     );
 }

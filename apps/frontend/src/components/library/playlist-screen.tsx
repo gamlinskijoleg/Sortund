@@ -17,7 +17,8 @@ import {
     type MenuItem,
 } from "../ui/primitives";
 import { MINI_PLAYER_SPACE } from "../music/mini-player";
-import { openTrack, playQueue } from "../music/music-home-screen";
+import { openTrack } from "../../navigation/routes";
+import { playQueue } from "../../player/play-queue";
 import { useListeningTime, useT } from "../../i18n";
 import { evaluateSmartPlaylist } from "../../library/smart";
 import { exportPlaylist } from "../../library/m3u-io";
@@ -43,7 +44,7 @@ export function CollectionHeader({
     return (
         <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
             <View style={styles.hero}>
-                <View style={styles.heroCover}>
+                <View style={[styles.heroCover, { shadowColor: theme.shadow }]}>
                     <Mosaic
                         uris={tracks.slice(0, 4).map((x) => x.artwork)}
                         size={132}
@@ -91,7 +92,7 @@ export function CollectionHeader({
                     icon="play"
                     label={t("home.playAll")}
                     disabled={!tracks.length}
-                    onPress={() => playQueue(tracks, 0)}
+                    onPress={() => playQueue(tracks, 0, false)}
                     style={{ flex: 1 }}
                 />
                 <AppButton
@@ -336,7 +337,6 @@ const styles = StyleSheet.create({
     hero: { flexDirection: "row", alignItems: "flex-end", gap: 16 },
     heroCover: {
         elevation: 12,
-        shadowColor: "#000",
         shadowOpacity: 0.4,
         shadowRadius: 20,
         shadowOffset: { width: 0, height: 10 },

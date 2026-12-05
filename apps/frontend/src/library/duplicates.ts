@@ -1,4 +1,5 @@
 import type { MusicTrack } from "../data/types";
+import { compareText } from "./filters";
 import { pathFromUri } from "./music-folder";
 
 /**
@@ -61,7 +62,7 @@ function compareCopies(a: MusicTrack, b: MusicTrack): number {
     return (
         depth(a) - depth(b) ||
         (a.addedAt ?? 0) - (b.addedAt ?? 0) ||
-        pathFromUri(a.sourceUri).localeCompare(pathFromUri(b.sourceUri))
+        compareText(pathFromUri(a.sourceUri), pathFromUri(b.sourceUri))
     );
 }
 
@@ -93,7 +94,7 @@ export function findDuplicates(tracks: MusicTrack[]): {
         groups.push({ primary: copies[0]!, copies });
         for (const copy of copies.slice(1)) hidden.add(copy.assetId);
     }
-    groups.sort((x, y) => x.primary.title.localeCompare(y.primary.title));
+    groups.sort((x, y) => compareText(x.primary.title, y.primary.title));
 
     return {
         visible: hidden.size ? tracks.filter((t) => !hidden.has(t.assetId)) : tracks,

@@ -61,10 +61,14 @@ export const usePlaylistStore = create<PlaylistState>((set, get) => {
             return playlist;
         },
 
+        // No-op edits are not written: a newer updatedAt would win sync against real edits elsewhere.
         update: (id, changes) => {
             const current = find(id);
             if (!current) return;
-            persist({ ...current, ...changes, updatedAt: Date.now() });
+            const changed = (Object.keys(changes) as (keyof typeof changes)[]).some(
+                (key) => JSON.stringify(current[key]) !== JSON.stringify(changes[key])
+            );
+            if (changed) persist({ ...current, ...changes, updatedAt: Date.now() });
         },
 
         remove: (id) => {
@@ -75,9 +79,15 @@ export const usePlaylistStore = create<PlaylistState>((set, get) => {
         addTracks: (id, assetIds) => {
             const current = find(id);
             if (!current) return;
-            const trackIds = [...current.trackIds];
-            for (const a of assetIds) if (!trackIds.includes(a)) trackIds.push(a);
-            persist({ ...current, trackIds, updatedAt: Date.now() });
+            const added = assetIds.filter(
+                (a, i) => !current.trackIds.includes(a) && assetIds.indexOf(a) === i
+            );
+            if (added.length === 0) return;
+            persist({
+                ...current,
+                trackIds: [...current.trackIds, ...added],
+                updatedAt: Date.now(),
+            });
         },
 
         removeTrack: (id, assetId) => {

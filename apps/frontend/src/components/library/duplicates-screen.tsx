@@ -5,7 +5,8 @@ import { AppScreen } from "../app-screen";
 import { TrackListItem } from "../shared/track-list-item";
 import { EmptyState, TopBar } from "../ui/primitives";
 import { MINI_PLAYER_SPACE } from "../music/mini-player";
-import { openTrack, playQueue } from "../music/music-home-screen";
+import { openTrack } from "../../navigation/routes";
+import { playQueue } from "../../player/play-queue";
 import { useT } from "../../i18n";
 import { folderOf } from "../../library/duplicates";
 import { usePlayerStore } from "../../store/usePlayerStore";
@@ -23,7 +24,6 @@ export default function DuplicatesScreen() {
     const sections = groups.map((g) => ({
         key: g.primary.contentHash ?? g.primary.assetId,
         title: g.primary.title,
-        artist: g.primary.artist,
         data: g.copies,
     }));
 
