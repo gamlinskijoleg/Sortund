@@ -4,9 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { TamaguiProvider, Theme } from "tamagui";
 
-import appTamaguiConfig from "../tamagui.config";
 import { MusicBottomNav } from "../components/music/music-bottom-nav";
 import { MiniPlayer } from "../components/music/mini-player";
 import { initPlayer } from "../player/music-player";
@@ -63,21 +61,17 @@ export default function RootLayout() {
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
             <SafeAreaProvider>
-                <TamaguiProvider config={appTamaguiConfig} defaultTheme={scheme}>
-                    <Theme name={scheme}>
-                        <StatusBar style={scheme === "dark" ? "light" : "dark"} />
-                        <Stack
-                            screenOptions={{
-                                headerShown: false,
-                                contentStyle: { backgroundColor: theme.background },
-                                animation: "fade",
-                            }}
-                        />
-                        <MiniPlayer />
-                        <MusicBottomNav />
-                        <UpdateSheet />
-                    </Theme>
-                </TamaguiProvider>
+                <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+                <Stack
+                    screenOptions={{
+                        headerShown: false,
+                        contentStyle: { backgroundColor: theme.background },
+                        animation: "fade",
+                    }}
+                />
+                <MiniPlayer />
+                <MusicBottomNav />
+                <UpdateSheet />
             </SafeAreaProvider>
         </GestureHandlerRootView>
     );
