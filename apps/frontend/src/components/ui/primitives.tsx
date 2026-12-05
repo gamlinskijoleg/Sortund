@@ -440,6 +440,7 @@ export function PopoverMenu({
                         top: insets.top + top,
                         backgroundColor: theme.elevated,
                         borderColor: theme.surfaceStrong,
+                        shadowColor: theme.shadow,
                     },
                 ]}
             >
@@ -951,7 +952,6 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         padding: 6,
         elevation: 12,
-        shadowColor: "#000",
         shadowOpacity: 0.35,
         shadowRadius: 20,
         shadowOffset: { width: 0, height: 10 },

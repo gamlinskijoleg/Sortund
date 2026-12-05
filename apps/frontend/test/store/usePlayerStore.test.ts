@@ -1,6 +1,5 @@
-import { usePlayerStore } from "../../src/store/usePlayerStore";
+import { upNext, usePlayerStore } from "../../src/store/usePlayerStore";
 import type { MusicTrack } from "../../src/data/music";
-import { AudioPlayer } from "expo-audio";
 
 // Mock the tracks data
 const mockTracks: MusicTrack[] = [
@@ -38,7 +37,10 @@ describe("usePlayerStore", () => {
             currentIndex: -1,
             activeTrack: null,
             playerInstance: null,
-            isPlaying: false,
+            playRequest: 0,
+            shuffle: false,
+            repeat: "all",
+            originalTracks: [],
             libraryTracks: [],
             isLibraryLoading: true,
             hasSynced: false,
@@ -46,24 +48,20 @@ describe("usePlayerStore", () => {
     });
 
     describe("setQueue", () => {
-        it("should set the queue and start playing by default", () => {
+        it("sets the queue and requests playback", () => {
             usePlayerStore.getState().setQueue(mockTracks, 0);
 
             const state = usePlayerStore.getState();
             expect(state.tracks).toEqual(mockTracks);
             expect(state.currentIndex).toBe(0);
             expect(state.activeTrack).toEqual(mockTracks[0]);
-            expect(state.isPlaying).toBe(true);
+            expect(state.playRequest).toBe(1);
         });
 
-        it("should set the queue but not start playing if shouldPlay is false", () => {
-            usePlayerStore.getState().setQueue(mockTracks, 1, false);
-
-            const state = usePlayerStore.getState();
-            expect(state.tracks).toEqual(mockTracks);
-            expect(state.currentIndex).toBe(1);
-            expect(state.activeTrack).toEqual(mockTracks[1]);
-            expect(state.isPlaying).toBe(false);
+        it("requests playback again when the same track is selected again", () => {
+            usePlayerStore.getState().setQueue(mockTracks, 1);
+            usePlayerStore.getState().setQueue(mockTracks, 1);
+            expect(usePlayerStore.getState().playRequest).toBe(2);
         });
     });
 
@@ -77,99 +75,108 @@ describe("usePlayerStore", () => {
         });
 
         it("should play the next track and loop to the start", () => {
-            usePlayerStore.getState().setQueue(mockTracks, 2, false);
+            usePlayerStore.getState().setQueue(mockTracks, 2);
             usePlayerStore.getState().playNext();
 
             const state = usePlayerStore.getState();
             expect(state.currentIndex).toBe(0);
             expect(state.activeTrack).toEqual(mockTracks[0]);
-            expect(state.isPlaying).toBe(true);
+            expect(state.playRequest).toBe(2);
+        });
+
+        it("stops at the end of the queue with repeat off", () => {
+            usePlayerStore.setState({ repeat: "off" });
+            usePlayerStore.getState().setQueue(mockTracks, 2);
+            usePlayerStore.getState().playNext();
+
+            const state = usePlayerStore.getState();
+            expect(state.currentIndex).toBe(2);
+            expect(state.playRequest).toBe(1);
         });
     });
 
     describe("playPrevious", () => {
         it("should play the previous track and loop to the end", () => {
-            usePlayerStore.getState().setQueue(mockTracks, 0, false);
+            usePlayerStore.getState().setQueue(mockTracks, 0);
             usePlayerStore.getState().playPrevious();
 
             const state = usePlayerStore.getState();
             expect(state.currentIndex).toBe(2);
             expect(state.activeTrack).toEqual(mockTracks[2]);
-            expect(state.isPlaying).toBe(true);
-        });
-    });
-
-    describe("togglePlayPause", () => {
-        it("should pause if currently playing the same track", () => {
-            const pauseMock = jest.fn();
-            const playMock = jest.fn();
-            const mockPlayerInstance: Partial<AudioPlayer> = {
-                playing: true,
-                pause: pauseMock,
-                play: playMock,
-            };
-
-            usePlayerStore.setState({
-                playerInstance: mockPlayerInstance as AudioPlayer,
-                activeTrack: mockTracks[0],
-            });
-            usePlayerStore.getState().togglePlayPause(mockTracks[0]!);
-
-            const state = usePlayerStore.getState();
-            expect(pauseMock).toHaveBeenCalled();
-            expect(state.isPlaying).toBe(false);
-        });
-
-        it("should play if currently paused", () => {
-            const pauseMock = jest.fn();
-            const playMock = jest.fn();
-            const mockPlayerInstance: Partial<AudioPlayer> = {
-                playing: false,
-                pause: pauseMock,
-                play: playMock,
-            };
-
-            usePlayerStore.setState({
-                playerInstance: mockPlayerInstance as AudioPlayer,
-                activeTrack: mockTracks[0],
-            });
-            usePlayerStore.getState().togglePlayPause(mockTracks[0]!);
-
-            const state = usePlayerStore.getState();
-            expect(playMock).toHaveBeenCalled();
-            expect(state.isPlaying).toBe(true);
-        });
-
-        it("should update activeTrack if a new track is toggled", () => {
-            const pauseMock = jest.fn();
-            const playMock = jest.fn();
-            const mockPlayerInstance: Partial<AudioPlayer> = {
-                playing: false,
-                pause: pauseMock,
-                play: playMock,
-            };
-
-            usePlayerStore.setState({
-                playerInstance: mockPlayerInstance as AudioPlayer,
-                activeTrack: mockTracks[0],
-            });
-            usePlayerStore.getState().togglePlayPause(mockTracks[1]!);
-
-            const state = usePlayerStore.getState();
-            expect(state.activeTrack).toEqual(mockTracks[1]);
-            expect(playMock).toHaveBeenCalled();
-            expect(state.isPlaying).toBe(true);
+            expect(state.playRequest).toBe(2);
         });
     });
 
     describe("selectTrackById", () => {
         it("should select the correct track", () => {
-            usePlayerStore.getState().setQueue(mockTracks, 0, false);
+            usePlayerStore.getState().setQueue(mockTracks, 0);
             usePlayerStore.getState().selectTrackById("2");
 
             const state = usePlayerStore.getState();
             expect(state.currentIndex).toBe(1);
             expect(state.activeTrack).toEqual(mockTracks[1]);
+        });
+    });
+
+    describe("upNext", () => {
+        const ids = (tracks: MusicTrack[]) => tracks.map((t) => t.assetId);
+
+        it("wraps around to the start of the queue when the queue repeats", () => {
+            expect(ids(upNext(mockTracks, 1, "all"))).toEqual(["3", "1"]);
+            expect(ids(upNext(mockTracks, 1, "one"))).toEqual(["3", "1"]);
+        });
+
+        it("lists only the remaining tracks with repeat off, as playback stops at the end", () => {
+            expect(ids(upNext(mockTracks, 1, "off"))).toEqual(["3"]);
+            expect(upNext(mockTracks, 2, "off")).toEqual([]);
+        });
+
+        it("is empty for an empty queue", () => {
+            expect(upNext([], -1, "all")).toEqual([]);
+        });
+    });
+
+    describe("handleTrackFinished", () => {
+        it("replays with repeat one, stops at the end with repeat off, otherwise advances", () => {
+            usePlayerStore.getState().setQueue(mockTracks, 2);
+            usePlayerStore.setState({ repeat: "one" });
+            expect(usePlayerStore.getState().handleTrackFinished()).toBe("replay");
+            usePlayerStore.setState({ repeat: "off" });
+            expect(usePlayerStore.getState().handleTrackFinished()).toBe("stop");
+            expect(usePlayerStore.getState().currentIndex).toBe(2);
+            usePlayerStore.setState({ repeat: "all" });
+            expect(usePlayerStore.getState().handleTrackFinished()).toBe("next");
+            expect(usePlayerStore.getState().currentIndex).toBe(0);
+        });
+    });
+
+    describe("toggleShuffle", () => {
+        it("keeps the current track first and restores the original order when switched off", () => {
+            usePlayerStore.getState().setQueue(mockTracks, 1);
+            usePlayerStore.getState().toggleShuffle();
+            let state = usePlayerStore.getState();
+            expect(state.tracks[0]).toBe(mockTracks[1]);
+            expect(state.currentIndex).toBe(0);
+            expect(state.playRequest).toBe(1); // the playing track is not restarted
+
+            usePlayerStore.getState().toggleShuffle();
+            state = usePlayerStore.getState();
+            expect(state.tracks).toEqual(mockTracks);
+            expect(state.currentIndex).toBe(1);
+        });
+    });
+
+    describe("setLibraryTracks", () => {
+        it("refreshes the unshuffled queue too, so turning shuffle off keeps edited data", () => {
+            usePlayerStore.setState({ shuffle: false, originalTracks: [] });
+            usePlayerStore.getState().setQueue(mockTracks, 0);
+            usePlayerStore.getState().toggleShuffle();
+            const edited = mockTracks.map((t) => ({ ...t, title: `${t.title} (edited)` }));
+            usePlayerStore.getState().setLibraryTracks(edited);
+            usePlayerStore.getState().toggleShuffle();
+
+            const titles = usePlayerStore.getState().tracks.map((t) => t.title);
+            expect(titles).toEqual(edited.map((t) => t.title));
         });
     });
 });

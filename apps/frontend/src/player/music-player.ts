@@ -1,45 +1,50 @@
-import { AudioPlayer, createAudioPlayer, AudioModule } from "expo-audio";
-import { Image, ImageSourcePropType } from "react-native";
-import { getArtwork } from "react-native-audio-metadata";
-import { saveBase64ArtworkAsync } from "@/utils/file-utils";
 import {
-    enableMediaControls,
-    Command,
-    updatePlaybackState,
-    PlaybackState,
+    createAudioPlayer,
+    setAudioModeAsync,
+    type AudioPlayer,
+    type AudioStatus,
+} from "expo-audio";
+import {
     addListener,
-    MediaControlEvent,
+    Command,
+    enableMediaControls,
+    PlaybackState,
     updateMetadata,
-    MediaMetadata,
+    updatePlaybackState,
+    type MediaControlEvent,
 } from "expo-media-control";
+import { Image, type ImageSourcePropType } from "react-native";
 import type { MusicTrack } from "../data/types";
-import { onPlaybackStatus, restartSession } from "./listening-tracker";
-import { usePlayerStore } from "@/store/usePlayerStore";
+import { t } from "../i18n";
+import { artistLabel } from "../library/track-utils";
+import { usePlayerStore } from "../store/usePlayerStore";
 import { log } from "@/utils/logger";
+import { onPlaybackStatus, restartSession } from "./listening-tracker";
 
-let initialized = false;
-let playbackToken = 0;
-let currentMediaMetadata: MediaMetadata | null = null;
+/** How often the player reports progress (progress bars, listening history). */
+const STATUS_INTERVAL_MS = 250;
+/** A position this far from where the notification expects it means the user seeked. */
+const SEEK_TOLERANCE_S = 1;
 
-let onNextTrackHandler: (() => void) | null = null;
-let onPreviousTrackHandler: (() => void) | null = null;
+/** Notification cover for tracks without one. */
+const fallbackArtworkUri = Image.resolveAssetSource(
+    require("../../assets/icon.png") as ImageSourcePropType
+)?.uri;
 
-let lastTrack: MusicTrack | null = null;
+let sessionConfigured = false;
 
-const iconSource = require("../../assets/icon.png") as ImageSourcePropType;
-const resolvedAsset = Image.resolveAssetSource(iconSource);
-const fallbackArtworkUrl = resolvedAsset?.uri?.startsWith("data:") ? undefined : resolvedAsset?.uri;
-
-async function configureAudioMode() {
-    if (initialized) return;
+/** Background playback and the media notification; retried with the next track if it failed. */
+async function configureSession() {
+    if (sessionConfigured) return;
     try {
-        await AudioModule.setAudioModeAsync({
+        await setAudioModeAsync({
             playsInSilentMode: true,
             shouldPlayInBackground: true,
-            interruptionMode: "doNotMix",
+            // Exclusive, non-transient focus: another music app stops and does not resume
+            // by itself when we pause ("doNotMix" is transient focus since SDK 58).
+            interruptionMode: "doNotMixPersistent",
             shouldRouteThroughEarpiece: false,
         });
-
         await enableMediaControls({
             capabilities: [
                 Command.PLAY,
@@ -50,297 +55,145 @@ async function configureAudioMode() {
             ],
             compactCapabilities: [Command.PREVIOUS_TRACK, Command.PLAY, Command.NEXT_TRACK],
         });
-
-        initialized = true;
-        log.debug("Player: AudioMode & MediaControls configured successfully");
+        sessionConfigured = true;
     } catch (error) {
-        log.warn("Player: Failed to configure AudioMode/MediaControls", error);
+        log.warn("Player: failed to configure the audio session", error);
     }
 }
 
-export function setTrackNavigationCallbacks(onNext: () => void, onPrev: () => void) {
-    onNextTrackHandler = onNext;
-    onPreviousTrackHandler = onPrev;
+/** What the notification was last told. It extrapolates the position itself while playing. */
+let reported: { state: PlaybackState; position: number; rate: number; at: number } | null = null;
+
+/** Updates the notification on play/pause/buffering, rate changes and seeks — not on every tick. */
+function reportPlaybackState(status: AudioStatus) {
+    const state = status.isBuffering
+        ? PlaybackState.BUFFERING
+        : status.playing
+          ? PlaybackState.PLAYING
+          : PlaybackState.PAUSED;
+    const now = Date.now();
+    if (reported && reported.state === state && reported.rate === status.playbackRate) {
+        const advanced =
+            state === PlaybackState.PLAYING ? ((now - reported.at) / 1000) * reported.rate : 0;
+        if (Math.abs(status.currentTime - (reported.position + advanced)) < SEEK_TOLERANCE_S) {
+            return;
+        }
+    }
+    reported = { state, position: status.currentTime, rate: status.playbackRate, at: now };
+    updatePlaybackState(state, status.currentTime, status.playbackRate).catch((error) => {
+        log.warn("Player: failed to update the notification state", error);
+    });
 }
 
-export async function playTrack(track: MusicTrack) {
-    await configureAudioMode();
-
-    const playerUri = track.sourceUri.includes("%") ? track.sourceUri : encodeURI(track.sourceUri);
-    const currentToken = ++playbackToken;
-
-    if (track.artwork && typeof track.artwork === "string" && track.artwork.startsWith("data:")) {
-        const cachedFileUri = saveBase64ArtworkAsync(
-            track.artwork,
-            track.assetId || `unknown_${Date.now()}`
-        );
-        if (cachedFileUri) track.artwork = cachedFileUri;
-        else track.artwork = undefined;
+function playTrack(player: AudioPlayer, track: MusicTrack) {
+    void configureSession(); // no-op once it succeeded
+    restartSession(); // every play request is a new listen, also of the same track
+    reported = null;
+    try {
+        // Scanned URIs are already encoded; rows from very old versions may hold raw paths.
+        const uri = track.sourceUri.includes("%") ? track.sourceUri : encodeURI(track.sourceUri);
+        // ExoPlayer starts as soon as the new source is prepared; no delay is needed.
+        player.replace({ uri });
+        player.play();
+    } catch (error) {
+        log.error("Player: failed to start the track", error);
+        return;
     }
 
-    const artworkUri = track.artwork || fallbackArtworkUrl || "";
-
-    const mediaControlMetadata: MediaMetadata = {
+    // Covers are files (extracted at scan time, downloaded after analysis). Databases of very
+    // old versions may still hold inline `data:` images, too large to hand to the system.
+    const artwork =
+        track.artwork && !track.artwork.startsWith("data:") ? track.artwork : fallbackArtworkUri;
+    // Sent after play(): the notification must not delay the audio.
+    updateMetadata({
         title: track.title,
-        artist: track.artist,
-        album: track.album || "",
-        artwork: { uri: artworkUri },
+        artist: artistLabel(track, t),
+        album: track.album ?? "",
+        artwork: artwork ? { uri: artwork } : undefined,
         duration: track.duration / 1000,
         elapsedTime: 0,
-    };
-
-    currentMediaMetadata = mediaControlMetadata;
-
-    try {
-        await updateMetadata(mediaControlMetadata);
-    } catch (metaError) {
-        log.warn("Player: Failed to update MediaControl metadata", metaError);
-    }
-
-    let activePlayer = usePlayerStore.getState().playerInstance;
-
-    try {
-        if (!activePlayer) {
-            log.debug("Player: Creating player instance on-demand (fallback)");
-            activePlayer = createAudioPlayer({ uri: playerUri }, { updateInterval: 250 });
-            usePlayerStore.getState().setPlayerInstance(activePlayer);
-            setupNotificationListeners();
-            setupPlaybackStatusListener(activePlayer);
-        } else {
-            activePlayer.replace({ uri: playerUri });
-        }
-
-        setTimeout(() => {
-            if (activePlayer) {
-                activePlayer.play();
-            }
-        }, 50);
-
-        if (!track.artwork) {
-            let cleanMetadataUri = track.sourceUri;
-            if (cleanMetadataUri.startsWith("file://")) {
-                cleanMetadataUri = cleanMetadataUri.replace("file://", "");
-            }
-            cleanMetadataUri = decodeURIComponent(cleanMetadataUri);
-
-            const playerForArtwork = activePlayer;
-
-            getArtwork(cleanMetadataUri)
-                .then(async (artworkResult) => {
-                    const latestPlayer = usePlayerStore.getState().playerInstance;
-                    if (
-                        !artworkResult ||
-                        playbackToken !== currentToken ||
-                        latestPlayer !== playerForArtwork ||
-                        !playerForArtwork
-                    ) {
-                        return;
-                    }
-
-                    let finalArtworkUri: string | null = null;
-                    if (artworkResult.startsWith("data:")) {
-                        finalArtworkUri = saveBase64ArtworkAsync(artworkResult, track.assetId);
-                    } else if (
-                        artworkResult.startsWith("file://") ||
-                        artworkResult.startsWith("http")
-                    ) {
-                        finalArtworkUri = artworkResult;
-                    }
-
-                    if (finalArtworkUri && !finalArtworkUri.startsWith("data:")) {
-                        track.artwork = finalArtworkUri;
-
-                        const updatedMetadata: MediaMetadata = {
-                            title: track.title,
-                            artist: track.artist,
-                            album: track.album || "",
-                            artwork: { uri: finalArtworkUri },
-                            duration: track.duration / 1000,
-                            elapsedTime: currentMediaMetadata?.elapsedTime ?? 0,
-                        };
-
-                        try {
-                            log.debug("Player: Updating MediaControl with newly extracted artwork");
-                            currentMediaMetadata = updatedMetadata;
-                            await updateMetadata(updatedMetadata);
-                        } catch (e) {
-                            log.warn("Player: Dynamic artwork update failed", e);
-                        }
-                    }
-                })
-                .catch((error) => {
-                    const errorMessage = error instanceof Error ? error.message : String(error);
-                    log.warn(`Player: Artwork extraction failed:`, errorMessage);
-                });
-        }
-
-        log.debug(`Player: Now playing "${track.title}"`);
-    } catch (error) {
-        log.error("Player: Failed to play track via expo-audio", error);
-    }
-}
-
-let mediaControlSubscription: (() => void) | null = null;
-
-function setupNotificationListeners() {
-    if (mediaControlSubscription) {
-        mediaControlSubscription();
-    }
-
-    mediaControlSubscription = addListener((event: MediaControlEvent) => {
-        const command: Command = event.command;
-        switch (command) {
-            case Command.NEXT_TRACK:
-                if (onNextTrackHandler) {
-                    log.debug("MediaControl: Hardware Next Track triggered");
-                    onNextTrackHandler();
-                } else {
-                    log.warn("MediaControl: Next track triggered, but onNextTrackHandler is null");
-                }
-                break;
-
-            case Command.PREVIOUS_TRACK:
-                if (onPreviousTrackHandler) {
-                    log.debug("MediaControl: Hardware Previous Track triggered");
-                    onPreviousTrackHandler();
-                } else {
-                    log.warn(
-                        "MediaControl: Previous track triggered, but onPreviousTrackHandler is null"
-                    );
-                }
-                break;
-
-            case Command.PLAY:
-                log.debug("MediaControl: Hardware Play triggered");
-                usePlayerStore.getState().playerInstance?.play();
-                break;
-
-            case Command.PAUSE:
-                log.debug("MediaControl: Hardware Pause triggered");
-                usePlayerStore.getState().playerInstance?.pause();
-                break;
-
-            case Command.SEEK: {
-                const player = usePlayerStore.getState().playerInstance;
-                let position: number | undefined;
-                if (
-                    "data" in event &&
-                    typeof event.data === "object" &&
-                    event.data !== null &&
-                    "position" in event.data
-                ) {
-                    const pos = (event.data as { position: number }).position;
-                    if (typeof pos === "number") position = pos;
-                }
-                const seekPositionSeconds: number | undefined =
-                    typeof position === "number"
-                        ? position
-                        : typeof event.timestamp === "number"
-                          ? event.timestamp / 1000
-                          : undefined;
-
-                if (player && typeof seekPositionSeconds === "number") {
-                    player.seekTo(seekPositionSeconds).catch((error) => {
-                        log.warn("Player: seekTo failed inside media control", error);
-                    });
-                }
-                break;
-            }
-
-            default:
-                log.debug("MediaControl: Unhandled media action", event);
-        }
+    }).catch((error) => {
+        log.warn("Player: failed to update the notification metadata", error);
     });
 }
 
-function setupPlaybackStatusListener(player: AudioPlayer) {
-    player.addListener("playbackStatusUpdate", (status) => {
-        let state = status.playing ? PlaybackState.PLAYING : PlaybackState.PAUSED;
-        if (status.isBuffering) state = PlaybackState.BUFFERING;
+function onStatus(player: AudioPlayer, status: AudioStatus) {
+    const store = usePlayerStore.getState();
+    if (!store.activeTrack) return; // nothing was started yet
+    reportPlaybackState(status);
+    onPlaybackStatus(store.activeTrack.assetId, status.currentTime, status.playing);
+    if (!status.didJustFinish) return;
 
-        updatePlaybackState(state, status.currentTime, status.playbackRate).catch((error) => {
-            log.warn("Player: Failed to update playback state", error);
-        });
-
-        const store = usePlayerStore.getState();
-        onPlaybackStatus(store.activeTrack?.assetId ?? null, status.currentTime, status.playing);
-
-        if (status.didJustFinish) {
-            const action = store.handleTrackFinished();
-            log.debug(`Player: Track finished -> ${action}`);
-            if (action === "replay") {
-                restartSession();
-                player
-                    .seekTo(0)
-                    .then(() => player.play())
-                    .catch((error) => {
-                        log.warn("Player: replay failed", error);
-                    });
-            }
-        }
-    });
-}
-
-export function pausePlayback() {
-    try {
-        const player = usePlayerStore.getState().playerInstance;
-        if (player) player.pause();
-    } catch (error) {
-        log.warn("Player: Failed to pause playback", error);
+    restartSession(); // the next pass, even of the same track, is a new listen
+    const action = store.handleTrackFinished();
+    if (action === "replay") {
+        player
+            .seekTo(0)
+            .then(() => player.play())
+            .catch((error) => log.warn("Player: replay failed", error));
+    } else if (action === "stop") {
+        // A finished player ignores play() until it seeks, so rewind now: Play in the app,
+        // the notification or on a headset then starts the last track again.
+        player.pause();
+        player.seekTo(0).catch((error) => log.warn("Player: rewind failed", error));
     }
 }
 
+/** Buttons of the notification, the lock screen and headsets. */
+function onMediaCommand(event: MediaControlEvent) {
+    const store = usePlayerStore.getState();
+    const player = store.playerInstance;
+    switch (event.command) {
+        case Command.NEXT_TRACK:
+            store.playNext();
+            break;
+        case Command.PREVIOUS_TRACK:
+            store.playPrevious();
+            break;
+        case Command.PLAY:
+            player?.play();
+            break;
+        case Command.PAUSE:
+            player?.pause();
+            break;
+        case Command.SEEK: {
+            const position = (event.data as { position?: unknown } | undefined)?.position;
+            if (player && typeof position === "number") {
+                player.seekTo(position).catch((error) => log.warn("Player: seek failed", error));
+            }
+            break;
+        }
+    }
+}
+
+/** Play/pause button of the mini player and the full player. */
 export function togglePlayback() {
+    const player = usePlayerStore.getState().playerInstance;
+    if (!player) return;
     try {
-        const player = usePlayerStore.getState().playerInstance;
-        if (!player) return;
         if (player.playing) player.pause();
         else player.play();
     } catch (error) {
-        log.warn("Player: Failed to toggle playback", error);
+        log.warn("Player: failed to toggle playback", error);
     }
 }
 
-export function getPlayerInstance(): AudioPlayer | null {
-    return usePlayerStore.getState().playerInstance;
-}
-
+/** Creates the app-wide player once and connects it to the store, the notification and the history. */
 export function initPlayer() {
-    let activePlayer = usePlayerStore.getState().playerInstance;
-    if (!activePlayer) {
-        log.debug("️Player: Pre-initializing global audio player...");
-        activePlayer = createAudioPlayer({ uri: "" }, { updateInterval: 250 });
-        usePlayerStore.getState().setPlayerInstance(activePlayer);
-        setupNotificationListeners();
-        setupPlaybackStatusListener(activePlayer);
+    if (usePlayerStore.getState().playerInstance) return;
+    // No source until a track is chosen (an empty URI would report an error at start-up).
+    const player = createAudioPlayer(null, { updateInterval: STATUS_INTERVAL_MS });
+    usePlayerStore.getState().setPlayerInstance(player);
+    void configureSession();
+    player.addListener("playbackStatusUpdate", (status) => onStatus(player, status));
+    addListener(onMediaCommand);
 
-        setTrackNavigationCallbacks(
-            () => usePlayerStore.getState().playNext(),
-            () => usePlayerStore.getState().playPrevious()
-        );
-
-        usePlayerStore.subscribe((state) => {
-            const newTrack = state.activeTrack;
-
-            if (newTrack) {
-                if (!lastTrack || lastTrack.sourceUri !== newTrack.sourceUri) {
-                    lastTrack = newTrack;
-                    playTrack(newTrack).catch((error) => {
-                        log.error("Player: Failed to play track from store subscription", error);
-                    });
-                }
-            } else {
-                lastTrack = null;
-            }
-        });
-    }
+    // Every play request starts the active track from the beginning — also re-selecting the
+    // current track, repeat "all" in a one-track queue and "previous" there. Edits of track
+    // data (re-scan, shuffle) change `activeTrack` without a request and do not interrupt it.
+    usePlayerStore.subscribe((state, prev) => {
+        if (state.playRequest !== prev.playRequest && state.activeTrack) {
+            playTrack(player, state.activeTrack);
+        }
+    });
 }
-
-export default {
-    initPlayer,
-    playTrack,
-    pausePlayback,
-    togglePlayback,
-    getPlayerInstance,
-    setTrackNavigationCallbacks,
-};

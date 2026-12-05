@@ -12,7 +12,12 @@ interface PlayerState {
     currentIndex: number;
     activeTrack: MusicTrack | null;
     playerInstance: AudioPlayer | null;
-    isPlaying: boolean;
+    /**
+     * Bumped every time the user (or auto-advance) asks to start `activeTrack` from the beginning.
+     * The audio glue starts playback on every change, so re-selecting the same track restarts it,
+     * while edits of track data (library re-scan, shuffle) do not interrupt playback.
+     */
+    playRequest: number;
     shuffle: boolean;
     repeat: RepeatMode;
 
@@ -27,13 +32,12 @@ interface PlayerState {
     hasSynced: boolean;
 
     setPlayerInstance: (player: AudioPlayer) => void;
-    setQueue: (tracks: MusicTrack[], startIndex: number, shouldPlay?: boolean) => void;
+    setQueue: (tracks: MusicTrack[], startIndex: number) => void;
     playNext: () => void;
     /** Called when a track ends by itself — honours "repeat one" and "repeat off". */
     handleTrackFinished: () => "replay" | "next" | "stop";
     playPrevious: () => void;
     selectTrackById: (assetId: string) => void;
-    togglePlayPause: (track: MusicTrack) => void;
     toggleShuffle: () => void;
     cycleRepeat: () => void;
 
@@ -52,13 +56,20 @@ export function shuffleQueue(tracks: MusicTrack[], first: MusicTrack | null): Mu
     return first ? [first, ...rest] : rest;
 }
 
+/** Tracks that will play after the current one, in order (the "Up next" list). */
+export function upNext(tracks: MusicTrack[], currentIndex: number, repeat: RepeatMode) {
+    const after = tracks.slice(currentIndex + 1);
+    // Like playNext: only a repeating queue continues from its start.
+    return repeat === "off" ? after : after.concat(tracks.slice(0, Math.max(0, currentIndex)));
+}
+
 export const usePlayerStore = create<PlayerState>((set, get) => ({
     tracks: [],
     originalTracks: [],
     currentIndex: -1,
     activeTrack: null,
     playerInstance: null,
-    isPlaying: false,
+    playRequest: 0,
     shuffle: false,
     repeat: "all",
 
@@ -71,13 +82,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     setLibraryTracks: (tracks) => {
         // Keep queue entries in sync with edited track data (titles, artwork).
         const byId = new Map(tracks.map((t) => [t.assetId, t]));
-        const { activeTrack, tracks: queue } = get();
+        const { activeTrack, tracks: queue, originalTracks } = get();
         const { visible, groups } = findDuplicates(tracks);
         set({
             libraryTracks: visible,
             allTracks: tracks,
             duplicateGroups: groups,
             tracks: queue.map((t) => byId.get(t.assetId) ?? t),
+            originalTracks: originalTracks.map((t) => byId.get(t.assetId) ?? t),
             activeTrack: activeTrack ? (byId.get(activeTrack.assetId) ?? activeTrack) : null,
         });
     },
@@ -85,15 +97,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     setHasSynced: (synced) => set({ hasSynced: synced }),
     setPlayerInstance: (playerInstance) => set({ playerInstance }),
 
-    setQueue: (tracks, startIndex, shouldPlay = true) => {
+    setQueue: (tracks, startIndex) => {
         const track = tracks[startIndex] || null;
+        const playRequest = get().playRequest + 1;
         if (get().shuffle && tracks.length > 1) {
             set({
                 originalTracks: tracks,
                 tracks: shuffleQueue(tracks, track),
                 currentIndex: track ? 0 : -1,
                 activeTrack: track,
-                isPlaying: shouldPlay,
+                playRequest,
             });
             return;
         }
@@ -102,7 +115,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             originalTracks: tracks,
             currentIndex: startIndex,
             activeTrack: track,
-            isPlaying: shouldPlay,
+            playRequest,
         });
     },
 
@@ -110,21 +123,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         const { tracks, currentIndex, repeat } = get();
         if (tracks.length === 0) return;
         const atEnd = currentIndex + 1 >= tracks.length;
-        if (atEnd && repeat === "off") {
-            set({ isPlaying: false });
-            return;
-        }
+        if (atEnd && repeat === "off") return;
         const nextIndex = atEnd ? 0 : currentIndex + 1;
-        set({ currentIndex: nextIndex, activeTrack: tracks[nextIndex]!, isPlaying: true });
+        set({
+            currentIndex: nextIndex,
+            activeTrack: tracks[nextIndex]!,
+            playRequest: get().playRequest + 1,
+        });
     },
 
     handleTrackFinished: () => {
         const { repeat, tracks, currentIndex } = get();
         if (repeat === "one") return "replay";
-        if (repeat === "off" && currentIndex + 1 >= tracks.length) {
-            set({ isPlaying: false });
-            return "stop";
-        }
+        if (repeat === "off" && currentIndex + 1 >= tracks.length) return "stop";
         get().playNext();
         return "next";
     },
@@ -133,26 +144,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         const { tracks, currentIndex } = get();
         if (tracks.length === 0) return;
         const prevIndex = (currentIndex - 1 + tracks.length) % tracks.length;
-        set({ currentIndex: prevIndex, activeTrack: tracks[prevIndex]!, isPlaying: true });
-    },
-
-    togglePlayPause: (track) => {
-        const { playerInstance, activeTrack } = get();
-        if (!playerInstance) return;
-        if (!activeTrack || activeTrack.assetId !== track.assetId) set({ activeTrack: track });
-        if (playerInstance.playing) {
-            playerInstance.pause();
-            set({ isPlaying: false });
-        } else {
-            playerInstance.play();
-            set({ isPlaying: true });
-        }
+        set({
+            currentIndex: prevIndex,
+            activeTrack: tracks[prevIndex]!,
+            playRequest: get().playRequest + 1,
+        });
     },
 
     selectTrackById: (assetId) => {
         const { tracks } = get();
         const index = tracks.findIndex((t) => t.assetId === assetId);
-        if (index !== -1) set({ currentIndex: index, activeTrack: tracks[index]! });
+        if (index !== -1) {
+            set({
+                currentIndex: index,
+                activeTrack: tracks[index]!,
+                playRequest: get().playRequest + 1,
+            });
+        }
     },
 
     toggleShuffle: () => {

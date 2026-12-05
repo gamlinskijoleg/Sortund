@@ -20,23 +20,27 @@ import Animated, {
     withSpring,
     withTiming,
 } from "react-native-reanimated";
-import { runOnJS } from "react-native-worklets";
+import { scheduleOnRN } from "react-native-worklets";
 
 import { AppScreen } from "../app-screen";
-import { getPlayerInstance, togglePlayback } from "../../player/music-player";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { togglePlayback } from "../../player/music-player";
+import { upNext, usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { useT, useValueLabel } from "../../i18n";
 import { toggleFavourite } from "../../data/library";
-import { formatDuration } from "../../library/track-utils";
+import { artistLabel, formatDuration } from "../../library/track-utils";
+import { openTrack } from "../../navigation/routes";
 import { Cover, EmptyState, IconButton, Sheet, type IconName } from "../ui/primitives";
-import { TrackListItem } from "../shared/track-list-item";
+import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
 import { AddToPlaylistSheet } from "../track/add-to-playlist-sheet";
-import { openTrack } from "./music-home-screen";
+
+/** Seek step of the slider for screen readers (swipe up / down). */
+const A11Y_SEEK_STEP_MS = 10_000;
 
 const PlaybackSlider = React.memo(
     ({ player, fallbackDuration }: { player: AudioPlayer; fallbackDuration: number }) => {
         const theme = useAppTheme();
+        const t = useT();
         const { currentTime, duration } = useAudioPlayerStatus(player);
         const playedMs = currentTime ? currentTime * 1000 : 0;
         const totalMs = duration > 0 ? duration * 1000 : fallbackDuration;
@@ -66,14 +70,14 @@ const PlaybackSlider = React.memo(
             .onBegin((e) => {
                 sliding.value = true;
                 dragMs.value = Math.max(0, Math.min(e.x / width.value, 1)) * total.value;
-                runOnJS(setSlidingMs)(dragMs.value);
+                scheduleOnRN(setSlidingMs, dragMs.value);
             })
             .onUpdate((e) => {
                 dragMs.value = Math.max(0, Math.min(e.x / width.value, 1)) * total.value;
-                runOnJS(setSlidingMs)(dragMs.value);
+                scheduleOnRN(setSlidingMs, dragMs.value);
             })
             .onFinalize(() => {
-                runOnJS(finish)(dragMs.value);
+                scheduleOnRN(finish, dragMs.value);
             });
 
         const percent = () => {
@@ -92,7 +96,22 @@ const PlaybackSlider = React.memo(
                 <GestureDetector gesture={gesture}>
                     <View
                         accessibilityRole="adjustable"
-                        accessibilityLabel={formatDuration(playedMs)}
+                        accessibilityLabel={t("player.position")}
+                        accessibilityValue={{
+                            min: 0,
+                            max: Math.round(totalMs / 1000),
+                            now: Math.round(playedMs / 1000),
+                            text: `${formatDuration(playedMs)} / ${formatDuration(totalMs)}`,
+                        }}
+                        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+                        onAccessibilityAction={(e) => {
+                            const step =
+                                e.nativeEvent.actionName === "increment"
+                                    ? A11Y_SEEK_STEP_MS
+                                    : -A11Y_SEEK_STEP_MS;
+                            const ms = Math.max(0, Math.min(playedMs + step, totalMs));
+                            player.seekTo(ms / 1000).catch(() => undefined);
+                        }}
                         onLayout={(e) => {
                             width.value = e.nativeEvent.layout.width;
                         }}
@@ -158,6 +177,7 @@ function PlayPauseButton({ player }: { player: AudioPlayer }) {
 }
 
 function Artwork({ player, uri, size }: { player: AudioPlayer; uri?: string; size: number }) {
+    const theme = useAppTheme();
     const playing = useIsPlaying(player);
     const scale = useSharedValue(1);
     useEffect(() => {
@@ -168,7 +188,7 @@ function Artwork({ player, uri, size }: { player: AudioPlayer; uri?: string; siz
     }, [playing, scale]);
     const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
     return (
-        <Animated.View style={[styles.artShadow, style]}>
+        <Animated.View style={[styles.artShadow, { shadowColor: theme.shadow }, style]}>
             <Cover uri={uri} size={size} radius={14} />
         </Animated.View>
     );
@@ -272,7 +292,8 @@ function QueueSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
     const t = useT();
     const queue = usePlayerStore((s) => s.tracks);
     const current = usePlayerStore((s) => s.currentIndex);
-    const upcoming = queue.slice(current + 1).concat(queue.slice(0, Math.max(0, current)));
+    const repeat = usePlayerStore((s) => s.repeat);
+    const upcoming = upNext(queue, current, repeat);
     return (
         <Sheet visible={visible} onClose={onClose} title={t("player.upNext")} scroll={false}>
             {upcoming.length === 0 ? (
@@ -284,6 +305,11 @@ function QueueSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
                     style={{ maxHeight: 520, marginHorizontal: -16 }}
                     data={upcoming}
                     keyExtractor={(x, i) => `${x.assetId}-${i}`}
+                    getItemLayout={(_, index) => ({
+                        length: TRACK_ROW_HEIGHT,
+                        offset: TRACK_ROW_HEIGHT * index,
+                        index,
+                    })}
                     renderItem={({ item }) => (
                         <TrackListItem
                             track={item}
@@ -301,7 +327,7 @@ export default function MusicListenScreen() {
     const t = useT();
     const label = useValueLabel();
     const { width } = useWindowDimensions();
-    const player = getPlayerInstance();
+    const player = usePlayerStore((s) => s.playerInstance);
     const activeTrack = usePlayerStore((s) => s.activeTrack);
     const playNext = usePlayerStore((s) => s.playNext);
     const playPrevious = usePlayerStore((s) => s.playPrevious);
@@ -384,7 +410,7 @@ export default function MusicListenScreen() {
                             style={{ color: theme.textMuted, fontSize: 16, marginTop: 4 }}
                             numberOfLines={1}
                         >
-                            {activeTrack.artist}
+                            {artistLabel(activeTrack, t)}
                         </Text>
                     </View>
                     <HeartButton
@@ -489,7 +515,6 @@ const styles = StyleSheet.create({
     artShadow: {
         borderRadius: 14,
         elevation: 16,
-        shadowColor: "#000",
         shadowOpacity: 0.5,
         shadowRadius: 30,
         shadowOffset: { width: 0, height: 20 },

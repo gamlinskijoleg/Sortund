@@ -4,7 +4,7 @@ import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { MusicTrack } from "../../data/types";
 import { useT } from "../../i18n";
-import { formatDuration } from "../../library/track-utils";
+import { artistLabel, formatDuration } from "../../library/track-utils";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { Cover, Equalizer, IconButton } from "../ui/primitives";
@@ -78,6 +78,8 @@ export const TrackListItem = React.memo(
         const t = useT();
         const isCurrent = usePlayerStore((s) => s.activeTrack?.assetId === track.assetId);
         const player = usePlayerStore((s) => s.playerInstance);
+        const label = [track.title, subtitle ?? artistLabel(track, t)];
+        if (isCurrent) label.push(t("player.nowPlaying"));
 
         return (
             <Pressable
@@ -86,16 +88,10 @@ export const TrackListItem = React.memo(
                 delayLongPress={350}
                 accessibilityRole="button"
                 accessibilityState={{ selected: !!selected }}
-                accessibilityLabel={`${track.title}, ${track.artist}`}
+                accessibilityLabel={label.join(", ")}
                 style={({ pressed }) => [
                     styles.row,
-                    {
-                        backgroundColor: pressed
-                            ? theme.surface
-                            : selected
-                              ? theme.surface
-                              : "transparent",
-                    },
+                    { backgroundColor: pressed || selected ? theme.surface : "transparent" },
                 ]}
             >
                 {leadingSlot}
@@ -114,7 +110,7 @@ export const TrackListItem = React.memo(
                             style={[styles.subtitle, { color: theme.textSubtle }]}
                             numberOfLines={1}
                         >
-                            {subtitle ?? track.artist}
+                            {subtitle ?? artistLabel(track, t)}
                         </Text>
                     </View>
                 </View>

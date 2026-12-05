@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { AppScreen } from "../app-screen";
@@ -13,6 +13,7 @@ import {
 } from "../ui/primitives";
 import { MINI_PLAYER_SPACE } from "../music/mini-player";
 import { getListenAggregates, type ListenAggregate } from "../../data/db";
+import { artistLabel } from "../../library/track-utils";
 import { useListeningTime, useT, useValueLabel, type TranslationKey } from "../../i18n";
 import {
     libraryDistribution,
@@ -27,6 +28,13 @@ import { useAppTheme } from "../../theme/app-theme";
 
 type Period = "week" | "month" | "all";
 type Dist = "genres" | "moods" | "languages" | "decades";
+
+const DIST_LABELS: Record<Dist, TranslationKey> = {
+    genres: "stats.libraryGenres",
+    moods: "stats.libraryMoods",
+    languages: "stats.libraryLanguages",
+    decades: "stats.libraryDecades",
+};
 
 function Bars({ data, format }: { data: Bucket[]; format?: (v: number) => string }) {
     const theme = useAppTheme();
@@ -74,32 +82,19 @@ export default function StatsScreen() {
         }, [period])
     );
 
-    const summary = useMemo(
-        () => summarizeListening(aggregates, allTracks),
-        [aggregates, allTracks]
-    );
+    // Derived data is memoised by the React Compiler.
+    const summary = summarizeListening(aggregates, allTracks);
     const unknown = t("stats.notAnalyzed");
-    const library = useMemo(
-        () => ({
-            genres: libraryDistribution(tracks, (x) => x.genre, unknown),
-            moods: libraryDistribution(tracks, (x) => x.mood, unknown),
-            languages: libraryDistribution(tracks, (x) => x.language, unknown),
-            decades: libraryDistribution(tracks, pickDecade, unknown),
-        }),
-        [tracks, unknown]
-    );
-    const artistArt = useMemo(() => {
-        const map = new Map<string, string | undefined>();
-        for (const x of tracks) if (!map.get(x.artist) && x.artwork) map.set(x.artist, x.artwork);
-        return map;
-    }, [tracks]);
-
-    const DIST_LABELS: Record<Dist, TranslationKey> = {
-        genres: "stats.libraryGenres",
-        moods: "stats.libraryMoods",
-        languages: "stats.libraryLanguages",
-        decades: "stats.libraryDecades",
+    const library: Record<Dist, Bucket[]> = {
+        genres: libraryDistribution(tracks, (x) => x.genre, unknown),
+        moods: libraryDistribution(tracks, (x) => x.mood, unknown),
+        languages: libraryDistribution(tracks, (x) => x.language, unknown),
+        decades: libraryDistribution(tracks, pickDecade, unknown),
     };
+    const artistArt = new Map<string, string>();
+    for (const x of tracks) {
+        if (x.artwork && !artistArt.has(x.artist)) artistArt.set(x.artist, x.artwork);
+    }
 
     return (
         <AppScreen edges={["top"]}>
@@ -145,7 +140,12 @@ export default function StatsScreen() {
                     <>
                         <H2>{t("stats.topTracks")}</H2>
                         {summary.topTracks.map((x, i) => (
-                            <View key={x.track.assetId} style={styles.rank}>
+                            <View
+                                key={x.track.assetId}
+                                style={styles.rank}
+                                accessible
+                                accessibilityLabel={`${i + 1}. ${x.track.title}, ${artistLabel(x.track, t)}, ${t("stats.plays", { n: x.plays })}`}
+                            >
                                 <Text style={[styles.rankN, { color: theme.textSubtle }]}>
                                     {i + 1}
                                 </Text>
@@ -169,7 +169,7 @@ export default function StatsScreen() {
                                         }}
                                         numberOfLines={1}
                                     >
-                                        {x.track.artist}
+                                        {artistLabel(x.track, t)}
                                     </Text>
                                 </View>
                                 <Text
@@ -203,7 +203,7 @@ export default function StatsScreen() {
                                         }}
                                         numberOfLines={1}
                                     >
-                                        {a.label}
+                                        {a.label || t("track.unknownArtist")}
                                     </Text>
                                     <Text style={{ color: theme.textSubtle, fontSize: 12 }}>
                                         {formatListeningTime(a.value)}
@@ -226,6 +226,7 @@ export default function StatsScreen() {
                 <H2>{t("stats.library")}</H2>
                 <Card style={{ padding: 16, gap: 14 }}>
                     <ScrollView
+                        accessibilityRole="tablist"
                         showsVerticalScrollIndicator={false}
                         showsHorizontalScrollIndicator={false}
                         horizontal

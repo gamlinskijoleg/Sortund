@@ -6,6 +6,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT } from "../../i18n";
+import { artistLabel } from "../../library/track-utils";
+import { togglePlayback } from "../../player/music-player";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { Cover } from "../ui/primitives";
@@ -19,12 +21,17 @@ function isHidden(pathname: string) {
     return pathname === "/listen" || pathname.startsWith("/auth");
 }
 
+/** Distance from the screen bottom to the bottom edge of the mini player (above the tab bar). */
+function barBottom(pathname: string, bottomInset: number) {
+    return (TAB_ROUTES.has(pathname) ? NAV_HEIGHT : 0) + bottomInset + 8;
+}
+
 /** Distance from the screen bottom to the top edge of the mini player (for floating bars). */
 export function useBottomOverlayOffset() {
     const insets = useSafeAreaInsets();
     const pathname = usePathname();
     const hasTrack = usePlayerStore((s) => !!s.activeTrack);
-    const base = (TAB_ROUTES.has(pathname) ? NAV_HEIGHT : 0) + insets.bottom + 8;
+    const base = barBottom(pathname, insets.bottom);
     return hasTrack && !isHidden(pathname) ? base + BAR_HEIGHT + 8 : base;
 }
 
@@ -49,7 +56,7 @@ function Controls({ player }: { player: AudioPlayer }) {
             <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t(playing ? "player.pause" : "player.play")}
-                onPress={() => (playing ? player.pause() : player.play())}
+                onPress={togglePlayback}
                 style={({ pressed }) => [styles.ctrl, pressed && { opacity: 0.6 }]}
             >
                 <MaterialCommunityIcons
@@ -73,29 +80,32 @@ function Controls({ player }: { player: AudioPlayer }) {
 /** Mini player shown above every screen except the full player and sign-in (REQ 46). */
 export function MiniPlayer() {
     const theme = useAppTheme();
+    const t = useT();
     const insets = useSafeAreaInsets();
     const pathname = usePathname();
     const track = usePlayerStore((s) => s.activeTrack);
     const player = usePlayerStore((s) => s.playerInstance);
 
     if (!track || !player || isHidden(pathname)) return null;
-    const bottom = (TAB_ROUTES.has(pathname) ? NAV_HEIGHT : 0) + insets.bottom + 8;
 
     return (
         <Animated.View
             entering={FadeInDown.duration(250)}
             exiting={FadeOutDown.duration(200)}
-            style={[styles.wrap, { bottom }]}
+            style={[styles.wrap, { bottom: barBottom(pathname, insets.bottom) }]}
         >
             <Pressable
                 accessibilityRole="button"
-                accessibilityHint={track.title}
-                onPress={() =>
-                    router.push({ pathname: "/listen", params: { assetId: track.assetId } })
-                }
+                accessibilityLabel={`${track.title}, ${artistLabel(track, t)}`}
+                accessibilityHint={t("player.openHint")}
+                onPress={() => router.push("/listen")}
                 style={({ pressed }) => [
                     styles.bar,
-                    { backgroundColor: theme.elevated, borderColor: theme.border },
+                    {
+                        backgroundColor: theme.elevated,
+                        borderColor: theme.border,
+                        shadowColor: theme.shadow,
+                    },
                     pressed && { transform: [{ scale: 0.98 }] },
                 ]}
             >
@@ -105,7 +115,7 @@ export function MiniPlayer() {
                         {track.title}
                     </Text>
                     <Text style={[styles.artist, { color: theme.textMuted }]} numberOfLines={1}>
-                        {track.artist}
+                        {artistLabel(track, t)}
                     </Text>
                 </View>
                 <Controls player={player} />
@@ -128,7 +138,6 @@ const styles = StyleSheet.create({
         gap: 12,
         overflow: "hidden",
         elevation: 10,
-        shadowColor: "#000",
         shadowOpacity: 0.3,
         shadowRadius: 16,
         shadowOffset: { width: 0, height: 8 },

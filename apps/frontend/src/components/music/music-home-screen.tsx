@@ -13,14 +13,14 @@ import {
 } from "react-native";
 import { AppScreen } from "../app-screen";
 import { useMusicLibrary } from "../../data/music";
-import type { MusicTrack, SortDir, SortKey } from "../../data/types";
+import type { SortDir, SortKey } from "../../data/types";
 import { useT, useValueLabel } from "../../i18n";
 import {
     activeFilterCount,
     applyFilters,
     collectFacets,
     emptyFilters,
-    matchesQuery,
+    searchTracks,
     sortTracks,
     type LibraryFilters,
 } from "../../library/filters";
@@ -40,17 +40,8 @@ import {
     ScreenTitle,
 } from "../ui/primitives";
 import { MINI_PLAYER_SPACE } from "./mini-player";
-
-export function playQueue(tracks: MusicTrack[], index: number, shuffle = false) {
-    if (tracks.length === 0) return;
-    const store = usePlayerStore.getState();
-    if (store.shuffle !== shuffle) store.toggleShuffle();
-    store.setQueue(tracks, shuffle ? Math.floor(Math.random() * tracks.length) : index);
-}
-
-export function openTrack(assetId: string) {
-    router.push({ pathname: "/track/[assetId]", params: { assetId } });
-}
+import { playQueue } from "../../player/play-queue";
+import { openTrack } from "../../navigation/routes";
 
 /** Library browser: search, filters and sorting run locally and work offline (REQ 35–37). */
 export default function MusicHomeScreen() {
@@ -70,11 +61,7 @@ export default function MusicHomeScreen() {
     const [filtersOpen, setFiltersOpen] = useState(false);
 
     const facets = useMemo(() => collectFacets(tracks), [tracks]);
-    const searched = useMemo(
-        () =>
-            debouncedQuery.trim() ? tracks.filter((x) => matchesQuery(x, debouncedQuery)) : tracks,
-        [tracks, debouncedQuery]
-    );
+    const searched = useMemo(() => searchTracks(tracks, debouncedQuery), [tracks, debouncedQuery]);
     const visible = useMemo(
         () => sortTracks(applyFilters(searched, filters), sortKey, sortDir),
         [searched, filters, sortKey, sortDir]
@@ -222,7 +209,7 @@ export default function MusicHomeScreen() {
                     icon="play"
                     label={t("home.playAll")}
                     disabled={!visible.length}
-                    onPress={() => playQueue(visible, 0)}
+                    onPress={() => playQueue(visible, 0, false)}
                     style={{ flex: 1 }}
                 />
             </View>
