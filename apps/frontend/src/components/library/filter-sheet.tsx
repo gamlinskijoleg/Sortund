@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import type { SortDir, SortKey } from "../../data/types";
 import { useT, useValueLabel } from "../../i18n";
 import {
@@ -10,35 +10,9 @@ import {
     type LibraryFilters,
 } from "../../library/filters";
 import { useAppTheme } from "../../theme/app-theme";
-import { AppButton, Chip, Sheet } from "../ui/primitives";
+import { AppButton, Chip, CollapsibleCard, Segmented, Sheet } from "../ui/primitives";
 
 export const SORT_KEYS: SortKey[] = ["title", "artist", "year", "addedAt", "bpm"];
-
-function Group({
-    title,
-    hint,
-    children,
-    right,
-}: {
-    title: string;
-    hint?: string;
-    children: React.ReactNode;
-    right?: React.ReactNode;
-}) {
-    const theme = useAppTheme();
-    return (
-        <View style={styles.group}>
-            <View style={styles.groupHead}>
-                <Text style={[styles.groupTitle, { color: theme.text }]}>{title}</Text>
-                {right ??
-                    (hint ? (
-                        <Text style={{ color: theme.textSubtle, fontSize: 12 }}>{hint}</Text>
-                    ) : null)}
-            </View>
-            {children}
-        </View>
-    );
-}
 
 function ChipGroup({
     title,
@@ -55,12 +29,19 @@ function ChipGroup({
 }) {
     const t = useT();
     if (facets.length === 0) return null;
+    const show = (v: string) => (translate ? translate(v) : v);
+    const summary =
+        selected.length === 0
+            ? t("filters.any")
+            : selected.length <= 2
+              ? selected.map(show).join(", ")
+              : t("filters.selected", { n: selected.length });
     return (
-        <Group
+        <CollapsibleCard
             title={title}
-            hint={
-                selected.length ? t("filters.selected", { n: selected.length }) : t("filters.any")
-            }
+            summary={summary}
+            highlight={selected.length > 0}
+            defaultOpen={selected.length > 0}
         >
             <View style={styles.wrap}>
                 {facets.map((f) => {
@@ -68,7 +49,7 @@ function ChipGroup({
                     return (
                         <Chip
                             key={f.value}
-                            label={translate ? translate(f.value) : f.value}
+                            label={show(f.value)}
                             selected={active}
                             onPress={() =>
                                 onChange(
@@ -81,7 +62,7 @@ function ChipGroup({
                     );
                 })}
             </View>
-        </Group>
+        </CollapsibleCard>
     );
 }
 
@@ -121,14 +102,23 @@ function RangeInputs({
             ]}
         />
     );
+    const set = from !== undefined || to !== undefined;
+    const summary =
+        from !== undefined && to !== undefined
+            ? `${from}–${to}`
+            : from !== undefined
+              ? `≥ ${from}`
+              : to !== undefined
+                ? `≤ ${to}`
+                : t("filters.any");
     return (
-        <Group title={title}>
+        <CollapsibleCard title={title} summary={summary} highlight={set} defaultOpen={set}>
             <View style={styles.range}>
                 {input(from, placeholder.min, t("filters.from"), (v) => onChange(parse(v), to))}
                 <Text style={{ color: theme.textSubtle, fontSize: 14 }}>{t("filters.to")}</Text>
                 {input(to, placeholder.max, t("filters.to"), (v) => onChange(from, parse(v)))}
             </View>
-        </Group>
+        </CollapsibleCard>
     );
 }
 
@@ -188,102 +178,103 @@ export function FilterSheet({
                 </View>
             }
         >
-            <Group
-                title={t("home.sort")}
-                right={
-                    <Pressable
-                        accessibilityRole="button"
-                        onPress={() => onSortChange(sortKey, sortDir === "asc" ? "desc" : "asc")}
-                        hitSlop={10}
-                    >
-                        <Text style={{ color: theme.textMuted, fontSize: 13, fontWeight: "600" }}>
-                            {t(sortDir === "asc" ? "sort.asc" : "sort.desc")}
-                        </Text>
-                    </Pressable>
-                }
-            >
-                <View style={styles.wrap}>
-                    {SORT_KEYS.map((key) => (
-                        <Chip
-                            key={key}
-                            label={t(`sort.${key}`)}
-                            selected={key === sortKey}
-                            onPress={() =>
-                                onSortChange(
-                                    key,
-                                    key === sortKey ? sortDir : key === "addedAt" ? "desc" : "asc"
-                                )
-                            }
+            <View style={styles.cards}>
+                <CollapsibleCard
+                    title={t("home.sort")}
+                    summary={`${t(`sort.${sortKey}`)} · ${t(sortDir === "asc" ? "sort.asc" : "sort.desc")}`}
+                >
+                    <View style={styles.wrap}>
+                        {SORT_KEYS.map((key) => (
+                            <Chip
+                                key={key}
+                                label={t(`sort.${key}`)}
+                                selected={key === sortKey}
+                                onPress={() =>
+                                    onSortChange(
+                                        key,
+                                        key === sortKey
+                                            ? sortDir
+                                            : key === "addedAt"
+                                              ? "desc"
+                                              : "asc"
+                                    )
+                                }
+                            />
+                        ))}
+                    </View>
+                    <View style={{ marginTop: 12 }}>
+                        <Segmented<SortDir>
+                            options={[
+                                { value: "asc", label: t("sort.asc") },
+                                { value: "desc", label: t("sort.desc") },
+                            ]}
+                            value={sortDir}
+                            onChange={(dir) => onSortChange(sortKey, dir)}
                         />
-                    ))}
-                </View>
-            </Group>
+                    </View>
+                </CollapsibleCard>
 
-            {!hasFacets && (
-                <Text style={{ color: theme.textMuted, marginTop: 18, paddingHorizontal: 4 }}>
-                    {t("filters.none")}
-                </Text>
-            )}
-            <ChipGroup
-                title={t("filters.genre")}
-                facets={facets.genres}
-                selected={draft.genres}
-                onChange={(genres) => setDraft({ ...draft, genres })}
-            />
-            <ChipGroup
-                title={t("filters.mood")}
-                facets={facets.moods}
-                selected={draft.moods}
-                translate={label}
-                onChange={(moods) => setDraft({ ...draft, moods })}
-            />
-            <ChipGroup
-                title={t("filters.language")}
-                facets={facets.languages}
-                selected={draft.languages}
-                translate={label}
-                onChange={(languages) => setDraft({ ...draft, languages })}
-            />
-            <ChipGroup
-                title={t("filters.theme")}
-                facets={facets.themes}
-                selected={draft.themes}
-                translate={label}
-                onChange={(themes) => setDraft({ ...draft, themes })}
-            />
-            <ChipGroup
-                title={t("filters.key")}
-                facets={facets.keys}
-                selected={draft.keys}
-                onChange={(keys) => setDraft({ ...draft, keys })}
-            />
-            <RangeInputs
-                title={t("filters.year")}
-                from={draft.yearFrom}
-                to={draft.yearTo}
-                placeholder={facets.years}
-                onChange={(yearFrom, yearTo) => setDraft({ ...draft, yearFrom, yearTo })}
-            />
-            <RangeInputs
-                title={t("filters.bpm")}
-                from={draft.bpmFrom}
-                to={draft.bpmTo}
-                placeholder={facets.bpm}
-                onChange={(bpmFrom, bpmTo) => setDraft({ ...draft, bpmFrom, bpmTo })}
-            />
+                {!hasFacets && (
+                    <Text
+                        style={{ color: theme.textMuted, paddingVertical: 8, paddingHorizontal: 4 }}
+                    >
+                        {t("filters.none")}
+                    </Text>
+                )}
+                <ChipGroup
+                    title={t("filters.genre")}
+                    facets={facets.genres}
+                    selected={draft.genres}
+                    onChange={(genres) => setDraft({ ...draft, genres })}
+                />
+                <ChipGroup
+                    title={t("filters.mood")}
+                    facets={facets.moods}
+                    selected={draft.moods}
+                    translate={label}
+                    onChange={(moods) => setDraft({ ...draft, moods })}
+                />
+                <ChipGroup
+                    title={t("filters.language")}
+                    facets={facets.languages}
+                    selected={draft.languages}
+                    translate={label}
+                    onChange={(languages) => setDraft({ ...draft, languages })}
+                />
+                <ChipGroup
+                    title={t("filters.theme")}
+                    facets={facets.themes}
+                    selected={draft.themes}
+                    translate={label}
+                    onChange={(themes) => setDraft({ ...draft, themes })}
+                />
+                <ChipGroup
+                    title={t("filters.key")}
+                    facets={facets.keys}
+                    selected={draft.keys}
+                    onChange={(keys) => setDraft({ ...draft, keys })}
+                />
+                <RangeInputs
+                    title={t("filters.year")}
+                    from={draft.yearFrom}
+                    to={draft.yearTo}
+                    placeholder={facets.years}
+                    onChange={(yearFrom, yearTo) => setDraft({ ...draft, yearFrom, yearTo })}
+                />
+                <RangeInputs
+                    title={t("filters.bpm")}
+                    from={draft.bpmFrom}
+                    to={draft.bpmTo}
+                    placeholder={facets.bpm}
+                    onChange={(bpmFrom, bpmTo) => setDraft({ ...draft, bpmFrom, bpmTo })}
+                />
+            </View>
         </Sheet>
     );
 }
 
 const styles = StyleSheet.create({
-    group: { paddingTop: 18, paddingHorizontal: 4 },
-    groupHead: {
-        flexDirection: "row",
-        justifyContent: "space-between",
-        alignItems: "center",
-        marginBottom: 10,
-    },
-    groupTitle: { fontSize: 15, fontWeight: "600" },
+    cards: { gap: 10, paddingTop: 6 },
     wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     range: { flexDirection: "row", alignItems: "center", gap: 10 },
     rangeInput: {
