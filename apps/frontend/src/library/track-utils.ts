@@ -39,12 +39,26 @@ function normalize(value: string | undefined): string {
 }
 
 /**
+ * What versions before schema v5 stored for a missing artist. Synced data is keyed by it, so a
+ * track without an artist must keep producing this key.
+ */
+const LEGACY_UNKNOWN_ARTIST = "Unknown Artist";
+
+/**
  * Key used to match a track across devices: the acoustic fingerprint when the track was analysed,
  * otherwise normalised "artist|title".
  */
 export function syncKey(track: Pick<MusicTrack, "fingerprint" | "artist" | "title">): string {
     if (track.fingerprint) return track.fingerprint;
-    return `meta:${normalize(track.artist)}|${normalize(track.title)}`;
+    return `meta:${normalize(track.artist || LEGACY_UNKNOWN_ARTIST)}|${normalize(track.title)}`;
+}
+
+/** Artist for display: tracks without one show the translated "Unknown artist". */
+export function artistLabel(
+    track: Pick<MusicTrack, "artist">,
+    t: (key: "track.unknownArtist") => string
+): string {
+    return track.artist || t("track.unknownArtist");
 }
 
 export function formatDuration(ms: number | undefined): string {

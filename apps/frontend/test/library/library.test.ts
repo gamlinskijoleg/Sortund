@@ -4,12 +4,18 @@ import {
     applyFilters,
     collectFacets,
     emptyFilters,
-    matchesQuery,
+    searchTracks,
     sortTracks,
 } from "../../src/library/filters";
 import { evaluateSmartPlaylist, matchesCondition } from "../../src/library/smart";
 import { buildM3U, matchM3UEntries, parseM3U } from "../../src/library/m3u";
-import { decadeOf, effectiveTags, syncKey, trackYear } from "../../src/library/track-utils";
+import {
+    artistLabel,
+    decadeOf,
+    effectiveTags,
+    syncKey,
+    trackYear,
+} from "../../src/library/track-utils";
 
 const t = (over: Partial<MusicTrack>): MusicTrack => ({
     assetId: over.assetId ?? Math.random().toString(),
@@ -87,13 +93,27 @@ describe("track utils", () => {
         expect(syncKey({ fingerprint: "shz:1", artist: "a", title: "b" })).toBe("shz:1");
         expect(syncKey({ artist: "Ác/DC", title: "Thunder!" })).toBe("meta:ac dc|thunder");
     });
+
+    it("keeps the sync key of tracks that used to be stored as “Unknown Artist”", () => {
+        // Server data is keyed by it, so dropping the placeholder must not change the key.
+        expect(syncKey({ artist: "", title: "Song" })).toBe("meta:unknown artist|song");
+        expect(syncKey({ artist: "", title: "Song" })).toBe(
+            syncKey({ artist: "Unknown Artist", title: "Song" })
+        );
+    });
+
+    it("shows a translated fallback for a missing artist", () => {
+        const translate = (key: "track.unknownArtist") => `<${key}>`;
+        expect(artistLabel({ artist: "Queen" }, translate)).toBe("Queen");
+        expect(artistLabel({ artist: "" }, translate)).toBe("<track.unknownArtist>");
+    });
 });
 
 describe("search, filters and sorting", () => {
     it("searches title, artist, album and tags", () => {
-        expect(lib.filter((x) => matchesQuery(x, "kalush")).map((x) => x.assetId)).toEqual(["2"]);
-        expect(lib.filter((x) => matchesQuery(x, "guitar")).map((x) => x.assetId)).toEqual(["1"]);
-        expect(lib.filter((x) => matchesQuery(x, "")).length).toBe(4);
+        expect(searchTracks(lib, "kalush").map((x) => x.assetId)).toEqual(["2"]);
+        expect(searchTracks(lib, "guitar").map((x) => x.assetId)).toEqual(["1"]);
+        expect(searchTracks(lib, "")).toHaveLength(4);
     });
 
     it("ORs values within a group and ANDs groups", () => {

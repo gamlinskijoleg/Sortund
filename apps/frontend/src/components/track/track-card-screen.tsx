@@ -27,14 +27,16 @@ import { AddToPlaylistSheet } from "./add-to-playlist-sheet";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAuthStore } from "../../store/useAuthStore";
 import { analyzeTracks } from "../../analysis/manager";
+import { registerForPushNotifications } from "../../notifications/push";
+import { getLyrics } from "../../data/db";
 import { toggleFavourite } from "../../data/library";
-import { writeTagsToFile } from "../../library/tag-writer";
-import { formatDuration, trackYear } from "../../library/track-utils";
+import { artistLabel, formatDuration, trackYear } from "../../library/track-utils";
+import { writeTagsWithFeedback } from "./write-tags";
 import { folderOf } from "../../library/duplicates";
 import type { MusicTrack, TagCategory } from "../../data/types";
 import { useT, useValueLabel, type TranslationKey } from "../../i18n";
 import { useAppTheme } from "../../theme/app-theme";
-import { playQueue } from "../music/music-home-screen";
+import { playQueue } from "../../player/play-queue";
 import { MINI_PLAYER_SPACE } from "../music/mini-player";
 
 const CATEGORY_TITLES: Partial<Record<TagCategory, TranslationKey>> = {
@@ -82,6 +84,12 @@ function Action({ icon, label, onPress }: { icon: IconName; label: string; onPre
     );
 }
 
+/** The notification permission is asked when the user starts an analysis (REQ 17). */
+function startAnalysis(track: MusicTrack, force = false) {
+    void registerForPushNotifications({ askPermission: true });
+    void analyzeTracks([track], { force });
+}
+
 /** Not analysed / in progress / failed: what the user can do about it. */
 function AnalysisState({ track }: { track: MusicTrack }) {
     const t = useT();
@@ -118,7 +126,7 @@ function AnalysisState({ track }: { track: MusicTrack }) {
                         compact
                         icon={status === "failed" ? "refresh" : "creation"}
                         label={t(status === "failed" ? "common.retry" : "track.analyze")}
-                        onPress={() => void analyzeTracks([track])}
+                        onPress={() => startAnalysis(track)}
                     />
                 ) : (
                     <AppButton
@@ -161,6 +169,8 @@ export default function TrackCardScreen() {
         );
     }
 
+    // Not part of the in-memory library; read again whenever the track was reloaded.
+    const lyrics = getLyrics(track);
     const removed = new Set((track.removedTags ?? []).map((x) => x.toLowerCase()));
     const grouped = new Map<TagCategory, NonNullable<MusicTrack["tagDetails"]>>();
     for (const tag of track.tagDetails ?? []) {
@@ -175,17 +185,8 @@ export default function TrackCardScreen() {
 
     const writeTags = async () => {
         setWriting(true);
-        try {
-            const outcome = await writeTagsToFile(track);
-            if (outcome.kind === "written") Alert.alert(t("common.done"), t("track.writeTagsDone"));
-            else if (outcome.kind === "copy")
-                Alert.alert(t("common.done"), t("track.writeTagsCopy"));
-            else Alert.alert(t("common.error"), t("track.writeTagsMp3Only"));
-        } catch (error) {
-            Alert.alert(t("common.error"), t("track.writeTagsFailed", { error: String(error) }));
-        } finally {
-            setWriting(false);
-        }
+        await writeTagsWithFeedback(track, t);
+        setWriting(false);
     };
 
     const details: [string, string | undefined][] = [
@@ -229,10 +230,15 @@ export default function TrackCardScreen() {
                 contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: MINI_PLAYER_SPACE }}
             >
                 <View style={styles.hero}>
-                    <Cover uri={track.artwork} size={200} radius={12} style={styles.heroCover} />
+                    <Cover
+                        uri={track.artwork}
+                        size={200}
+                        radius={12}
+                        style={[styles.heroCover, { shadowColor: theme.shadow }]}
+                    />
                     <Text style={[styles.title, { color: theme.text }]}>{track.title}</Text>
                     <Text style={{ color: theme.textMuted, fontSize: 16, marginTop: 4 }}>
-                        {track.artist}
+                        {artistLabel(track, t)}
                     </Text>
                     {!!subline && (
                         <Text style={{ color: theme.textSubtle, fontSize: 13, marginTop: 2 }}>
@@ -286,7 +292,7 @@ export default function TrackCardScreen() {
                                 // refresh lyrics and metadata); it bypasses the server cache.
                                 <Pressable
                                     accessibilityRole="button"
-                                    onPress={() => void analyzeTracks([track], { force: true })}
+                                    onPress={() => startAnalysis(track, true)}
                                     hitSlop={10}
                                     style={styles.inlineBtn}
                                 >
@@ -383,7 +389,7 @@ export default function TrackCardScreen() {
                     </View>
                 </Section>
 
-                {!!track.lyrics && (
+                {!!lyrics && (
                     <Section title={t("track.lyrics")}>
                         <Card style={{ padding: 16, gap: 12 }}>
                             {track.lyricsSource === "whisper" && (
@@ -395,9 +401,9 @@ export default function TrackCardScreen() {
                                 style={{ color: theme.textMuted, lineHeight: 22, fontSize: 15 }}
                                 numberOfLines={lyricsOpen ? undefined : 6}
                             >
-                                {track.lyrics}
+                                {lyrics}
                             </Text>
-                            {track.lyrics.split("\n").length > 6 && (
+                            {lyrics.split("\n").length > 6 && (
                                 <Pressable
                                     accessibilityRole="button"
                                     onPress={() => setLyricsOpen(!lyricsOpen)}
@@ -442,7 +448,6 @@ const styles = StyleSheet.create({
     hero: { alignItems: "center", paddingTop: 4, paddingBottom: 22 },
     heroCover: {
         elevation: 14,
-        shadowColor: "#000",
         shadowOpacity: 0.45,
         shadowRadius: 24,
         shadowOffset: { width: 0, height: 14 },

@@ -1,9 +1,10 @@
 import { getTrack, updateTrack } from "./db";
-import { refreshLibrary } from "./music";
+import { refreshTracks } from "./music";
 import type { EditableField, MusicTrack, TagDetail, TagCategory } from "./types";
 import type { AnalysisResult } from "../api/endpoints";
 import { correctionsApi } from "../api/endpoints";
 import { hasSession } from "../api/client";
+import { trackYear } from "../library/track-utils";
 import { log } from "@/utils/logger";
 
 export function toggleFavourite(assetId: string): boolean {
@@ -11,7 +12,7 @@ export function toggleFavourite(assetId: string): boolean {
     if (!track) return false;
     const isFavourite = !track.isFavourite;
     updateTrack(assetId, { isFavourite, userUpdatedAt: Date.now() });
-    refreshLibrary();
+    refreshTracks([assetId]);
     return isFavourite;
 }
 
@@ -29,17 +30,19 @@ export type TrackEdits = {
 /**
  * Saves manual edits (REQ 39–40). Edited fields are remembered so a later analysis never overwrites
  * them; genre and mood fixes are sent to the server as training data (REQ 41).
- * Returns true when a correction was submitted.
+ * The local save is synchronous (a failure throws before anything is returned); the returned
+ * promise resolves once the corrections were uploaded (true) or could not be (false).
  */
-export async function saveTrackEdits(assetId: string, edits: TrackEdits): Promise<boolean> {
+export function saveTrackEdits(assetId: string, edits: TrackEdits): Promise<boolean> {
     const track = getTrack(assetId);
-    if (!track) return false;
+    if (!track) return Promise.resolve(false);
 
     const before: Record<EditableField, string | number | undefined> = {
         title: track.title,
         artist: track.artist,
         album: track.album,
-        year: track.year,
+        // As shown in the editor: a track without its own year shows the one in its release date.
+        year: trackYear(track),
         genre: track.genre,
         mood: track.mood,
     };
@@ -56,12 +59,14 @@ export async function saveTrackEdits(assetId: string, edits: TrackEdits): Promis
     );
     const userEdited = [...new Set([...(track.userEdited ?? []), ...changed])];
 
+    const yearChanged = changed.includes("year");
     updateTrack(assetId, {
         title: after.title as string,
         artist: after.artist as string,
         album: after.album as string | undefined,
         year: after.year as number | undefined,
-        date: after.year ? String(after.year) : track.date,
+        // The year falls back to the release date, so a cleared year must clear the date as well.
+        date: yearChanged ? (after.year ? String(after.year) : undefined) : track.date,
         genre: after.genre as string | undefined,
         mood: after.mood as string | undefined,
         userTags: edits.userTags,
@@ -69,24 +74,30 @@ export async function saveTrackEdits(assetId: string, edits: TrackEdits): Promis
         userEdited,
         userUpdatedAt: Date.now(),
     });
-    refreshLibrary();
+    refreshTracks([assetId]);
 
+    const corrections = (["genre", "mood"] as const)
+        .filter((field) => changed.includes(field) && after[field])
+        .map((field) => ({
+            field,
+            oldValue: (before[field] as string | undefined) ?? null,
+            newValue: after[field] as string,
+        }));
+    return sendCorrections(track.fingerprint, corrections);
+}
+
+async function sendCorrections(
+    fingerprint: string | undefined,
+    corrections: { field: "genre" | "mood"; oldValue: string | null; newValue: string }[]
+): Promise<boolean> {
+    if (!fingerprint || !hasSession()) return false;
     let sent = false;
-    if (track.fingerprint && hasSession()) {
-        for (const field of ["genre", "mood"] as const) {
-            if (changed.includes(field) && after[field]) {
-                try {
-                    await correctionsApi.create(
-                        track.fingerprint,
-                        field,
-                        (before[field] as string | undefined) ?? null,
-                        after[field] as string
-                    );
-                    sent = true;
-                } catch (error) {
-                    log.warn(`Could not send ${field} correction`, error);
-                }
-            }
+    for (const { field, oldValue, newValue } of corrections) {
+        try {
+            await correctionsApi.create(fingerprint, field, oldValue, newValue);
+            sent = true;
+        } catch (error) {
+            log.warn(`Could not send ${field} correction`, error);
         }
     }
     return sent;
@@ -102,6 +113,12 @@ const CATEGORIES: TagCategory[] = [
     "theme",
 ];
 
+/** What the analysis service returns for an artist or title it could not determine. */
+const UNKNOWN_FROM_SERVICE = new Set(["Unknown Artist", "Unknown Title"]);
+
+const known = (value: string | null): string | undefined =>
+    value && !UNKNOWN_FROM_SERVICE.has(value) ? value : undefined;
+
 /** Stores an analysis result locally without overwriting fields the user edited by hand. */
 export function applyAnalysisResult(
     track: MusicTrack,
@@ -112,7 +129,7 @@ export function applyAnalysisResult(
     const keep = <T>(field: EditableField, current: T, next: T | null | undefined): T =>
         edited.has(field) ? current : (next ?? current);
 
-    const tagDetails: TagDetail[] = result.tags.map((t) => ({
+    const tagDetails: TagDetail[] = (result.tags ?? []).map((t) => ({
         label: t.label,
         category: (CATEGORIES.includes(t.category as TagCategory)
             ? t.category
@@ -121,8 +138,9 @@ export function applyAnalysisResult(
     }));
 
     updateTrack(track.assetId, {
-        title: keep("title", track.title, result.title),
-        artist: keep("artist", track.artist, result.artist),
+        // A placeholder must not replace what the file's tags say.
+        title: keep("title", track.title, known(result.title)),
+        artist: keep("artist", track.artist, known(result.artist)),
         album: keep("album", track.album, result.album),
         year: keep("year", track.year, result.year),
         date: edited.has("year") ? track.date : (result.date ?? track.date),
@@ -135,8 +153,8 @@ export function applyAnalysisResult(
         bpm: result.bpm ?? undefined,
         musicalKey: result.key ?? undefined,
         language: result.language ?? undefined,
-        themes: result.themes.map((t) => t.label),
-        instruments: result.instruments.map((i) => i.label),
+        themes: (result.themes ?? []).map((t) => t.label),
+        instruments: (result.instruments ?? []).map((i) => i.label),
         vocal: result.vocal ?? undefined,
         lyrics: result.lyrics ?? undefined,
         lyricsSource: result.lyrics_source ?? undefined,

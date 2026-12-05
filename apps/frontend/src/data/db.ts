@@ -9,6 +9,7 @@ import type {
     SortDir,
     SortKey,
     TagDetail,
+    TrackChanges,
 } from "./types";
 import { effectiveTags } from "../library/track-utils";
 
@@ -76,6 +77,9 @@ const MIGRATIONS: string[] = [
     CREATE INDEX IF NOT EXISTS idx_tracks_content_hash ON tracks(contentHash);`,
     // v4 — where the lyrics came from ("lrclib" = published text, "whisper" = fragment transcript)
     `ALTER TABLE tracks ADD COLUMN lyricsSource TEXT;`,
+    // v5 — a missing artist is stored empty (shown translated) instead of the English placeholder;
+    // syncKey() still maps it to the old key, which the server data is keyed by.
+    `UPDATE tracks SET artist = NULL WHERE artist = 'Unknown Artist';`,
 ];
 
 let initialized = false;
@@ -174,7 +178,74 @@ function parseJson<T>(value: string | null): T | undefined {
 
 const opt = <T>(v: T | null): T | undefined => (v === null ? undefined : v);
 
-function rowToTrack(r: TrackRow): MusicTrack {
+/**
+ * Columns `updateTrack` may write. Keys are interpolated into SQL, so anything else (e.g. an
+ * unexpected key in a synced payload) is dropped. Typed against TrackRow so a new column must be
+ * listed here too.
+ */
+const TRACK_COLUMNS = new Set(
+    Object.keys({
+        assetId: true,
+        sourceUri: true,
+        filename: true,
+        title: true,
+        artist: true,
+        album: true,
+        artwork: true,
+        duration: true,
+        genre: true,
+        date: true,
+        rating: true,
+        analysis_source: true,
+        tags: true,
+        isAnalyzed: true,
+        color: true,
+        modificationTime: true,
+        addedAt: true,
+        fingerprint: true,
+        year: true,
+        bpm: true,
+        musicalKey: true,
+        mood: true,
+        language: true,
+        themes: true,
+        instruments: true,
+        vocal: true,
+        lyrics: true,
+        tagDetails: true,
+        analysisStatus: true,
+        analysisJobId: true,
+        analysisError: true,
+        modelVersion: true,
+        userEdited: true,
+        userTags: true,
+        removedTags: true,
+        isFavourite: true,
+        userUpdatedAt: true,
+        contentHash: true,
+        lyricsSource: true,
+    } satisfies Record<keyof TrackRow, true>)
+);
+
+/**
+ * Columns of the in-memory library. The lyrics (kilobytes per analysed track) are only shown in the
+ * track card, so they are loaded on demand instead of with every refresh of the whole library.
+ */
+type ListRow = Omit<TrackRow, "lyrics">;
+const LIST_COLUMNS = [...TRACK_COLUMNS].filter((c) => c !== "lyrics").join(", ");
+
+/** Ids per statement for `IN (...)` lists, well below SQLite's limit on bound parameters. */
+const ID_CHUNK = 500;
+
+function chunks<T>(items: T[], size = ID_CHUNK): T[][] {
+    const result: T[][] = [];
+    for (let i = 0; i < items.length; i += size) result.push(items.slice(i, i + size));
+    return result;
+}
+
+const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(",");
+
+function rowToTrack(r: ListRow): MusicTrack {
     return {
         assetId: r.assetId,
         sourceUri: r.sourceUri,
@@ -202,7 +273,6 @@ function rowToTrack(r: TrackRow): MusicTrack {
         themes: parseJson<string[]>(r.themes),
         instruments: parseJson<string[]>(r.instruments),
         vocal: opt(r.vocal),
-        lyrics: opt(r.lyrics),
         tagDetails: parseJson<TagDetail[]>(r.tagDetails),
         analysisStatus: (r.analysisStatus as AnalysisStatus | null) ?? "none",
         analysisJobId: opt(r.analysisJobId),
@@ -221,15 +291,44 @@ function rowToTrack(r: TrackRow): MusicTrack {
 export function getCachedTracks(): MusicTrack[] {
     initDatabase();
     const startTime = Date.now();
-    const rows = db.getAllSync<TrackRow>("SELECT * FROM tracks");
+    const rows = db.getAllSync<ListRow>(`SELECT ${LIST_COLUMNS} FROM tracks`);
     log.debug(`SQLite: Fetching ${rows.length} tracks took ${Date.now() - startTime} ms`);
     return rows.map(rowToTrack);
 }
 
 export function getTrack(assetId: string): MusicTrack | null {
     initDatabase();
-    const row = db.getFirstSync<TrackRow>("SELECT * FROM tracks WHERE assetId = ?", assetId);
+    const row = db.getFirstSync<ListRow>(
+        `SELECT ${LIST_COLUMNS} FROM tracks WHERE assetId = ?`,
+        assetId
+    );
     return row ? rowToTrack(row) : null;
+}
+
+/** The given tracks (in no particular order); unknown ids are skipped. */
+export function getTracksById(assetIds: string[]): MusicTrack[] {
+    initDatabase();
+    return chunks(assetIds).flatMap((ids) =>
+        db
+            .getAllSync<ListRow>(
+                `SELECT ${LIST_COLUMNS} FROM tracks WHERE assetId IN (${placeholders(ids.length)})`,
+                ...ids
+            )
+            .map(rowToTrack)
+    );
+}
+
+/**
+ * Lyrics of a track, read on demand. Takes the track rather than its id, so a memoised call (React
+ * Compiler) runs again whenever the track was reloaded, e.g. after a re-analysis.
+ */
+export function getLyrics(track: Pick<MusicTrack, "assetId">): string | undefined {
+    initDatabase();
+    const row = db.getFirstSync<{ lyrics: string | null }>(
+        "SELECT lyrics FROM tracks WHERE assetId = ?",
+        track.assetId
+    );
+    return row?.lyrics ?? undefined;
 }
 
 /**
@@ -288,19 +387,63 @@ export async function setContentHashesAsync(hashes: Map<string, string>) {
     if (hashes.size === 0) return;
     initDatabase();
     await db.withTransactionAsync(async () => {
-        for (const [assetId, hash] of hashes) {
-            await db.runAsync("UPDATE tracks SET contentHash = ? WHERE assetId = ?", hash, assetId);
+        const statement = await db.prepareAsync(
+            "UPDATE tracks SET contentHash = $hash WHERE assetId = $assetId"
+        );
+        try {
+            for (const [assetId, hash] of hashes) {
+                await statement.executeAsync({ $hash: hash, $assetId: assetId });
+            }
+        } finally {
+            await statement.finalizeAsync();
         }
     });
 }
 
+/** Removes tracks together with their playlist entries. */
 export async function deleteTracksByIdAsync(assetIds: string[]) {
     if (assetIds.length === 0) return;
     initDatabase();
     await db.withTransactionAsync(async () => {
-        for (const id of assetIds) {
-            await db.runAsync("DELETE FROM tracks WHERE assetId = ?", id);
-            await db.runAsync("DELETE FROM playlist_tracks WHERE assetId = ?", id);
+        for (const ids of chunks(assetIds)) {
+            const list = placeholders(ids.length);
+            await db.runAsync(`DELETE FROM tracks WHERE assetId IN (${list})`, ...ids);
+            await db.runAsync(`DELETE FROM playlist_tracks WHERE assetId IN (${list})`, ...ids);
+        }
+    });
+}
+
+/**
+ * Re-points artwork stored under `prefix` (once per install: older versions kept artwork in the
+ * cache directory, which the system may empty). `relocate` moves a file and returns its new URI, or
+ * null when the file is gone; such a track gets modificationTime 0, so the next scan reads it again
+ * and extracts its artwork anew. A track whose file could not be moved keeps its URI and is retried
+ * at the next start.
+ */
+export function relocateArtwork(prefix: string, relocate: (uri: string) => string | null) {
+    initDatabase();
+    const rows = db.getAllSync<{ assetId: string; artwork: string }>(
+        "SELECT assetId, artwork FROM tracks WHERE instr(artwork, ?) = 1",
+        prefix
+    );
+    if (rows.length === 0) return;
+    log.debug(`Moving ${rows.length} artwork files out of the cache directory`);
+    db.withTransactionSync(() => {
+        for (const { assetId, artwork } of rows) {
+            let uri: string | null;
+            try {
+                uri = relocate(artwork);
+            } catch (error) {
+                log.warn(`Could not move the artwork of track ${assetId}`, error);
+                continue;
+            }
+            if (uri) db.runSync("UPDATE tracks SET artwork = ? WHERE assetId = ?", uri, assetId);
+            else {
+                db.runSync(
+                    "UPDATE tracks SET artwork = NULL, modificationTime = 0 WHERE assetId = ?",
+                    assetId
+                );
+            }
         }
     });
 }
@@ -317,17 +460,24 @@ const JSON_COLUMNS = new Set([
 const BOOL_COLUMNS = new Set(["isAnalyzed", "isFavourite"]);
 
 /** Generic partial update; recomputes the effective tag list when tag-related fields change. */
-export function updateTrack(assetId: string, changes: Partial<MusicTrack>) {
+export function updateTrack(assetId: string, changes: TrackChanges) {
     initDatabase();
-    const current = getTrack(assetId);
-    if (!current) return;
-    const merged = { ...current, ...changes };
-    const next: Partial<MusicTrack> = { ...changes };
+    const next: TrackChanges = { ...changes };
     if ("tagDetails" in changes || "userTags" in changes || "removedTags" in changes) {
-        next.tags = effectiveTags(merged.tagDetails, merged.userTags, merged.removedTags);
+        // The fields that are not changed come from the stored row.
+        const stored = db.getFirstSync<Pick<TrackRow, "tagDetails" | "userTags" | "removedTags">>(
+            "SELECT tagDetails, userTags, removedTags FROM tracks WHERE assetId = ?",
+            assetId
+        );
+        if (!stored) return;
+        next.tags = effectiveTags(
+            "tagDetails" in changes ? changes.tagDetails : parseJson(stored.tagDetails),
+            "userTags" in changes ? changes.userTags : parseJson(stored.userTags),
+            "removedTags" in changes ? changes.removedTags : parseJson(stored.removedTags)
+        );
     }
 
-    const entries = Object.entries(next).filter(([k]) => k !== "assetId");
+    const entries = Object.entries(next).filter(([k]) => k !== "assetId" && TRACK_COLUMNS.has(k));
     if (entries.length === 0) return;
     const sets: string[] = [];
     const values: SQLiteBindValue[] = [];
@@ -336,7 +486,7 @@ export function updateTrack(assetId: string, changes: Partial<MusicTrack>) {
         if (value === undefined || value === null) values.push(null);
         else if (JSON_COLUMNS.has(key)) values.push(JSON.stringify(value));
         else if (BOOL_COLUMNS.has(key)) values.push(value ? 1 : 0);
-        else if (key === "rating") values.push(String(value));
+        else if (key === "rating") values.push(`${value as number}`);
         else values.push(value as SQLiteBindValue);
     }
     values.push(assetId);
@@ -345,10 +495,9 @@ export function updateTrack(assetId: string, changes: Partial<MusicTrack>) {
 
 export function getTracksByStatus(statuses: AnalysisStatus[]): MusicTrack[] {
     initDatabase();
-    const placeholders = statuses.map(() => "?").join(",");
     return db
-        .getAllSync<TrackRow>(
-            `SELECT * FROM tracks WHERE analysisStatus IN (${placeholders})`,
+        .getAllSync<ListRow>(
+            `SELECT ${LIST_COLUMNS} FROM tracks WHERE analysisStatus IN (${placeholders(statuses.length)})`,
             ...statuses
         )
         .map(rowToTrack);
@@ -480,7 +629,23 @@ export function getListenAggregates(since: number): ListenAggregate[] {
     );
 }
 
-export function getDebugRows(limit = 100) {
+// ── Analysis status (bulk) ─────────────────────────────────────────────────
+
+/**
+ * Sets the analysis status of many tracks in one transaction and forgets their job id and error:
+ * used when tracks are queued for upload, or when an upload or a job is abandoned.
+ */
+export function resetAnalysisStatus(assetIds: string[], status: AnalysisStatus) {
+    if (assetIds.length === 0) return;
     initDatabase();
-    return db.getAllSync<Record<string, unknown>>("SELECT * FROM tracks LIMIT ?", limit);
+    db.withTransactionSync(() => {
+        for (const chunk of chunks(assetIds)) {
+            db.runSync(
+                `UPDATE tracks SET analysisStatus = ?, analysisJobId = NULL, analysisError = NULL
+                 WHERE assetId IN (${placeholders(chunk.length)})`,
+                status,
+                ...chunk
+            );
+        }
+    });
 }

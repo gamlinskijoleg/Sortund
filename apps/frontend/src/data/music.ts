@@ -1,23 +1,30 @@
 import {
     Album,
+    Asset,
     AssetField,
     MediaType,
     Query,
     requestPermissionsAsync,
-    type Asset,
+    type AssetMetadata,
 } from "expo-media-library";
 import { useEffect } from "react";
 import { getArtwork, getMetadata } from "react-native-audio-metadata";
 import {
     getCachedTracks,
+    getTracksById,
     initDatabase,
+    relocateArtwork,
     upsertScannedTracksAsync,
     deleteTracksByIdAsync,
     setContentHashesAsync,
 } from "./db";
 import { computeContentHash } from "./file-signature";
 import { usePlayerStore } from "../store/usePlayerStore";
-import { saveBase64ArtworkAsync } from "@/utils/file-utils";
+import {
+    cacheDirectoryUri,
+    moveToArtworkDirectory,
+    saveArtworkFromBase64,
+} from "@/utils/file-utils";
 import { log } from "@/utils/logger";
 import { isInMusicFolder } from "../library/music-folder";
 import type { MusicTrack } from "./types";
@@ -28,6 +35,12 @@ export type LibrarySectionKey = "favourites" | "playlists" | "recent";
 
 /** Formats supported by the scanner and the analysis service (REQ 10). */
 export const SUPPORTED_EXTENSIONS = ["mp3", "m4a", "wav", "ogg", "flac"];
+
+function isSupportedFile(filename: string): boolean {
+    return SUPPORTED_EXTENSIONS.includes(
+        filename.slice(filename.lastIndexOf(".") + 1).toLowerCase()
+    );
+}
 
 export function createListenRoute(track: MusicTrack) {
     return { pathname: "/listen" as const, params: { assetId: track.assetId } };
@@ -41,25 +54,48 @@ export function colorFromName(value: string) {
     return `hsl(${hash % 360} 52% 46%)`;
 }
 
-function parseDurationToMs(value: unknown): number | null {
-    if (value == null) return null;
-    const numeric =
-        typeof value === "number"
-            ? value
-            : typeof value === "string"
-              ? Number.parseFloat(value)
-              : Number.NaN;
-    if (!Number.isFinite(numeric) || numeric <= 0) return null;
-    // Some metadata providers return seconds, others milliseconds.
-    return numeric < 1000 ? Math.round(numeric * 1000) : Math.round(numeric);
+/** react-native-audio-metadata reports the duration in milliseconds on Android and iOS. */
+function durationMs(value: unknown): number {
+    const ms = Number(value);
+    return Number.isFinite(ms) && ms > 0 ? Math.round(ms) : 0;
 }
 
-/** Reloads the in-memory library from SQLite (call after any database change). */
+/** Reloads the in-memory library from SQLite (call after changes to many tracks). */
 export function refreshLibrary() {
     usePlayerStore.getState().setLibraryTracks(getCachedTracks());
 }
 
+/**
+ * Reloads only the given tracks: one indexed query instead of reading the whole library again.
+ * Unchanged tracks keep their object identity, so lists re-render only the changed rows.
+ */
+export function refreshTracks(assetIds: string[]) {
+    const fresh = new Map(getTracksById(assetIds).map((t) => [t.assetId, t]));
+    const { allTracks, setLibraryTracks } = usePlayerStore.getState();
+    setLibraryTracks(allTracks.map((t) => fresh.get(t.assetId) ?? t));
+}
+
 let isSyncingLibrary = false;
+
+let scanListeners: (() => void)[] = [];
+
+/** Called after every library scan (startup, quick and full rescan), e.g. to apply waiting sync data. */
+export function onLibraryScanned(listener: () => void) {
+    scanListeners.push(listener);
+    return () => {
+        scanListeners = scanListeners.filter((l) => l !== listener);
+    };
+}
+
+function notifyLibraryScanned() {
+    for (const listener of scanListeners) {
+        try {
+            listener();
+        } catch (error) {
+            log.warn("Library-scanned listener failed", error);
+        }
+    }
+}
 
 async function backfillContentHashes(tracks: MusicTrack[], onProgress: () => void) {
     if (tracks.length === 0) return;
@@ -81,10 +117,11 @@ async function backfillContentHashes(tracks: MusicTrack[], onProgress: () => voi
 /**
  * Android albums are single folders (subfolders are separate albums), so the Music folder and
  * every folder inside it (e.g. Music/Telegram Music) are collected by checking where one audio
- * file of each album lies.
+ * file of each album lies. `complete` is false when some album could not be inspected.
  */
-async function findMusicAlbums(): Promise<Album[]> {
-    const result: Album[] = [];
+async function findMusicAlbums(): Promise<{ albums: Album[]; complete: boolean }> {
+    const albums: Album[] = [];
+    let complete = true;
     for (const album of await Album.getAll()) {
         try {
             const [sample] = await new Query()
@@ -92,22 +129,39 @@ async function findMusicAlbums(): Promise<Album[]> {
                 .eq(AssetField.MEDIA_TYPE, MediaType.AUDIO)
                 .limit(1)
                 .exe();
-            if (sample && isInMusicFolder(await sample.getUri())) result.push(album);
+            if (sample && isInMusicFolder(await sample.getUri())) albums.push(album);
         } catch (error) {
+            complete = false;
             log.warn("Could not inspect an album:", error);
         }
     }
-    return result;
+    return { albums, complete };
 }
 
 /**
+ * Cached tracks may be deleted only when they are a small part of the library: removing most of it
+ * at once usually means a storage volume (SD card) is not mounted rather than that files were deleted.
+ */
+export const MASS_DELETION_MIN = 20;
+
+export function isMassDeletion(deleted: number, cached: number): boolean {
+    return deleted >= MASS_DELETION_MIN && deleted > cached / 2;
+}
+
+export type SyncOptions = {
+    /** Remove missing tracks even when that would delete most of the library (full rescan). */
+    allowMassDeletion?: boolean;
+};
+
+/**
  * Scans the device's Music folder with all its subfolders (REQ 9–12). Only new and modified files are read again;
- * records of deleted files are removed.
+ * records of deleted files are removed — unless the scan was incomplete, because a removed record also loses
+ * favourites, manual edits and playlist membership.
  */
 export async function syncMusicLibrary(
-    limit: number,
     cachedTracks: MusicTrack[],
-    onProgress: () => void
+    onProgress: () => void,
+    options: SyncOptions = {}
 ) {
     if (isSyncingLibrary) {
         log.debug("Synchronization is already running. Skipping...");
@@ -121,33 +175,56 @@ export async function syncMusicLibrary(
             return;
         }
 
-        const albums = await findMusicAlbums();
+        const { albums, complete: albumsComplete } = await findMusicAlbums();
+        let scanComplete = albumsComplete;
         if (albums.length === 0) {
             log.error("No audio found in the Music folder.");
             return;
         }
 
-        let queryMedia: Asset[] = [];
+        // One bulk MediaStore query per album returns ids, names and modification times; reading
+        // them per asset would cost a native call (and a ContentResolver query) for every file.
+        const found: AssetMetadata[] = [];
         for (const album of albums) {
-            if (queryMedia.length >= limit) break;
-            let query = new Query().album(album).eq(AssetField.MEDIA_TYPE, MediaType.AUDIO);
-            if (limit !== Infinity) query = query.limit(limit - queryMedia.length);
-            queryMedia = queryMedia.concat(await query.exe());
+            try {
+                found.push(
+                    ...(await new Query()
+                        .album(album)
+                        .eq(AssetField.MEDIA_TYPE, MediaType.AUDIO)
+                        .exeForMetadata())
+                );
+            } catch (error) {
+                scanComplete = false;
+                log.warn("Could not list the files of an album:", error);
+            }
         }
-        log.debug(`Found ${queryMedia.length} tracks in ${albums.length} Music folder(s)`);
+        log.debug(`Found ${found.length} tracks in ${albums.length} Music folder(s)`);
 
         const cachedMap = new Map(cachedTracks.map((t) => [t.assetId, t]));
         const currentAssetIds = new Set<string>();
-        const assetsToProcess = [];
+        const assetsToProcess: {
+            asset: Asset;
+            cleanId: string;
+            fileModTime: number;
+            filename: string | null;
+        }[] = [];
 
-        for (const asset of queryMedia) {
-            const rawId = asset.id;
+        for (const item of found) {
+            const rawId = item.id;
             const cleanId = rawId.includes("/") ? rawId.split("/").pop()! : rawId;
             currentAssetIds.add(cleanId);
+            // Other audio in the Music folder (voice notes, ringtones…) is never stored, so it would
+            // otherwise be opened again on every scan.
+            if (item.filename && !isSupportedFile(item.filename)) continue;
             const cached = cachedMap.get(cleanId);
-            const fileModTime = (await asset.getModificationTime()) || 0;
+            const fileModTime = item.modificationTime || 0;
             if (!cached || (cached.modificationTime || 0) < fileModTime) {
-                assetsToProcess.push({ asset, cleanId, fileModTime });
+                assetsToProcess.push({
+                    asset: new Asset(rawId),
+                    cleanId,
+                    fileModTime,
+                    filename: item.filename,
+                });
             }
         }
 
@@ -155,9 +232,23 @@ export async function syncMusicLibrary(
             .map((t) => t.assetId)
             .filter((id) => !currentAssetIds.has(id));
         if (deletedIds.length > 0) {
-            log.debug(`Deleting ${deletedIds.length} tracks...`);
-            await deleteTracksByIdAsync(deletedIds);
-            onProgress();
+            if (!scanComplete) {
+                log.warn(
+                    `Scan incomplete: keeping ${deletedIds.length} tracks that were not found.`
+                );
+            } else if (
+                !options.allowMassDeletion &&
+                isMassDeletion(deletedIds.length, cachedTracks.length)
+            ) {
+                log.warn(
+                    `${deletedIds.length} of ${cachedTracks.length} tracks were not found; ` +
+                        "keeping them (storage not mounted?). A full rescan removes them."
+                );
+            } else {
+                log.debug(`Deleting ${deletedIds.length} tracks...`);
+                await deleteTracksByIdAsync(deletedIds);
+                onProgress();
+            }
         }
 
         // Tracks scanned before file signatures existed get one without re-reading their tags.
@@ -181,12 +272,11 @@ export async function syncMusicLibrary(
             const processedChunk: MusicTrack[] = [];
 
             await Promise.all(
-                chunk.map(async ({ asset, cleanId, fileModTime }) => {
+                chunk.map(async ({ asset, cleanId, fileModTime, filename: knownName }) => {
                     try {
+                        const filename = knownName || (await asset.getFilename());
+                        if (!isSupportedFile(filename)) return;
                         const uri = await asset.getUri();
-                        const filename = await asset.getFilename();
-                        const fileExtension = (filename.split(".").pop() || "mp3").toLowerCase();
-                        if (!SUPPORTED_EXTENSIONS.includes(fileExtension)) return;
 
                         const cleanMetadataUri = decodeURIComponent(uri).replace("file://", "");
                         const [metadata, fetchedArtwork] = await Promise.all([
@@ -196,7 +286,7 @@ export async function syncMusicLibrary(
 
                         let artwork = fetchedArtwork || undefined;
                         if (artwork && artwork.startsWith("data:")) {
-                            artwork = saveBase64ArtworkAsync(artwork, cleanId) ?? undefined;
+                            artwork = saveArtworkFromBase64(artwork, cleanId) ?? undefined;
                         }
 
                         processedChunk.push({
@@ -205,10 +295,11 @@ export async function syncMusicLibrary(
                             filename,
                             // Without tags the title is taken from the file name (REQ 11).
                             title: metadata.title?.trim() || filename.replace(/\.[^.]+$/, ""),
-                            artist: metadata.artist?.trim() || "Unknown Artist",
+                            // Empty when unknown; screens show it translated (artistLabel).
+                            artist: metadata.artist?.trim() ?? "",
                             album: metadata.album?.trim() || undefined,
                             artwork,
-                            duration: parseDurationToMs(metadata.duration) || 0,
+                            duration: durationMs(metadata.duration),
                             color: colorFromName(filename),
                             modificationTime: fileModTime,
                             contentHash: computeContentHash(uri, filename),
@@ -231,13 +322,20 @@ export async function syncMusicLibrary(
 }
 
 /** Loads the cached library instantly, then rescans the device in the background. */
-export function startLibrarySync(limit = Infinity, force = false) {
+export function startLibrarySync(force = false) {
     const store = usePlayerStore.getState();
     if (store.hasSynced && !force) return;
     store.setHasSynced(true);
 
     try {
         initDatabase();
+        try {
+            // Older versions kept artwork in the cache directory, which the system may empty; it
+            // is moved once, afterwards this is one query with no result. Lost files are re-read.
+            relocateArtwork(cacheDirectoryUri(), moveToArtworkDirectory);
+        } catch (error) {
+            log.warn("Could not move artwork out of the cache directory", error);
+        }
         const cached = getCachedTracks();
         store.setLibraryTracks(cached);
         if (cached.length > 0) store.setLibraryLoading(false);
@@ -245,7 +343,7 @@ export function startLibrarySync(limit = Infinity, force = false) {
         setTimeout(() => {
             void (async () => {
                 try {
-                    await syncMusicLibrary(limit, cached, () => {
+                    await syncMusicLibrary(cached, () => {
                         refreshLibrary();
                         usePlayerStore.getState().setLibraryLoading(false);
                     });
@@ -253,6 +351,7 @@ export function startLibrarySync(limit = Infinity, force = false) {
                     log.error("Error during syncMusicLibrary:", syncError);
                 } finally {
                     usePlayerStore.getState().setLibraryLoading(false);
+                    notifyLibraryScanned();
                 }
             })();
         }, 500);
@@ -268,19 +367,23 @@ export function startLibrarySync(limit = Infinity, force = false) {
  */
 export function rescanLibrary(full: boolean) {
     if (!full) {
-        startLibrarySync(Infinity, true);
+        startLibrarySync(true);
         return;
     }
     // Pretending every cached file is older than it is forces all of them to be re-read,
-    // while deleted files are still detected through the cached ids.
+    // while deleted files are still detected through the cached ids. As an explicit user action it
+    // may also remove most of the library (e.g. after the user really deleted a whole SD card).
     const cached = getCachedTracks().map((t) => ({ ...t, modificationTime: 0 }));
-    void syncMusicLibrary(Infinity, cached, refreshLibrary)
+    void syncMusicLibrary(cached, refreshLibrary, { allowMassDeletion: true })
         .catch((error) => log.error("Full rescan failed:", error))
-        .finally(() => refreshLibrary());
+        .finally(() => {
+            refreshLibrary();
+            notifyLibraryScanned();
+        });
 }
 
-export function useMusicLibrary(limit = Infinity) {
+export function useMusicLibrary() {
     useEffect(() => {
-        startLibrarySync(limit);
-    }, [limit]);
+        startLibrarySync();
+    }, []);
 }

@@ -16,11 +16,11 @@ import {
 import { AppScreen } from "../app-screen";
 import { AppButton, Chip, Field, ListRow, Section, Sheet, Toggle } from "../ui/primitives";
 import { saveTrackEdits } from "../../data/library";
-import { writeTagsToFile } from "../../library/tag-writer";
 import { trackYear } from "../../library/track-utils";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useT, useValueLabel } from "../../i18n";
 import { useAppTheme } from "../../theme/app-theme";
+import { writeTagsWithFeedback } from "./write-tags";
 
 const MOODS = ["energetic", "happy", "calm", "sad", "romantic", "aggressive", "dark"];
 const GENRES = [
@@ -203,36 +203,36 @@ export default function TrackEditScreen() {
             Alert.alert(t("common.error"), t("edit.invalidYear"));
             return;
         }
-        setSaving(true);
-        await saveTrackEdits(track.assetId, {
-            title: title || track.title,
-            artist: artist || track.artist,
-            album,
-            year: yearNumber,
-            genre,
-            mood,
-            userTags,
-            removedTags,
-        });
+        let corrections: Promise<boolean>;
+        try {
+            // Saved locally right away (an empty artist is allowed: it shows as "Unknown artist");
+            // the genre/mood corrections (REQ 41) are uploaded without holding up the screen.
+            corrections = saveTrackEdits(track.assetId, {
+                title: title || track.title,
+                artist,
+                album,
+                year: yearNumber,
+                genre,
+                mood,
+                userTags,
+                removedTags,
+            });
+        } catch (error) {
+            Alert.alert(t("common.error"), String(error));
+            return;
+        }
         if (writeFile) {
+            setSaving(true);
             const updated =
                 usePlayerStore.getState().allTracks.find((x) => x.assetId === track.assetId) ??
                 track;
-            try {
-                const outcome = await writeTagsToFile(updated);
-                if (outcome.kind === "copy")
-                    Alert.alert(t("common.done"), t("track.writeTagsCopy"));
-                else if (outcome.kind !== "written")
-                    Alert.alert(t("common.error"), t("track.writeTagsMp3Only"));
-            } catch (error) {
-                Alert.alert(
-                    t("common.error"),
-                    t("track.writeTagsFailed", { error: String(error) })
-                );
-            }
+            await writeTagsWithFeedback(updated, t);
+            setSaving(false);
         }
-        setSaving(false);
         router.back();
+        void corrections.then((sent) => {
+            if (sent) Alert.alert(t("common.done"), t("edit.correctionSent"));
+        });
     };
 
     const genreOptions = [
@@ -285,7 +285,12 @@ export default function TrackEditScreen() {
                     keyboardShouldPersistTaps="handled"
                 >
                     <Field label={t("edit.title")} value={title} onChangeText={setTitle} />
-                    <Field label={t("edit.artist")} value={artist} onChangeText={setArtist} />
+                    <Field
+                        label={t("edit.artist")}
+                        value={artist}
+                        onChangeText={setArtist}
+                        placeholder={t("track.unknownArtist")}
+                    />
                     <View style={styles.row}>
                         <View style={{ flex: 1 }}>
                             <Field label={t("edit.album")} value={album} onChangeText={setAlbum} />

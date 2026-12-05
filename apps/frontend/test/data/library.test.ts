@@ -1,0 +1,197 @@
+import type { AnalysisResult } from "../../src/api/endpoints";
+import type { MusicTrack } from "../../src/data/types";
+
+jest.mock("expo-sqlite", () => jest.requireActual<object>("./fake-sqlite"));
+jest.mock("@/utils/logger", () => ({
+    log: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
+jest.mock("../../src/data/music", () => ({ refreshLibrary: jest.fn(), refreshTracks: jest.fn() }));
+jest.mock("../../src/api/client", () => ({ hasSession: () => true }));
+jest.mock("../../src/api/endpoints", () => ({ correctionsApi: { create: jest.fn() } }));
+
+// eslint-disable-next-line import/first
+import { getTrack, initDatabase, upsertScannedTracksAsync, updateTrack } from "../../src/data/db";
+// eslint-disable-next-line import/first
+import { applyAnalysisResult, saveTrackEdits, toggleFavourite } from "../../src/data/library";
+
+const { rawDb } = jest.requireMock<typeof import("./fake-sqlite")>("expo-sqlite");
+const { correctionsApi } = jest.requireMock<{
+    correctionsApi: { create: jest.Mock<Promise<{ id: string }>> };
+}>("../../src/api/endpoints");
+
+function result(over: Partial<AnalysisResult>): AnalysisResult {
+    return {
+        title: "Recognised",
+        artist: "Recognised artist",
+        album: null,
+        year: null,
+        date: null,
+        genre: "rock",
+        mood: "calm",
+        bpm: null,
+        key: null,
+        language: null,
+        vocal: null,
+        lyrics: null,
+        lyrics_source: null,
+        metadata_source: "File name",
+        fingerprint: "fp",
+        model_version: "v1",
+        artwork: null,
+        tags: [],
+        themes: [],
+        instruments: [],
+        ...over,
+    } as AnalysisResult;
+}
+
+async function addTrack(over: Partial<MusicTrack> = {}): Promise<MusicTrack> {
+    await upsertScannedTracksAsync([
+        {
+            assetId: "1",
+            sourceUri: "file:///storage/emulated/0/Music/1.mp3",
+            filename: "1.mp3",
+            title: "Song",
+            artist: "Queen",
+            color: "c",
+            duration: 1000,
+            ...over,
+        },
+    ]);
+    return getTrack("1")!;
+}
+
+beforeEach(() => {
+    initDatabase();
+    rawDb().exec("DELETE FROM tracks");
+});
+
+describe("applyAnalysisResult", () => {
+    it("does not replace a known artist or title with the service's placeholders", async () => {
+        const track = await addTrack();
+
+        applyAnalysisResult(track, result({ artist: "Unknown Artist", title: "Unknown Title" }), {
+            fingerprint: "fp",
+            modelVersion: "v1",
+        });
+
+        expect(getTrack("1")).toMatchObject({ artist: "Queen", title: "Song", genre: "rock" });
+    });
+
+    it("leaves the artist empty when neither the file nor the service knows it", async () => {
+        const track = await addTrack({ artist: "" });
+
+        applyAnalysisResult(track, result({ artist: "Unknown Artist" }), {
+            fingerprint: "fp",
+            modelVersion: "v1",
+        });
+
+        expect(getTrack("1")!.artist).toBe("");
+    });
+
+    it("accepts results from old cache rows that lack the tag lists", async () => {
+        const track = await addTrack();
+        const old = result({}) as Partial<AnalysisResult>;
+        delete old.tags;
+        old.themes = null as never;
+        delete old.instruments;
+        delete old.moods;
+
+        expect(() =>
+            applyAnalysisResult(track, old as AnalysisResult, {
+                fingerprint: "fp",
+                modelVersion: "v1",
+            })
+        ).not.toThrow();
+        expect(getTrack("1")).toMatchObject({ isAnalyzed: true, genre: "rock" });
+    });
+
+    it("takes recognised metadata unless the user edited it", async () => {
+        await addTrack();
+        updateTrack("1", { title: "Mine", userEdited: ["title"] });
+
+        applyAnalysisResult(getTrack("1")!, result({}), { fingerprint: "fp", modelVersion: "v1" });
+
+        expect(getTrack("1")).toMatchObject({ title: "Mine", artist: "Recognised artist" });
+    });
+});
+
+describe("saveTrackEdits", () => {
+    const edits = { title: "Song", artist: "Queen", userTags: [], removedTags: [] };
+
+    it("clears the year, including the release date it was derived from", async () => {
+        await addTrack();
+        updateTrack("1", { year: 1990, date: "1990" });
+
+        await saveTrackEdits("1", { ...edits, year: undefined });
+
+        const track = getTrack("1")!;
+        expect(track.year).toBeUndefined();
+        expect(track.date).toBeUndefined();
+        expect(track.userEdited).toEqual(["year"]);
+    });
+
+    it("does not mark the year as edited when it was only shown from the release date", async () => {
+        await addTrack();
+        updateTrack("1", { date: "1990-05-01" });
+
+        await saveTrackEdits("1", { ...edits, year: 1990 });
+
+        expect(getTrack("1")!.userEdited).toEqual([]);
+    });
+
+    it("lets the user clear the artist", async () => {
+        await addTrack();
+
+        await saveTrackEdits("1", { ...edits, artist: "  " });
+
+        expect(getTrack("1")).toMatchObject({ artist: "", userEdited: ["artist"] });
+    });
+
+    it("saves locally without waiting for the correction upload", async () => {
+        await addTrack();
+        updateTrack("1", { fingerprint: "fp", genre: "pop" });
+        let finishUpload: (value: { id: string }) => void = () => {};
+        correctionsApi.create.mockReturnValueOnce(
+            new Promise((resolve) => {
+                finishUpload = resolve;
+            })
+        );
+
+        const corrections = saveTrackEdits("1", { ...edits, genre: "rock" });
+
+        expect(getTrack("1")).toMatchObject({ genre: "rock", userEdited: ["genre"] });
+        expect(correctionsApi.create).toHaveBeenCalledWith("fp", "genre", "pop", "rock");
+        finishUpload({ id: "c" });
+        await expect(corrections).resolves.toBe(true);
+    });
+
+    it("sends no correction for unanalysed tracks or unchanged fields", async () => {
+        await addTrack();
+        await expect(saveTrackEdits("1", { ...edits, genre: "rock" })).resolves.toBe(false);
+        updateTrack("1", { fingerprint: "fp" });
+        await expect(saveTrackEdits("1", { ...edits, genre: "rock" })).resolves.toBe(false);
+        expect(correctionsApi.create).not.toHaveBeenCalled();
+    });
+
+    it("reports a failed upload without failing the save", async () => {
+        await addTrack();
+        updateTrack("1", { fingerprint: "fp" });
+        correctionsApi.create.mockRejectedValueOnce(new Error("offline"));
+
+        await expect(saveTrackEdits("1", { ...edits, mood: "calm" })).resolves.toBe(false);
+        expect(getTrack("1")!.mood).toBe("calm");
+    });
+});
+
+describe("toggleFavourite", () => {
+    it("flips the favourite flag and stamps the change for sync", async () => {
+        await addTrack();
+
+        expect(toggleFavourite("1")).toBe(true);
+        expect(getTrack("1")!.isFavourite).toBe(true);
+        expect(getTrack("1")!.userUpdatedAt).toEqual(expect.any(Number));
+        expect(toggleFavourite("1")).toBe(false);
+        expect(toggleFavourite("missing")).toBe(false);
+    });
+});
