@@ -70,7 +70,10 @@ Environment examples: `apps/backend/.env.example`, `apps/ai-worker/.env.example`
 `apps/frontend/.env.example` (`EXPO_PUBLIC_API_URL` must point to the backend).
 
 The mobile app uses native modules (secure store, notifications, document picker, sharing), so the dev
-client must be rebuilt after pulling: `pnpm --filter frontend android`.
+client must be rebuilt after pulling: `pnpm --filter frontend android`. Debug builds are installed as a
+separate app, `com.sortund.dev` ("Sortund Dev", `apps/frontend/plugins/with-dev-variant.js`), so they can
+sit next to the release APK (`com.sortund`, release key) without uninstalling it. Building locally needs
+the Android SDK (`ANDROID_HOME`) with platform-tools, the compileSdk platform, build-tools and the NDK.
 
 Admin access: list the e-mail in `ADMIN_EMAILS` of the backend, register in the app (or sign in) and open
 `http://localhost:3001/admin/` locally, or `https://olegserver.tailc406cc.ts.net:8443/admin/` in production

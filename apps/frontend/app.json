@@ -67,7 +67,8 @@
             "expo-secure-store",
             "expo-sharing",
             "expo-notifications",
-            "./plugins/with-release-signing"
+            "./plugins/with-release-signing",
+            "./plugins/with-dev-variant"
         ],
         "experiments": {
             "typedRoutes": true,
