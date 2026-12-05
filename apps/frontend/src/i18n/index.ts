@@ -2,6 +2,7 @@ import { formatListeningTime } from "../library/track-utils";
 import { useCallback } from "react";
 import { useSettingsStore, type Language } from "../store/useSettingsStore";
 import { en } from "./en";
+import { applyPlurals } from "./plural";
 import { uk } from "./uk";
 
 export type TranslationKey = keyof typeof en;
@@ -15,6 +16,7 @@ export function translate(
 ): string {
     let text = dictionaries[language][key] ?? en[key] ?? key;
     if (params) {
+        text = applyPlurals(language, text, params);
         for (const [name, value] of Object.entries(params)) {
             text = text.replaceAll(`{${name}}`, String(value));
         }
