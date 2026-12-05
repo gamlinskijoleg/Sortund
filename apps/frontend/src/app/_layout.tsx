@@ -9,13 +9,12 @@ import { MusicBottomNav } from "../components/music/music-bottom-nav";
 import { MiniPlayer } from "../components/music/mini-player";
 import { initPlayer } from "../player/music-player";
 import { initDatabase } from "../data/db";
-import { startLibrarySync } from "../data/music";
+import { onLibraryScanned, startLibrarySync } from "../data/music";
 import { useSettingsStore } from "../store/useSettingsStore";
-import { onSignedIn, useAuthStore } from "../store/useAuthStore";
+import { useAuthStore } from "../store/useAuthStore";
 import { usePlaylistStore } from "../store/usePlaylistStore";
-import { startPolling, useAnalysisStore } from "../analysis/manager";
-import { listenForAnalysisPushes, registerForPushNotifications } from "../notifications/push";
-import { syncNow } from "../sync/sync";
+import { listenForAnalysisPushes } from "../notifications/push";
+import { registerSessionHooks } from "../session/session-hooks";
 import { UpdateSheet } from "../components/updates/update-sheet";
 import { useUpdateStore } from "../updates/updater";
 import { useAppTheme, useResolvedScheme } from "../theme/app-theme";
@@ -31,12 +30,7 @@ try {
     log.error("Database init failed", error);
 }
 
-onSignedIn(() => {
-    void registerForPushNotifications();
-    startPolling();
-    void useAnalysisStore.getState().refreshUsage();
-    syncNow().catch((error) => log.warn("Initial sync failed", error));
-});
+registerSessionHooks();
 
 export default function RootLayout() {
     const scheme = useResolvedScheme();
@@ -44,6 +38,8 @@ export default function RootLayout() {
 
     useEffect(() => {
         initPlayer();
+        // A scan may remove deleted files from playlists in SQLite; keep the store in step.
+        const unsubscribeScan = onLibraryScanned(() => usePlaylistStore.getState().load());
         startLibrarySync();
         usePlaylistStore.getState().load();
         void useAuthStore.getState().restore();
@@ -55,6 +51,7 @@ export default function RootLayout() {
         return () => {
             if (updateTimer) clearTimeout(updateTimer);
             unsubscribePush();
+            unsubscribeScan();
         };
     }, []);
 

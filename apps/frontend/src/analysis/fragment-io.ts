@@ -5,6 +5,7 @@ import {
     compressedRange,
     concatBytes,
     containerOf,
+    flacFragment,
     flacLayout,
     mp3AudioStart,
     parseWavHeader,
@@ -18,7 +19,13 @@ export const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 /** Extra bytes for Ogg so the stream headers (comments, artwork) do not eat into the 30 s. */
 const OGG_SLACK = 256 * 1024;
 
-export class FragmentError extends Error {}
+export type FragmentFailure = "missing" | "unsupported" | "tooLarge";
+
+export class FragmentError extends Error {
+    constructor(readonly reason: FragmentFailure) {
+        super(`Cannot create the fragment: ${reason}`);
+    }
+}
 
 export function readRange(file: File, start: number, length: number): Uint8Array {
     // Read-only: the app may read files in Music but is not allowed to write them.
@@ -26,6 +33,17 @@ export function readRange(file: File, start: number, length: number): Uint8Array
     try {
         handle.offset = start;
         return handle.readBytesSync(length);
+    } finally {
+        handle.close();
+    }
+}
+
+/** Like readRange, but the bytes are read off the JS thread (fragments are up to several MB). */
+async function readRangeAsync(file: File, start: number, length: number): Promise<Uint8Array> {
+    const handle = file.open(FileMode.ReadOnly);
+    try {
+        handle.offset = start;
+        return await handle.readBytes(length);
     } finally {
         handle.close();
     }
@@ -58,17 +76,16 @@ export function readFlacHeader(file: File): Uint8Array {
     }
 }
 
+export type Fragment = { uri: string; filename: string; cleanup: () => void };
+
 /**
- * Writes a fragment of at most 30 seconds to the cache directory and returns its URI (REQ 14).
- * M4A cannot be cut without re-encoding, so the whole file is sent when it fits the upload limit.
+ * Prepares the upload of at most 30 seconds of a track (REQ 14): writes the fragment to the cache
+ * directory and returns its URI. M4A cannot be cut without re-encoding, so the file itself is
+ * uploaded when it fits the upload limit.
  */
-export function createFragment(track: MusicTrack): {
-    uri: string;
-    filename: string;
-    cleanup: () => void;
-} {
+export async function createFragment(track: MusicTrack): Promise<Fragment> {
     const file = new File(track.sourceUri);
-    if (!file.exists) throw new FragmentError("File not found");
+    if (!file.exists) throw new FragmentError("missing");
     const size = file.size ?? 0;
     const filename =
         track.filename ?? decodeURIComponent(track.sourceUri.split("/").pop() ?? "track.mp3");
@@ -79,40 +96,41 @@ export function createFragment(track: MusicTrack): {
         case "mp3": {
             const start = mp3AudioStart(readRange(file, 0, 10));
             const range = compressedRange(size, start, track.duration);
-            bytes = readRange(file, range.start, range.length);
+            bytes = await readRangeAsync(file, range.start, range.length);
             break;
         }
         case "wav": {
             const header = readRange(file, 0, Math.min(size, HEADER_PROBE));
             const layout = parseWavHeader(header);
-            if (!layout) throw new FragmentError("Unsupported WAV layout");
-            const pcm = readRange(file, layout.headerEnd, wavDataLength(layout));
+            if (!layout) throw new FragmentError("unsupported");
+            const pcm = await readRangeAsync(file, layout.headerEnd, wavDataLength(layout));
             bytes = wavFragment(header, layout, pcm);
             break;
         }
         case "flac": {
             const layout = flacLayout(readFlacHeader(file));
-            if (!layout) throw new FragmentError("Unsupported FLAC layout");
+            if (!layout) throw new FragmentError("unsupported");
             const range = compressedRange(size, layout.audioStart, track.duration);
-            bytes = concatBytes(
-                FLAC_MAGIC,
-                layout.streamInfo,
-                readRange(file, range.start, range.length)
-            );
+            const audio = await readRangeAsync(file, range.start, range.length);
+            // A cut-off stream must end at a frame boundary and state its real length.
+            bytes =
+                range.start + range.length < size
+                    ? flacFragment(layout.streamInfo, audio)
+                    : concatBytes(FLAC_MAGIC, layout.streamInfo, audio);
             break;
         }
         case "ogg": {
             const range = compressedRange(size, 0, track.duration);
-            bytes = readRange(file, 0, Math.min(size, range.length + OGG_SLACK));
+            bytes = await readRangeAsync(file, 0, Math.min(size, range.length + OGG_SLACK));
             break;
         }
         case "m4a": {
-            if (size > MAX_UPLOAD_BYTES) throw new FragmentError("M4A file is too large to upload");
-            bytes = file.bytesSync();
-            break;
+            if (size > MAX_UPLOAD_BYTES) throw new FragmentError("tooLarge");
+            // Uploaded as is: copying it would read up to 12 MB into JS and write it back.
+            return { uri: file.uri, filename, cleanup: () => undefined };
         }
         default:
-            throw new FragmentError("Unsupported audio format");
+            throw new FragmentError("unsupported");
     }
 
     if (bytes.length > MAX_UPLOAD_BYTES) bytes = bytes.subarray(0, MAX_UPLOAD_BYTES);
@@ -121,7 +139,7 @@ export function createFragment(track: MusicTrack): {
     if (!dir.exists) dir.create({ intermediates: true });
     const out = new File(dir, `${track.assetId}_${Date.now()}.${filename.split(".").pop()}`);
     out.create({ overwrite: true });
-    out.writeSync(bytes);
+    await out.write(bytes);
     return {
         uri: out.uri,
         filename,
@@ -129,7 +147,7 @@ export function createFragment(track: MusicTrack): {
             try {
                 if (out.exists) out.delete();
             } catch {
-                // ignore
+                // the cache directory is cleaned by the system anyway
             }
         },
     };

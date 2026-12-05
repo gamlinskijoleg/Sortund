@@ -23,20 +23,10 @@ import Animated, {
 } from "react-native-reanimated";
 import { AppScreen } from "../app-screen";
 import { AppButton, Field } from "../ui/primitives";
-import { useT, type TranslationKey } from "../../i18n";
-import { useAuthStore, validateCredentials, type AuthErrorCode } from "../../store/useAuthStore";
+import { useT } from "../../i18n";
+import { AUTH_ERROR_KEYS } from "../../i18n/auth-errors";
+import { useAuthStore, validateCredentials } from "../../store/useAuthStore";
 import { useAppTheme } from "../../theme/app-theme";
-
-const ERROR_KEYS: Record<AuthErrorCode, TranslationKey> = {
-    invalidCredentials: "auth.invalidCredentials",
-    emailTaken: "auth.emailTaken",
-    blocked: "auth.blocked",
-    network: "auth.network",
-    weakPassword: "auth.weakPassword",
-    invalidEmail: "auth.invalidEmail",
-    tooManyAttempts: "auth.tooManyAttempts",
-    unknown: "common.error",
-};
 
 function WaveBar({ delay }: { delay: number }) {
     const theme = useAppTheme();
@@ -76,13 +66,14 @@ export default function AuthScreen({ mode }: { mode: "login" | "register" }) {
     const isRegister = mode === "register";
 
     const submit = async () => {
+        if (busy) return; // the keyboard's "go" key can submit while a request is running
         setError(null);
         if (isRegister) {
             const invalid = validateCredentials(email, password);
-            if (invalid) return setError(t(ERROR_KEYS[invalid]));
+            if (invalid) return setError(t(AUTH_ERROR_KEYS[invalid]));
             if (password !== repeat) return setError(t("auth.passwordsMismatch"));
         } else if (!email.trim() || !password) {
-            return setError(t("auth.invalidCredentials"));
+            return setError(t("auth.fillFields"));
         }
         setBusy(true);
         const store = useAuthStore.getState();
@@ -90,7 +81,7 @@ export default function AuthScreen({ mode }: { mode: "login" | "register" }) {
             ? await store.register(email, password)
             : await store.login(email, password);
         setBusy(false);
-        if (code) setError(t(ERROR_KEYS[code]));
+        if (code) setError(t(AUTH_ERROR_KEYS[code]));
         else if (router.canGoBack()) router.back();
         else router.replace("/");
     };
@@ -144,6 +135,7 @@ export default function AuthScreen({ mode }: { mode: "login" | "register" }) {
                             value={email}
                             onChangeText={setEmail}
                             autoCapitalize="none"
+                            autoCorrect={false}
                             autoComplete="email"
                             keyboardType="email-address"
                             textContentType="emailAddress"
@@ -156,6 +148,9 @@ export default function AuthScreen({ mode }: { mode: "login" | "register" }) {
                                 secureTextEntry
                                 autoComplete={isRegister ? "new-password" : "current-password"}
                                 textContentType={isRegister ? "newPassword" : "password"}
+                                // Login submits from here; registration from the repeat field.
+                                returnKeyType={isRegister ? undefined : "go"}
+                                onSubmitEditing={isRegister ? undefined : () => void submit()}
                             />
                             {isRegister && (
                                 <Text style={{ color: theme.textSubtle, fontSize: 12 }}>
@@ -170,6 +165,8 @@ export default function AuthScreen({ mode }: { mode: "login" | "register" }) {
                                 onChangeText={setRepeat}
                                 secureTextEntry
                                 autoComplete="new-password"
+                                returnKeyType="go"
+                                onSubmitEditing={() => void submit()}
                             />
                         )}
                         {error && (

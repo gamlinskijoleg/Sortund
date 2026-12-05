@@ -22,8 +22,9 @@ import {
     ScreenTitle,
 } from "../ui/primitives";
 import { MINI_PLAYER_SPACE, useBottomOverlayOffset } from "../music/mini-player";
-import { openTrack } from "../music/music-home-screen";
+import { openTrack } from "../../navigation/routes";
 import { analyzeTracks, retryFailed, useAnalysisStore } from "../../analysis/manager";
+import { registerForPushNotifications } from "../../notifications/push";
 import type { AnalysisStatus, MusicTrack } from "../../data/types";
 import { useT, type TranslationKey } from "../../i18n";
 import { useAuthStore } from "../../store/useAuthStore";
@@ -125,6 +126,13 @@ export default function AiAnalyzeScreen() {
         [tracks, groups, filter]
     );
 
+    // The notification permission is asked here, when the user starts an analysis (REQ 17).
+    const askForPushes = () => void registerForPushNotifications({ askPermission: true });
+    const analyze = (list: MusicTrack[], force = false) => {
+        askForPushes();
+        void analyzeTracks(list, { force });
+    };
+
     const toggle = (assetId: string) => {
         const next = new Set(selected);
         if (next.has(assetId)) next.delete(assetId);
@@ -138,7 +146,7 @@ export default function AiAnalyzeScreen() {
         );
         setSelecting(false);
         setSelected(new Set());
-        void analyzeTracks(list);
+        analyze(list);
     };
 
     if (!signedIn) {
@@ -213,13 +221,17 @@ export default function AiAnalyzeScreen() {
                 </View>
             )}
 
-            {lastError?.code === "limit" && usage && (
+            {lastError === "limit" && (
                 <Notice
                     tone="warning"
-                    text={t("ai.limitReached", { used: usage.used, limit: usage.limit })}
+                    text={
+                        usage
+                            ? t("ai.limitReached", { used: usage.used, limit: usage.limit })
+                            : t("ai.limitReachedShort")
+                    }
                 />
             )}
-            {lastError?.code === "network" && <Notice tone="error" text={t("auth.network")} />}
+            {lastError === "network" && <Notice tone="error" text={t("auth.network")} />}
 
             <View style={{ flexDirection: "row", gap: 8 }}>
                 <AppButton
@@ -227,7 +239,7 @@ export default function AiAnalyzeScreen() {
                     icon="creation"
                     label={t("ai.analyzeNew", { n: groups.notAnalyzed.length })}
                     disabled={groups.notAnalyzed.length === 0}
-                    onPress={() => void analyzeTracks(groups.notAnalyzed)}
+                    onPress={() => analyze(groups.notAnalyzed)}
                     style={{ flex: 1 }}
                 />
                 {groups.failed.length > 0 && (
@@ -236,7 +248,10 @@ export default function AiAnalyzeScreen() {
                         variant="secondary"
                         icon="refresh"
                         label={t("ai.retry", { n: groups.failed.length })}
-                        onPress={() => void retryFailed(groups.failed)}
+                        onPress={() => {
+                            askForPushes();
+                            void retryFailed(groups.failed);
+                        }}
                     />
                 )}
             </View>
@@ -246,7 +261,7 @@ export default function AiAnalyzeScreen() {
                     compact
                     variant="ghost"
                     label={t("ai.refreshOld", { n: groups.outdated.length })}
-                    onPress={() => void analyzeTracks(groups.outdated, { force: true })}
+                    onPress={() => analyze(groups.outdated, true)}
                 />
             )}
 

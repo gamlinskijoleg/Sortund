@@ -71,11 +71,16 @@ export const authApi = {
         }),
     login: (email: string, password: string) =>
         api<TokenPair>("/auth/login", { method: "POST", body: { email, password }, auth: false }),
-    logout: () => api<unknown>("/auth/logout", { method: "POST" }),
-    logoutAll: () => api<unknown>("/auth/sessions", { method: "DELETE" }),
+    // Signing out waits for these, so they give up sooner than other requests.
+    logout: () => api<unknown>("/auth/logout", { method: "POST", timeoutMs: 10_000 }),
+    logoutAll: () => api<unknown>("/auth/sessions", { method: "DELETE", timeoutMs: 10_000 }),
     me: () => api<UserProfile>("/users/me"),
     setPushToken: (token: string | null) =>
-        api<unknown>("/users/me/push-token", { method: "PUT", body: { token } }),
+        api<unknown>("/users/me/push-token", {
+            method: "PUT",
+            body: { token },
+            timeoutMs: 10_000,
+        }),
 };
 
 export const analysisApi = {
@@ -85,8 +90,11 @@ export const analysisApi = {
             filename,
             force: force ? "true" : "false",
         }),
-    jobs: (ids: string[]) => api<Job[]>(`/analysis/jobs?ids=${ids.join(",")}`),
-    retry: (id: string) => api<Job>(`/analysis/jobs/${id}/retry`, { method: "POST" }),
+    // Job ids are server data stored in SQLite: encoded so they can never change the URL.
+    jobs: (ids: string[]) =>
+        api<Job[]>(`/analysis/jobs?ids=${ids.map(encodeURIComponent).join(",")}`),
+    retry: (id: string) =>
+        api<Job>(`/analysis/jobs/${encodeURIComponent(id)}/retry`, { method: "POST" }),
     usage: () => api<Usage>("/analysis/usage"),
     model: () => api<{ version: string; labels: string[] }>("/analysis/model"),
     similar: (fingerprint: string, candidates: string[], limit = 30) =>
@@ -124,5 +132,5 @@ export const syncApi = {
             playlists: (SyncPlaylist & { deleted: boolean })[];
             serverTime: number;
             accepted: { items: number; playlists: number };
-        }>("/sync", { method: "POST", body: { items, playlists, since } }),
+        }>("/sync", { method: "POST", body: { items, playlists, since }, timeoutMs: 120_000 }),
 };

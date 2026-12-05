@@ -23,11 +23,14 @@ import { AppScreen } from "../app-screen";
 import { AppButton, Card, ListRow, SectionLabel, Segmented, TopBar } from "../ui/primitives";
 import { MINI_PLAYER_SPACE } from "../music/mini-player";
 import { rescanLibrary } from "../../data/music";
+import { NetworkError } from "../../api/client";
 import { useT } from "../../i18n";
+import { AUTH_ERROR_KEYS } from "../../i18n/auth-errors";
+import { formatDateTime } from "../../i18n/format";
 import { useAuthStore } from "../../store/useAuthStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useSettingsStore, type Language, type ThemeMode } from "../../store/useSettingsStore";
-import { lastSyncAt, syncNow } from "../../sync/sync";
+import { syncNow, useLastSync } from "../../sync/sync";
 import { useAppTheme } from "../../theme/app-theme";
 import { installedVersion, useUpdateStore } from "../../updates/updater";
 
@@ -66,7 +69,7 @@ export default function SettingsScreen() {
     const scanning = usePlayerStore((s) => s.isLibraryLoading);
     const updateChecking = useUpdateStore((s) => s.status === "checking");
     const [syncing, setSyncing] = useState(false);
-    const [lastSync, setLastSync] = useState(lastSyncAt());
+    const lastSync = useLastSync();
     const [rescanOpen, setRescanOpen] = useState(false);
     const [rescanNote, setRescanNote] = useState<string | null>(null);
 
@@ -74,12 +77,18 @@ export default function SettingsScreen() {
         setSyncing(true);
         try {
             await syncNow();
-            setLastSync(lastSyncAt());
         } catch (error) {
-            Alert.alert(t("common.error"), error instanceof Error ? error.message : String(error));
+            Alert.alert(
+                t("common.error"),
+                t(error instanceof NetworkError ? "auth.network" : "auth.serverError")
+            );
         } finally {
             setSyncing(false);
         }
+    };
+    const logoutEverywhere = async () => {
+        const code = await useAuthStore.getState().logout(true);
+        if (code) Alert.alert(t("common.error"), t(AUTH_ERROR_KEYS[code]));
     };
     const rescan = (full: boolean) => {
         setRescanOpen(false);
@@ -139,7 +148,7 @@ export default function SettingsScreen() {
                                     ? t("settings.syncing")
                                     : t("settings.lastSync", {
                                           date: lastSync
-                                              ? new Date(lastSync).toLocaleString()
+                                              ? formatDateTime(lastSync, language)
                                               : t("settings.never"),
                                       })
                             }
@@ -308,7 +317,7 @@ export default function SettingsScreen() {
                         />
                         <Pressable
                             accessibilityRole="button"
-                            onPress={() => void useAuthStore.getState().logout(true)}
+                            onPress={() => void logoutEverywhere()}
                             style={({ pressed }) => [
                                 styles.logoutAll,
                                 { borderTopColor: theme.border },

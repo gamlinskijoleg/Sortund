@@ -142,6 +142,70 @@ export function flacLayout(
     return streamInfo ? { streamInfo, audioStart: offset } : null;
 }
 
+function crc8(bytes: Uint8Array, from: number, to: number): number {
+    let crc = 0;
+    for (let i = from; i < to; i++) {
+        crc ^= bytes[i]!;
+        for (let bit = 0; bit < 8; bit++)
+            crc = crc & 0x80 ? ((crc << 1) ^ 0x07) & 0xff : (crc << 1) & 0xff;
+    }
+    return crc;
+}
+
+/** Frame/sample number of a FLAC frame header ("UTF-8"-coded) and the offset after it. */
+function codedNumber(bytes: Uint8Array, at: number): { value: number; end: number } | null {
+    const first = bytes[at];
+    if (first === undefined) return null;
+    let n = 0;
+    while (n < 7 && first & (0x80 >> n)) n++;
+    if (n === 1 || n === 7) return null;
+    let value = n === 0 ? first : first & (0x7f >> n);
+    for (let k = 1; k < n; k++) {
+        const b = bytes[at + k];
+        if (b === undefined || (b & 0xc0) !== 0x80) return null;
+        value = value * 64 + (b & 0x3f);
+    }
+    return { value, end: at + Math.max(1, n) };
+}
+
+/** Number of the frame (fixed block size) or first sample (variable) if `at` is a frame header. */
+function flacFrameNumber(
+    audio: Uint8Array,
+    at: number
+): { number: number; variable: boolean } | null {
+    if (audio[at] !== 0xff || (audio[at + 1]! & 0xfe) !== 0xf8) return null;
+    const blockCode = audio[at + 2]! >> 4;
+    const rateCode = audio[at + 2]! & 0x0f;
+    if (blockCode === 0 || rateCode === 0x0f || audio[at + 3]! & 0x01) return null;
+    const coded = codedNumber(audio, at + 4);
+    if (!coded) return null;
+    let end = coded.end;
+    if (blockCode === 6 || blockCode === 7) end += blockCode - 5;
+    if (rateCode >= 12 && rateCode <= 14) end += rateCode === 12 ? 1 : 2;
+    if (end >= audio.length || crc8(audio, at, end) !== audio[end]) return null;
+    return { number: coded.value, variable: (audio[at + 1]! & 0x01) === 1 };
+}
+
+/**
+ * A decodable FLAC file from the first `audio` bytes of a stream: a byte range ends inside a frame
+ * and STREAMINFO still states the length of the whole track, which strict decoders (libsndfile)
+ * reject. The incomplete last frame is dropped and the real sample count is written.
+ */
+export function flacFragment(streamInfo: Uint8Array, audio: Uint8Array): Uint8Array {
+    for (let at = audio.length - 2; at > 0; at--) {
+        const frame = flacFrameNumber(audio, at);
+        if (!frame) continue;
+        const maxBlockSize = (streamInfo[4 + 2]! << 8) | streamInfo[4 + 3]!;
+        const samples = frame.variable ? frame.number : frame.number * maxBlockSize;
+        const info = streamInfo.slice();
+        // Total samples: the low 36 bits of bytes 13–17 of the STREAMINFO body.
+        info[4 + 13] = (info[4 + 13]! & 0xf0) | (Math.floor(samples / 2 ** 32) & 0x0f);
+        new DataView(info.buffer).setUint32(4 + 14, samples >>> 0);
+        return concatBytes(FLAC_MAGIC, info, audio.subarray(0, at));
+    }
+    return concatBytes(FLAC_MAGIC, streamInfo, audio);
+}
+
 export function concatBytes(...parts: Uint8Array[]): Uint8Array {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let offset = 0;

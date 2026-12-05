@@ -1,3 +1,4 @@
+import { create } from "zustand";
 import { syncApi, type SyncItem, type SyncPlaylist } from "../api/endpoints";
 import { getCachedTracks, getPlaylists, kvGet, kvSet, savePlaylist, updateTrack } from "../data/db";
 import { refreshLibrary } from "../data/music";
@@ -10,10 +11,19 @@ import type {
     SortKey,
 } from "../data/types";
 import { syncKey } from "../library/track-utils";
+import { mergePlaylistKeys } from "./merge";
 import { usePlaylistStore } from "../store/usePlaylistStore";
 
-const SINCE_KEY = "sync.since";
 const LAST_KEY = "sync.lastAt";
+/** Set when the last sync got remote data for tracks that were not on this device. */
+const UNMATCHED_KEY = "sync.unmatched";
+/** Download cursor of earlier versions (see runSync for why it is gone). */
+const LEGACY_SINCE_KEY = "sync.since";
+/** The server accepts at most 20 000 items and 2 000 playlists per request. */
+const ITEMS_PER_REQUEST = 5000;
+const PLAYLISTS_PER_REQUEST = 500;
+
+type SyncResponse = Awaited<ReturnType<typeof syncApi.sync>>;
 
 /** User-owned data of a track; analysis results are not synced (they come from the server cache). */
 type ItemData = {
@@ -46,113 +56,237 @@ export function buildItem(track: MusicTrack): SyncItem | null {
     return { key: syncKey(track), data, updatedAt: track.userUpdatedAt || 1 };
 }
 
+const EDITABLE_FIELDS: readonly EditableField[] = [
+    "title",
+    "artist",
+    "album",
+    "year",
+    "genre",
+    "mood",
+];
+
+const strings = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+
 export function applyItem(track: MusicTrack, item: SyncItem) {
     const data = item.data as ItemData;
-    const edits = data.edits ?? {};
+    // Server data is not trusted to name columns: only user-editable fields are applied.
+    const edits: NonNullable<ItemData["edits"]> = {};
+    for (const field of EDITABLE_FIELDS) {
+        const value = data.edits?.[field];
+        if (typeof value === "string" || typeof value === "number") edits[field] = value;
+    }
     const fields = Object.keys(edits) as EditableField[];
     updateTrack(track.assetId, {
         ...(edits as Partial<MusicTrack>),
         ...(edits.year ? { date: String(edits.year) } : {}),
         userEdited: [...new Set([...(track.userEdited ?? []), ...fields])],
-        userTags: data.userTags ?? [],
-        removedTags: data.removedTags ?? [],
-        isFavourite: !!data.isFavourite,
+        userTags: strings(data.userTags),
+        removedTags: strings(data.removedTags),
+        isFavourite: data.isFavourite === true,
         userUpdatedAt: item.updatedAt,
     });
 }
 
-function playlistToSync(p: Playlist, keysById: Map<string, string>): SyncPlaylist {
+const SORT_KEYS: readonly SortKey[] = ["title", "artist", "year", "addedAt", "bpm"];
+const SORT_DIRS: readonly SortDir[] = ["asc", "desc"];
+
+/** Fields of a remote playlist; malformed values are dropped (server data is not trusted). */
+function readPlaylist(data: Record<string, unknown>) {
+    const rules = data.rules as SmartRules | null | undefined;
+    const { sortBy, sortDir, limitCount, name } = data;
     return {
-        id: p.id,
-        deleted: !!p.deleted,
-        updatedAt: p.updatedAt,
-        data: {
-            name: p.name,
-            isSmart: p.isSmart,
-            rules: p.rules,
-            sortBy: p.sortBy,
-            sortDir: p.sortDir,
-            limitCount: p.limitCount,
-            tracks: p.trackIds.map((id) => keysById.get(id)).filter(Boolean),
-        },
+        name: typeof name === "string" && name.trim() ? name : "Playlist",
+        isSmart: data.isSmart === true,
+        rules: Array.isArray(rules?.groups) ? rules : undefined,
+        sortBy: SORT_KEYS.includes(sortBy as SortKey) ? (sortBy as SortKey) : undefined,
+        sortDir: SORT_DIRS.find((d) => d === sortDir),
+        limitCount: typeof limitCount === "number" && limitCount > 0 ? limitCount : undefined,
+        tracks: strings(data.tracks),
     };
 }
 
 /**
- * Two-way sync (REQ 58–60): uploads local changes and applies newer remote ones.
- * Conflicts are resolved on both sides by "last write wins" using modification times.
+ * Local tracks by every key remote data may use for them: the sync key, and for analysed tracks
+ * also the artist/title key under which their data was saved before the analysis.
  */
-export async function syncNow(): Promise<{ items: number; playlists: number }> {
-    const since = Number(kvGet(SINCE_KEY) ?? 0);
-    const tracks = getCachedTracks();
-    const keysById = new Map(tracks.map((t) => [t.assetId, syncKey(t)]));
-    const tracksByKey = new Map<string, MusicTrack[]>();
+function indexTracks(tracks: MusicTrack[]): Map<string, MusicTrack[]> {
+    const byKey = new Map<string, MusicTrack[]>();
+    const add = (key: string, track: MusicTrack) => {
+        const list = byKey.get(key);
+        if (list) list.push(track);
+        else byKey.set(key, [track]);
+    };
     for (const t of tracks) {
-        const key = keysById.get(t.assetId)!;
-        tracksByKey.set(key, [...(tracksByKey.get(key) ?? []), t]);
+        add(syncKey(t), t);
+        if (t.fingerprint) add(syncKey({ artist: t.artist, title: t.title }), t);
     }
+    return byKey;
+}
 
-    const items = tracks
-        .filter((t) => !since || (t.userUpdatedAt ?? 0) > since)
-        .map(buildItem)
-        .filter((i): i is SyncItem => !!i);
-    const localPlaylists = getPlaylists(true);
-    const playlists = localPlaylists
-        .filter((p) => !since || p.updatedAt > since)
-        .map((p) => playlistToSync(p, keysById));
+/** Applies remote data newer than the local copy ("last write wins", REQ 60). */
+function applyRemote(remote: SyncResponse) {
+    const tracks = getCachedTracks();
+    const byKey = indexTracks(tracks);
+    let unmatched = false;
 
-    const response = await syncApi.sync(items, playlists, since);
-
-    let appliedItems = 0;
-    for (const remote of response.items) {
-        for (const track of tracksByKey.get(remote.key) ?? []) {
-            if (remote.updatedAt > (track.userUpdatedAt ?? 0)) {
-                applyItem(track, remote);
-                appliedItems++;
-            }
+    // A track can match two remote items (fingerprint and artist/title key): the newest one wins.
+    const newest = new Map<string, { track: MusicTrack; item: SyncItem }>();
+    for (const item of remote.items) {
+        const local = byKey.get(item.key);
+        if (!local) unmatched = true;
+        for (const track of local ?? []) {
+            const best = newest.get(track.assetId)?.item.updatedAt ?? track.userUpdatedAt ?? 0;
+            if (item.updatedAt > best) newest.set(track.assetId, { track, item });
         }
     }
+    for (const { track, item } of newest.values()) applyItem(track, item);
 
-    let appliedPlaylists = 0;
-    const localById = new Map(localPlaylists.map((p) => [p.id, p]));
-    for (const remote of response.playlists) {
-        const local = localById.get(remote.id);
-        if (local && local.updatedAt >= remote.updatedAt) continue;
-        const d = remote.data as {
-            name?: string;
-            isSmart?: boolean;
-            rules?: SmartRules;
-            sortBy?: SortKey;
-            sortDir?: SortDir;
-            limitCount?: number;
-            tracks?: string[];
-        };
-        const trackIds = (d.tracks ?? []).flatMap((key) =>
-            (tracksByKey.get(key) ?? []).map((t) => t.assetId)
+    const localById = new Map(getPlaylists(true).map((p) => [p.id, p]));
+    let playlists = 0;
+    for (const remotePlaylist of remote.playlists) {
+        const data = readPlaylist(remotePlaylist.data);
+        const local = localById.get(remotePlaylist.id);
+        if (!remotePlaylist.deleted && data.tracks.some((k) => !byKey.has(k))) unmatched = true;
+
+        if (!local || remotePlaylist.updatedAt > local.updatedAt) {
+            const trackIds = data.tracks.flatMap((k) => byKey.get(k)?.[0]?.assetId ?? []);
+            const { tracks: _keys, ...fields } = data;
+            savePlaylist(
+                {
+                    id: remotePlaylist.id,
+                    ...fields,
+                    trackIds: remotePlaylist.deleted ? [] : [...new Set(trackIds)],
+                    createdAt: local?.createdAt ?? remotePlaylist.updatedAt,
+                    updatedAt: remotePlaylist.updatedAt,
+                },
+                { deleted: remotePlaylist.deleted }
+            );
+            playlists++;
+        } else if (
+            remotePlaylist.updatedAt === local.updatedAt &&
+            !local.deleted &&
+            !remotePlaylist.deleted
+        ) {
+            addLateTracks(local, data.tracks, byKey);
+        }
+    }
+    return { items: newest.size, playlists, unmatched };
+}
+
+/**
+ * A playlist unchanged on both sides since the last sync gets the tracks that were scanned (or
+ * analysed) on this device since then, at their remote position. Not a user edit: the timestamp
+ * stays, so this never wins "last write wins" against another device.
+ */
+function addLateTracks(local: Playlist, keys: string[], byKey: Map<string, MusicTrack[]>) {
+    const ids = new Set(local.trackIds);
+    // Per remote entry: the playlist's own track answering to the key, else the first local match.
+    const order = keys.flatMap((k) => {
+        const matches = byKey.get(k) ?? [];
+        return (matches.find((t) => ids.has(t.assetId)) ?? matches[0])?.assetId ?? [];
+    });
+    const added = order.filter((id) => !ids.has(id));
+    if (added.length === 0) return;
+    savePlaylist({ ...local, trackIds: mergePlaylistKeys(local.trackIds, order, new Set(added)) });
+}
+
+/** What is newer on this device than on the server (or missing there). */
+function localChanges(remote: SyncResponse) {
+    const tracks = getCachedTracks();
+    const byKey = indexTracks(tracks);
+
+    const remoteItems = new Map(remote.items.map((i) => [i.key, i.updatedAt]));
+    // One item per key: copies of a file (or tracks with the same artist/title) share it.
+    const localItems = new Map<string, SyncItem>();
+    for (const t of tracks) {
+        const item = buildItem(t);
+        const other = item && localItems.get(item.key);
+        if (item && (!other || item.updatedAt > other.updatedAt)) localItems.set(item.key, item);
+    }
+    const items = [...localItems.values()].filter(
+        (i) => i.updatedAt > (remoteItems.get(i.key) ?? -1)
+    );
+
+    const remotePlaylists = new Map(remote.playlists.map((p) => [p.id, p]));
+    const trackById = new Map(tracks.map((t) => [t.assetId, t]));
+    const playlists = getPlaylists(true)
+        .filter((p) => p.updatedAt > (remotePlaylists.get(p.id)?.updatedAt ?? -1))
+        .map((p): SyncPlaylist => {
+            const stored = remotePlaylists.get(p.id);
+            const remoteKeys = stored && !stored.deleted ? readPlaylist(stored.data).tracks : [];
+            // A track keeps the key the server copy already uses for it, so devices that know it
+            // only by that key (e.g. not analysed there) still find it.
+            const keyOf = (t: MusicTrack) =>
+                remoteKeys.find((k) => byKey.get(k)?.includes(t)) ?? syncKey(t);
+            const localKeys = [
+                ...new Set(
+                    p.trackIds.flatMap((id) =>
+                        trackById.has(id) ? [keyOf(trackById.get(id)!)] : []
+                    )
+                ),
+            ];
+            // Tracks this device does not have stay in the playlist for the devices that have them.
+            const absent = new Set(remoteKeys.filter((k) => !byKey.has(k)));
+            return {
+                id: p.id,
+                deleted: !!p.deleted,
+                updatedAt: p.updatedAt,
+                data: {
+                    name: p.name,
+                    isSmart: p.isSmart,
+                    rules: p.rules,
+                    sortBy: p.sortBy,
+                    sortDir: p.sortDir,
+                    limitCount: p.limitCount,
+                    tracks: p.deleted ? [] : mergePlaylistKeys(localKeys, remoteKeys, absent),
+                },
+            };
+        });
+    return { items, playlists };
+}
+
+let running: Promise<{ items: number; playlists: number }> | null = null;
+
+/**
+ * Two-way sync (REQ 58–60): applies newer remote data and uploads newer local data; conflicts are
+ * resolved by "last write wins" using modification times. Concurrent calls share one run.
+ */
+export function syncNow(): Promise<{ items: number; playlists: number }> {
+    running ??= runSync().finally(() => {
+        running = null;
+    });
+    return running;
+}
+
+async function runSync(): Promise<{ items: number; playlists: number }> {
+    const startedAt = Date.now();
+    // The server selects downloads by the time of the edit on the device, not by when the edit
+    // reached it, so an incremental download (`since`) misses edits uploaded late (made offline,
+    // or before that device's next sync). Every sync therefore downloads the full state and then
+    // uploads exactly what is newer here, which also covers tracks whose key changed by analysis.
+    const remote = await syncApi.sync([], [], 0);
+    const applied = applyRemote(remote);
+    const { items, playlists } = localChanges(remote);
+    for (
+        let i = 0;
+        i * ITEMS_PER_REQUEST < items.length || i * PLAYLISTS_PER_REQUEST < playlists.length;
+        i++
+    ) {
+        await syncApi.sync(
+            items.slice(i * ITEMS_PER_REQUEST, (i + 1) * ITEMS_PER_REQUEST),
+            playlists.slice(i * PLAYLISTS_PER_REQUEST, (i + 1) * PLAYLISTS_PER_REQUEST),
+            remote.serverTime
         );
-        savePlaylist(
-            {
-                id: remote.id,
-                name: d.name ?? "Playlist",
-                isSmart: !!d.isSmart,
-                rules: d.rules,
-                sortBy: d.sortBy,
-                sortDir: d.sortDir,
-                limitCount: d.limitCount,
-                trackIds: [...new Set(trackIds)],
-                createdAt: local?.createdAt ?? remote.updatedAt,
-                updatedAt: remote.updatedAt,
-            },
-            { deleted: remote.deleted }
-        );
-        appliedPlaylists++;
     }
 
-    kvSet(SINCE_KEY, String(response.serverTime));
-    kvSet(LAST_KEY, String(Date.now()));
+    kvSet(UNMATCHED_KEY, applied.unmatched ? "1" : null);
+    kvSet(LEGACY_SINCE_KEY, null);
+    kvSet(LAST_KEY, String(startedAt));
+    useLastSyncStore.setState({ at: startedAt });
     refreshLibrary();
     usePlaylistStore.getState().load();
-    return { items: appliedItems, playlists: appliedPlaylists };
+    return { items: applied.items, playlists: applied.playlists };
 }
 
 export function lastSyncAt(): number | null {
@@ -160,7 +294,29 @@ export function lastSyncAt(): number | null {
     return v ? Number(v) : null;
 }
 
-/** On a new device everything must be downloaded again. */
-export function resetSyncCursor() {
-    kvSet(SINCE_KEY, null);
+/** Time of the last successful sync, observable (null until a sync ran in this session). */
+export const useLastSyncStore = create<{ at: number | null }>(() => ({ at: null }));
+
+/** Last sync time for screens: follows syncs that run while the screen is open. */
+export function useLastSync(): number | null {
+    const at = useLastSyncStore((s) => s.at);
+    return at ?? lastSyncAt();
+}
+
+/**
+ * True when the last sync got remote data for tracks that were not on this device and tracks
+ * were added since then (typically: the first sync ran while the library was being scanned).
+ */
+export function hasPendingSyncData(): boolean {
+    if (!kvGet(UNMATCHED_KEY)) return false;
+    const last = lastSyncAt() ?? 0;
+    return getCachedTracks().some((t) => (t.addedAt ?? 0) >= last);
+}
+
+/** Forgets the sync state of the account that signed out. */
+export function resetSyncState() {
+    kvSet(UNMATCHED_KEY, null);
+    kvSet(LAST_KEY, null);
+    useLastSyncStore.setState({ at: null });
+    kvSet(LEGACY_SINCE_KEY, null);
 }
