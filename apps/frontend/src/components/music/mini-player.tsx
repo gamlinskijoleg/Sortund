@@ -9,30 +9,41 @@ import { useT } from "../../i18n";
 import { artistLabel } from "../../library/track-utils";
 import { togglePlayback } from "../../player/music-player";
 import { usePlayerStore } from "../../store/usePlayerStore";
+import { useUiStore } from "../../store/useUiStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { Cover } from "../ui/primitives";
 import { NAV_HEIGHT, TAB_ROUTES } from "./music-bottom-nav";
 
-/** Bottom padding for scrollable content so nothing hides under the mini player and tab bar. */
-export const MINI_PLAYER_SPACE = 160;
 const BAR_HEIGHT = 60;
+const GAP = 8;
 
-function isHidden(pathname: string) {
-    return pathname === "/listen" || pathname.startsWith("/auth");
+/** The mini player lives only on the four tab screens; pushed screens and forms stay clear. */
+function useMiniPlayerVisible() {
+    const pathname = usePathname();
+    const hasTrack = usePlayerStore((s) => !!s.activeTrack && !!s.playerInstance);
+    const chromeHidden = useUiStore((s) => s.bottomChromeHidden);
+    return hasTrack && !chromeHidden && TAB_ROUTES.has(pathname);
 }
 
-/** Distance from the screen bottom to the bottom edge of the mini player (above the tab bar). */
-function barBottom(pathname: string, bottomInset: number) {
-    return (TAB_ROUTES.has(pathname) ? NAV_HEIGHT : 0) + bottomInset + 8;
-}
-
-/** Distance from the screen bottom to the top edge of the mini player (for floating bars). */
+/** Distance from the screen bottom to the top of the bottom panels (for floating bars). */
 export function useBottomOverlayOffset() {
     const insets = useSafeAreaInsets();
     const pathname = usePathname();
-    const hasTrack = usePlayerStore((s) => !!s.activeTrack);
-    const base = barBottom(pathname, insets.bottom);
-    return hasTrack && !isHidden(pathname) ? base + BAR_HEIGHT + 8 : base;
+    const chromeHidden = useUiStore((s) => s.bottomChromeHidden);
+    const miniVisible = useMiniPlayerVisible();
+    if (chromeHidden || !TAB_ROUTES.has(pathname)) return insets.bottom + GAP;
+    return NAV_HEIGHT + insets.bottom + GAP + (miniVisible ? BAR_HEIGHT + GAP : 0);
+}
+
+/**
+ * Bottom padding for scrollable content so the last row is not hidden under the tab bar and
+ * the mini player. Tab screens draw under the panels (safe area "top" only); pushed screens
+ * already respect the bottom safe area, so they only need breathing room.
+ */
+export function useBottomSpace(extra = 0) {
+    const pathname = usePathname();
+    const overlay = useBottomOverlayOffset();
+    return (TAB_ROUTES.has(pathname) ? overlay + 16 : 24) + extra;
 }
 
 function Progress({ player }: { player: AudioPlayer }) {
@@ -77,22 +88,22 @@ function Controls({ player }: { player: AudioPlayer }) {
     );
 }
 
-/** Mini player shown above every screen except the full player and sign-in (REQ 46). */
+/** Mini player above the tab bar on the tab screens (REQ 46). */
 export function MiniPlayer() {
     const theme = useAppTheme();
     const t = useT();
     const insets = useSafeAreaInsets();
-    const pathname = usePathname();
     const track = usePlayerStore((s) => s.activeTrack);
     const player = usePlayerStore((s) => s.playerInstance);
+    const visible = useMiniPlayerVisible();
 
-    if (!track || !player || isHidden(pathname)) return null;
+    if (!track || !player || !visible) return null;
 
     return (
         <Animated.View
             entering={FadeInDown.duration(250)}
             exiting={FadeOutDown.duration(200)}
-            style={[styles.wrap, { bottom: barBottom(pathname, insets.bottom) }]}
+            style={[styles.wrap, { bottom: NAV_HEIGHT + insets.bottom + GAP }]}
         >
             <Pressable
                 accessibilityRole="button"

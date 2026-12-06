@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
     ActivityIndicator,
     FlatList,
@@ -17,45 +17,53 @@ import {
     AppButton,
     ConfidenceBar,
     EmptyState,
+    IconButton,
     Notice,
     ProfileButton,
     ScreenTitle,
 } from "../ui/primitives";
-import { MINI_PLAYER_SPACE, useBottomOverlayOffset } from "../music/mini-player";
+import { useBottomOverlayOffset, useBottomSpace } from "../music/mini-player";
 import { openTrack } from "../../navigation/routes";
 import { analyzeTracks, retryFailed, useAnalysisStore } from "../../analysis/manager";
+import {
+    dismissUsageCard,
+    pickAnalysisFilter,
+    shouldShowUsageCard,
+    visibleFilters,
+    type AnalysisFilter,
+    type UsageDismissal,
+} from "../../analysis/screen-state";
 import { registerForPushNotifications } from "../../notifications/push";
+import { kvGet, kvSet } from "../../data/db";
 import type { AnalysisStatus, MusicTrack } from "../../data/types";
 import { useT, type TranslationKey } from "../../i18n";
 import { useAuthStore } from "../../store/useAuthStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
+import { useUiStore } from "../../store/useUiStore";
 import { useAppTheme } from "../../theme/app-theme";
 
-type FilterKey = "all" | "none" | "pending" | "failed" | "done";
+const USAGE_DISMISSAL_KEY = "ai.usageCardDismissed";
 
-const STATUS_ICON: Record<AnalysisStatus, keyof typeof MaterialCommunityIcons.glyphMap> = {
-    none: "circle-outline",
+const STATUS_ICON: Partial<Record<AnalysisStatus, keyof typeof MaterialCommunityIcons.glyphMap>> = {
     queued: "clock-outline",
-    processing: "loading",
     done: "check",
     failed: "alert-outline",
 };
 
-function StatusLabel({ status }: { status: AnalysisStatus }) {
+/** Status as a single icon; a new (not analysed) track needs no mark. */
+function StatusIcon({ status }: { status: AnalysisStatus }) {
     const theme = useAppTheme();
     const t = useT();
-    const muted = status === "done" || status === "none";
-    const color = muted ? theme.textSubtle : theme.text;
+    if (status === "none") return null;
+    const label = t(`ai.status.${status}` as TranslationKey);
+    const color = status === "done" ? theme.textSubtle : theme.text;
     return (
-        <View style={styles.status}>
+        <View style={styles.status} accessible accessibilityLabel={label}>
             {status === "processing" ? (
-                <ActivityIndicator size={13} color={color} />
+                <ActivityIndicator size={16} color={color} />
             ) : (
-                <MaterialCommunityIcons name={STATUS_ICON[status]} size={14} color={color} />
+                <MaterialCommunityIcons name={STATUS_ICON[status]} size={18} color={color} />
             )}
-            <Text style={{ color, fontSize: 12, fontWeight: "500" }} numberOfLines={1}>
-                {t(`ai.status.${status}` as TranslationKey)}
-            </Text>
         </View>
     );
 }
@@ -77,25 +85,47 @@ function Check({ on }: { on: boolean }) {
     );
 }
 
+function readDismissal(): UsageDismissal | null {
+    try {
+        const raw = kvGet(USAGE_DISMISSAL_KEY);
+        return raw ? (JSON.parse(raw) as UsageDismissal) : null;
+    } catch {
+        return null;
+    }
+}
+
 /** Sending tracks for analysis and following their status (REQ 13–20, 34). */
 export default function AiAnalyzeScreen() {
     const t = useT();
     const theme = useAppTheme();
-    const overlayBottom = useBottomOverlayOffset();
     const tracks = usePlayerStore((s) => s.libraryTracks);
     const signedIn = useAuthStore((s) => s.status === "signedIn");
     const email = useAuthStore((s) => s.user?.email);
     const usage = useAnalysisStore((s) => s.usage);
     const lastError = useAnalysisStore((s) => s.lastError);
     const activeModel = useAnalysisStore((s) => s.activeModelVersion);
+    const setChromeHidden = useUiStore((s) => s.setBottomChromeHidden);
 
-    const [filter, setFilter] = useState<FilterKey>("all");
+    const [chosenFilter, setChosenFilter] = useState<AnalysisFilter | null>(null);
     const [selecting, setSelecting] = useState(false);
     const [selected, setSelected] = useState<Set<string>>(new Set());
+    const [dismissal, setDismissal] = useState<UsageDismissal | null>(readDismissal);
+
+    // While selecting, the selection bar replaces the mini player and the tab bar.
+    const selectionBarBottom = useBottomOverlayOffset();
+    const bottomSpace = useBottomSpace(selecting ? 70 : 0);
+    useEffect(() => {
+        setChromeHidden(selecting);
+        return () => setChromeHidden(false);
+    }, [selecting, setChromeHidden]);
 
     useFocusEffect(
         useCallback(() => {
             void useAnalysisStore.getState().refreshUsage();
+            return () => {
+                setSelecting(false);
+                setSelected(new Set());
+            };
         }, [])
     );
 
@@ -112,19 +142,25 @@ export default function AiAnalyzeScreen() {
         return { notAnalyzed, failed, pending, done, outdated };
     }, [tracks, activeModel]);
 
-    const visible = useMemo(
-        () =>
-            filter === "all"
-                ? tracks
-                : filter === "none"
-                  ? groups.notAnalyzed
-                  : filter === "pending"
-                    ? groups.pending
-                    : filter === "failed"
-                      ? groups.failed
-                      : groups.done,
-        [tracks, groups, filter]
-    );
+    const counts = {
+        all: tracks.length,
+        none: groups.notAnalyzed.length,
+        pending: groups.pending.length,
+        failed: groups.failed.length,
+        done: groups.done.length,
+    };
+    const filter = pickAnalysisFilter(counts, chosenFilter);
+
+    const visible =
+        filter === "all"
+            ? tracks
+            : filter === "none"
+              ? groups.notAnalyzed
+              : filter === "pending"
+                ? groups.pending
+                : filter === "failed"
+                  ? groups.failed
+                  : groups.done;
 
     // The notification permission is asked here, when the user starts an analysis (REQ 17).
     const askForPushes = () => void registerForPushNotifications({ askPermission: true });
@@ -140,14 +176,22 @@ export default function AiAnalyzeScreen() {
         setSelected(next);
     };
 
+    const exitSelection = () => {
+        setSelecting(false);
+        setSelected(new Set());
+    };
+
     const runSelected = () => {
         const list = tracks.filter(
             (x) => selected.has(x.assetId) && !["queued", "processing"].includes(status(x))
         );
-        setSelecting(false);
-        setSelected(new Set());
+        exitSelection();
         analyze(list);
     };
+
+    const allVisibleSelected = visible.length > 0 && visible.every((x) => selected.has(x.assetId));
+    const toggleAll = () =>
+        setSelected(allVisibleSelected ? new Set() : new Set(visible.map((x) => x.assetId)));
 
     if (!signedIn) {
         return (
@@ -170,41 +214,33 @@ export default function AiAnalyzeScreen() {
         );
     }
 
-    const tabs: { key: FilterKey; label: string; n: number }[] = [
-        { key: "all", label: t("ai.filter.all"), n: tracks.length },
-        { key: "none", label: t("ai.filter.none"), n: groups.notAnalyzed.length },
-        { key: "pending", label: t("ai.filter.pending"), n: groups.pending.length },
-        { key: "failed", label: t("ai.filter.failed"), n: groups.failed.length },
-        { key: "done", label: t("ai.filter.done"), n: groups.done.length },
-    ];
+    const tabLabels: Record<AnalysisFilter, TranslationKey> = {
+        all: "ai.filter.all",
+        none: "ai.filter.none",
+        pending: "ai.filter.pending",
+        failed: "ai.filter.failed",
+        done: "ai.filter.done",
+    };
+    const showUsage =
+        usage !== null && shouldShowUsageCard(usage, groups.notAnalyzed.length, dismissal);
 
     const header = (
         <View style={{ paddingHorizontal: 16, gap: 12, paddingBottom: 6 }}>
             <ScreenTitle
                 title={t("ai.title")}
                 right={
-                    <Pressable
-                        accessibilityRole="button"
-                        onPress={() => {
-                            setSelecting(!selecting);
-                            setSelected(new Set());
-                        }}
-                        style={[
-                            styles.selectBtn,
-                            { backgroundColor: selecting ? theme.surfaceStrong : "transparent" },
-                        ]}
-                    >
-                        <Text style={{ color: theme.text, fontWeight: "600", fontSize: 15 }}>
-                            {t(selecting ? "common.cancel" : "ai.select")}
-                        </Text>
-                    </Pressable>
+                    <IconButton
+                        icon={selecting ? "close" : "checkbox-multiple-marked-outline"}
+                        label={t(selecting ? "ai.selectExit" : "ai.select")}
+                        onPress={() => (selecting ? exitSelection() : setSelecting(true))}
+                    />
                 }
             />
 
-            {usage && (
+            {showUsage && usage && (
                 <View style={[styles.usage, { backgroundColor: theme.surface }]}>
                     <View style={styles.usageHead}>
-                        <Text style={{ color: theme.textMuted, fontSize: 14 }}>
+                        <Text style={{ color: theme.textMuted, fontSize: 14, flex: 1 }}>
                             {t("ai.limitTitle")}
                         </Text>
                         <Text style={{ color: theme.textSubtle, fontSize: 14 }}>
@@ -213,6 +249,17 @@ export default function AiAnalyzeScreen() {
                             </Text>
                             {` ${t("ai.of")} ${usage.limit}`}
                         </Text>
+                        <IconButton
+                            icon="close"
+                            size={18}
+                            color={theme.textSubtle}
+                            label={t("common.close")}
+                            onPress={() => {
+                                const next = dismissUsageCard(usage);
+                                kvSet(USAGE_DISMISSAL_KEY, JSON.stringify(next));
+                                setDismissal(next);
+                            }}
+                        />
                     </View>
                     <ConfidenceBar value={usage.limit ? usage.used / usage.limit : 1} height={6} />
                     <Text style={{ color: theme.textSubtle, fontSize: 12 }}>
@@ -233,15 +280,31 @@ export default function AiAnalyzeScreen() {
             )}
             {lastError === "network" && <Notice tone="error" text={t("auth.network")} />}
 
-            <View style={{ flexDirection: "row", gap: 8 }}>
-                <AppButton
-                    compact
-                    icon="creation"
-                    label={t("ai.analyzeNew", { n: groups.notAnalyzed.length })}
-                    disabled={groups.notAnalyzed.length === 0}
-                    onPress={() => analyze(groups.notAnalyzed)}
-                    style={{ flex: 1 }}
-                />
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+                {groups.notAnalyzed.length > 0 ? (
+                    <AppButton
+                        compact
+                        icon="creation"
+                        label={t("ai.analyzeNew", { n: groups.notAnalyzed.length })}
+                        onPress={() => analyze(groups.notAnalyzed)}
+                        style={{ flex: 1 }}
+                    />
+                ) : (
+                    <View style={styles.allDone}>
+                        {groups.pending.length > 0 ? (
+                            <ActivityIndicator size={16} color={theme.textMuted} />
+                        ) : (
+                            <MaterialCommunityIcons
+                                name="check-circle-outline"
+                                size={18}
+                                color={theme.textMuted}
+                            />
+                        )}
+                        <Text style={{ color: theme.textMuted, fontSize: 14 }}>
+                            {t(groups.pending.length > 0 ? "ai.inProgress" : "ai.allDone")}
+                        </Text>
+                    </View>
+                )}
                 {groups.failed.length > 0 && (
                     <AppButton
                         compact
@@ -272,14 +335,14 @@ export default function AiAnalyzeScreen() {
                 style={{ marginHorizontal: -16, marginTop: 4 }}
                 contentContainerStyle={{ paddingHorizontal: 16, gap: 6 }}
             >
-                {tabs.map((tab) => {
-                    const on = tab.key === filter;
+                {visibleFilters(counts).map((key) => {
+                    const on = key === filter;
                     return (
                         <Pressable
-                            key={tab.key}
+                            key={key}
                             accessibilityRole="tab"
                             accessibilityState={{ selected: on }}
-                            onPress={() => setFilter(tab.key)}
+                            onPress={() => setChosenFilter(key)}
                             style={[
                                 styles.tab,
                                 { backgroundColor: on ? theme.accent : theme.surface },
@@ -292,7 +355,7 @@ export default function AiAnalyzeScreen() {
                                     fontSize: 13,
                                 }}
                             >
-                                {tab.label}
+                                {t(tabLabels[key])}
                             </Text>
                             <Text
                                 style={{
@@ -301,7 +364,7 @@ export default function AiAnalyzeScreen() {
                                     fontSize: 13,
                                 }}
                             >
-                                {tab.n}
+                                {counts[key]}
                             </Text>
                         </Pressable>
                     );
@@ -321,6 +384,7 @@ export default function AiAnalyzeScreen() {
                 renderItem={({ item }) => (
                     <TrackListItem
                         track={item}
+                        showStatus={false}
                         selected={selecting && selected.has(item.assetId)}
                         subtitle={
                             item.analysisStatus === "failed" && item.analysisError
@@ -335,7 +399,10 @@ export default function AiAnalyzeScreen() {
                             setSelecting(true);
                             toggle(item.assetId);
                         }}
-                        trailingActionSlot={<StatusLabel status={status(item)} />}
+                        // A filtered tab already says what state its tracks are in.
+                        trailingActionSlot={
+                            filter === "all" ? <StatusIcon status={status(item)} /> : undefined
+                        }
                     />
                 )}
                 getItemLayout={(_, index) => ({
@@ -344,33 +411,58 @@ export default function AiAnalyzeScreen() {
                     index,
                 })}
                 ListEmptyComponent={<EmptyState icon="playlist-check" text={t("ai.emptyFilter")} />}
-                contentContainerStyle={{ paddingBottom: MINI_PLAYER_SPACE + 70 }}
+                contentContainerStyle={{ paddingBottom: bottomSpace }}
                 removeClippedSubviews
                 windowSize={7}
             />
-            {selecting && selected.size > 0 && (
+            {selecting && (
                 <Animated.View
                     entering={FadeInDown.duration(200)}
                     exiting={FadeOutDown.duration(150)}
                     style={[
                         styles.selBar,
-                        { bottom: overlayBottom, backgroundColor: theme.accent },
+                        { bottom: selectionBarBottom, backgroundColor: theme.accent },
                     ]}
                 >
+                    <Pressable
+                        accessibilityRole="button"
+                        onPress={toggleAll}
+                        hitSlop={6}
+                        style={{ paddingVertical: 8, paddingRight: 8 }}
+                    >
+                        <Text
+                            style={{
+                                color: theme.inverseTextMuted,
+                                fontSize: 14,
+                                fontWeight: "600",
+                            }}
+                        >
+                            {t(allVisibleSelected ? "ai.selectNone" : "ai.selectAll")}
+                        </Text>
+                    </Pressable>
                     <Text
                         style={{
                             color: theme.inverseText,
                             fontSize: 15,
                             fontWeight: "600",
                             flex: 1,
+                            textAlign: "center",
                         }}
                     >
                         {t("ai.selected", { n: selected.size })}
                     </Text>
                     <Pressable
                         accessibilityRole="button"
+                        accessibilityState={{ disabled: selected.size === 0 }}
+                        disabled={selected.size === 0}
                         onPress={runSelected}
-                        style={[styles.selBtn, { backgroundColor: theme.inverseText }]}
+                        style={[
+                            styles.selBtn,
+                            {
+                                backgroundColor: theme.inverseText,
+                                opacity: selected.size === 0 ? 0.5 : 1,
+                            },
+                        ]}
                     >
                         <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14 }}>
                             {t("ai.analyze")}
@@ -383,17 +475,10 @@ export default function AiAnalyzeScreen() {
 }
 
 const styles = StyleSheet.create({
-    selectBtn: { height: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: "center" },
     usage: { borderRadius: 16, padding: 16, gap: 10 },
-    usageHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
-    status: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 5,
-        paddingHorizontal: 8,
-        minWidth: 96,
-        justifyContent: "flex-end",
-    },
+    usageHead: { flexDirection: "row", alignItems: "center", gap: 6 },
+    allDone: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8, height: 44 },
+    status: { width: 40, alignItems: "center", justifyContent: "center" },
     check: {
         width: 22,
         height: 22,

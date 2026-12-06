@@ -3,6 +3,7 @@ import { router, usePathname } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT, type TranslationKey } from "../../i18n";
+import { useUiStore } from "../../store/useUiStore";
 import { useAppTheme } from "../../theme/app-theme";
 
 type Tab = {
@@ -28,8 +29,9 @@ export function MusicBottomNav() {
     const t = useT();
     const pathname = usePathname();
     const insets = useSafeAreaInsets();
+    const chromeHidden = useUiStore((s) => s.bottomChromeHidden);
 
-    if (!TAB_ROUTES.has(pathname)) return null;
+    if (!TAB_ROUTES.has(pathname) || chromeHidden) return null;
 
     return (
         <View

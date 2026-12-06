@@ -26,6 +26,9 @@ const light = {
     warning: "#0a0a0a",
     navBackground: "#ffffff",
     overlay: "rgba(0,0,0,0.35)",
+    // Darkens artwork under a white "now playing" indicator; the same in both themes.
+    coverScrim: "rgba(0,0,0,0.45)",
+    onScrim: "#ffffff",
 };
 
 const dark: typeof light = {
@@ -49,6 +52,8 @@ const dark: typeof light = {
     warning: "#fafafa",
     navBackground: "#000000",
     overlay: "rgba(0,0,0,0.6)",
+    coverScrim: "rgba(0,0,0,0.45)",
+    onScrim: "#ffffff",
 };
 
 export type AppTheme = typeof light;

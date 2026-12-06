@@ -162,6 +162,7 @@ export function FilterSheet({
             visible={visible}
             onClose={onClose}
             title={t("filters.title")}
+            tall
             footer={
                 <View style={{ flexDirection: "row", gap: 10 }}>
                     <AppButton

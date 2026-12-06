@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+    Alert,
     KeyboardAvoidingView,
     Platform,
     Pressable,
@@ -17,12 +18,14 @@ import {
     Card,
     Chip,
     Field,
+    IconButton,
     ListRow,
     SectionLabel,
     Segmented,
     Sheet,
 } from "../ui/primitives";
 import { SORT_KEYS } from "./filter-sheet";
+import { useUnsavedChangesPrompt } from "../shared/unsaved-changes";
 import type {
     SmartCondition,
     SmartField,
@@ -290,7 +293,18 @@ export default function SmartPlaylistScreen() {
         setEditing({ g, c: target.conditions.length - 1 });
     };
 
+    // A playlist without a filled-in condition would never contain anything.
+    const canSave = !!name.trim() && hasSetConditions(rules);
+    const snapshot = JSON.stringify({ name, rules, sortBy, sortDir, limit });
+    const [initialSnapshot] = useState(snapshot);
+    const saveRef = useRef<(() => void) | null>(null);
+    const allowLeave = useUnsavedChangesPrompt(snapshot !== initialSnapshot, saveRef);
     const save = () => {
+        if (!canSave) {
+            Alert.alert(t("common.error"), t("unsaved.cannotSave"));
+            return;
+        }
+        allowLeave();
         const store = usePlaylistStore.getState();
         const options = { sortBy, sortDir, limitCount };
         if (existing) store.update(existing.id, { name: name.trim(), rules, ...options });
@@ -301,8 +315,9 @@ export default function SmartPlaylistScreen() {
         }
         router.back();
     };
-    // A playlist without a filled-in condition would never contain anything.
-    const canSave = !!name.trim() && hasSetConditions(rules);
+    useEffect(() => {
+        saveRef.current = save;
+    });
     const matchOptions = [
         { value: "all" as const, label: t("smart.all") },
         { value: "any" as const, label: t("smart.any") },
@@ -314,40 +329,19 @@ export default function SmartPlaylistScreen() {
     return (
         <AppScreen>
             <View style={styles.bar}>
-                <Pressable
-                    accessibilityRole="button"
-                    onPress={() => router.back()}
-                    hitSlop={8}
-                    style={styles.barBtn}
-                >
-                    <Text style={{ color: theme.textMuted, fontSize: 16 }}>
-                        {t("common.cancel")}
-                    </Text>
-                </Pressable>
+                <IconButton icon="close" label={t("common.cancel")} onPress={() => router.back()} />
                 <Text
                     accessibilityRole="header"
                     style={{ color: theme.text, fontSize: 17, fontWeight: "600" }}
                 >
                     {t("smart.header")}
                 </Text>
-                <Pressable
-                    accessibilityRole="button"
-                    onPress={save}
+                <IconButton
+                    icon="check"
+                    label={t("common.save")}
                     disabled={!canSave}
-                    hitSlop={8}
-                    style={styles.barBtn}
-                >
-                    <Text
-                        style={{
-                            color: theme.text,
-                            fontSize: 16,
-                            fontWeight: "700",
-                            opacity: canSave ? 1 : 0.35,
-                        }}
-                    >
-                        {t("common.save")}
-                    </Text>
-                </Pressable>
+                    onPress={save}
+                />
             </View>
             <KeyboardAvoidingView
                 style={{ flex: 1 }}

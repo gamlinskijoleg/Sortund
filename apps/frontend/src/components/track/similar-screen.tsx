@@ -4,7 +4,7 @@ import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-nativ
 import { AppScreen } from "../app-screen";
 import { TrackListItem } from "../shared/track-list-item";
 import { AppButton, Cover, EmptyState, Notice, TopBar } from "../ui/primitives";
-import { MINI_PLAYER_SPACE } from "../music/mini-player";
+import { useBottomSpace } from "../music/mini-player";
 import { openTrack } from "../../navigation/routes";
 import { playQueue } from "../../player/play-queue";
 import { analysisApi } from "../../api/endpoints";
@@ -22,6 +22,7 @@ import {
 
 /** Tracks from the user's library that sound similar to the selected one (REQ 56–57). */
 export default function SimilarScreen() {
+    const bottomSpace = useBottomSpace();
     const { assetId } = useLocalSearchParams<{ assetId: string }>();
     const t = useT();
     const theme = useAppTheme();
@@ -175,7 +176,7 @@ export default function SimilarScreen() {
                         }
                     />
                 )}
-                contentContainerStyle={{ paddingBottom: MINI_PLAYER_SPACE }}
+                contentContainerStyle={{ paddingBottom: bottomSpace }}
             />
         </AppScreen>
     );

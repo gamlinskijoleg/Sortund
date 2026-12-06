@@ -37,7 +37,7 @@ import type { MusicTrack, TagCategory } from "../../data/types";
 import { useT, useValueLabel, type TranslationKey } from "../../i18n";
 import { useAppTheme } from "../../theme/app-theme";
 import { playQueue } from "../../player/play-queue";
-import { MINI_PLAYER_SPACE } from "../music/mini-player";
+import { useBottomSpace } from "../music/mini-player";
 
 const CATEGORY_TITLES: Partial<Record<TagCategory, TranslationKey>> = {
     genre: "track.genre",
@@ -142,6 +142,7 @@ function AnalysisState({ track }: { track: MusicTrack }) {
 
 /** Track card with all detected metadata and tags (REQ 38). */
 export default function TrackCardScreen() {
+    const bottomSpace = useBottomSpace();
     const { assetId } = useLocalSearchParams<{ assetId: string }>();
     const t = useT();
     const label = useValueLabel();
@@ -227,7 +228,7 @@ export default function TrackCardScreen() {
             <ScrollView
                 showsVerticalScrollIndicator={false}
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: MINI_PLAYER_SPACE }}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: bottomSpace }}
             >
                 <View style={styles.hero}>
                     <Cover
@@ -380,14 +381,17 @@ export default function TrackCardScreen() {
                     </Card>
                 </Section>
 
-                <Section title={t("edit.userTags")}>
-                    <View style={styles.wrap}>
-                        {(track.userTags ?? []).map((tag) => (
-                            <Chip key={tag} label={tag} />
-                        ))}
-                        <Chip label={t("common.add")} icon="plus" tone="muted" onPress={edit} />
-                    </View>
-                </Section>
+                {/* Without own tags the section is noise; tags are added from "Edit". */}
+                {(track.userTags ?? []).length > 0 && (
+                    <Section title={t("edit.userTags")}>
+                        <View style={styles.wrap}>
+                            {(track.userTags ?? []).map((tag) => (
+                                <Chip key={tag} label={tag} />
+                            ))}
+                            <Chip label={t("common.add")} icon="plus" tone="muted" onPress={edit} />
+                        </View>
+                    </Section>
+                )}
 
                 {!!lyrics && (
                     <Section title={t("track.lyrics")}>

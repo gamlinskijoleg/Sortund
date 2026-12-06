@@ -21,7 +21,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { AppScreen } from "../app-screen";
 import { AppButton, Card, ListRow, SectionLabel, Segmented, TopBar } from "../ui/primitives";
-import { MINI_PLAYER_SPACE } from "../music/mini-player";
+import { useBottomSpace } from "../music/mini-player";
 import { rescanLibrary } from "../../data/music";
 import { NetworkError } from "../../api/client";
 import { useT } from "../../i18n";
@@ -59,6 +59,7 @@ function SpinningIcon({ spinning }: { spinning: boolean }) {
 
 /** Account, sync (REQ 8, 58–60), library rescan (REQ 12), theme and language (REQ 64–65). */
 export default function SettingsScreen() {
+    const bottomSpace = useBottomSpace();
     const t = useT();
     const theme = useAppTheme();
     const language = useSettingsStore((s) => s.language);
@@ -111,7 +112,7 @@ export default function SettingsScreen() {
                 contentContainerStyle={{
                     padding: 16,
                     paddingTop: 8,
-                    paddingBottom: MINI_PLAYER_SPACE,
+                    paddingBottom: bottomSpace,
                     gap: 26,
                 }}
             >

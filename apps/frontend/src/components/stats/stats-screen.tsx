@@ -11,7 +11,7 @@ import {
     ScreenTitle,
     Segmented,
 } from "../ui/primitives";
-import { MINI_PLAYER_SPACE } from "../music/mini-player";
+import { useBottomSpace } from "../music/mini-player";
 import { getListenAggregates, type ListenAggregate } from "../../data/db";
 import { artistLabel } from "../../library/track-utils";
 import { useListeningTime, useT, useValueLabel, type TranslationKey } from "../../i18n";
@@ -66,6 +66,7 @@ function H2({ children }: { children: string }) {
 
 /** Listening and library statistics shown as charts and rankings (REQ 61–63). */
 export default function StatsScreen() {
+    const bottomSpace = useBottomSpace();
     const t = useT();
     const theme = useAppTheme();
     const formatListeningTime = useListeningTime();
@@ -101,7 +102,7 @@ export default function StatsScreen() {
             <ScrollView
                 showsVerticalScrollIndicator={false}
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: MINI_PLAYER_SPACE }}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: bottomSpace }}
             >
                 <ScreenTitle title={t("stats.title")} right={<ProfileButton email={email} />} />
                 <View style={{ marginTop: 10 }}>

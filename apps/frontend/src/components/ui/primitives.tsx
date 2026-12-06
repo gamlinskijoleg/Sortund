@@ -10,6 +10,7 @@ import {
     StyleSheet,
     Text,
     TextInput,
+    useWindowDimensions,
     View,
     type StyleProp,
     type TextInputProps,
@@ -341,7 +342,11 @@ export function Notice({
     );
 }
 
-/** Bottom sheet built on the native Modal. */
+/**
+ * Bottom sheet built on the native Modal. Its height follows the screen, not a fixed number.
+ * `tall` opens it at a fixed 85 % of the screen: content that expands inside (accordions) then
+ * animates within the sheet instead of making the sheet itself jump.
+ */
 export function Sheet({
     visible,
     onClose,
@@ -349,6 +354,8 @@ export function Sheet({
     children,
     footer,
     scroll = true,
+    tall,
+    headerRight,
 }: {
     visible: boolean;
     onClose: () => void;
@@ -356,10 +363,15 @@ export function Sheet({
     children: React.ReactNode;
     footer?: React.ReactNode;
     scroll?: boolean;
+    tall?: boolean;
+    /** Extra controls next to the close button (e.g. delete). */
+    headerRight?: React.ReactNode;
 }) {
     const theme = useAppTheme();
     const t = useT();
     const insets = useSafeAreaInsets();
+    const { height: screenHeight } = useWindowDimensions();
+    const sheetHeight = tall ? Math.round(screenHeight * 0.85) : undefined;
     return (
         <Modal
             visible={visible}
@@ -380,19 +392,25 @@ export function Sheet({
                         backgroundColor: theme.elevated,
                         paddingBottom: insets.bottom + 14,
                         borderColor: theme.border,
+                        height: sheetHeight,
                     },
                 ]}
             >
                 <View style={[styles.grabber, { backgroundColor: theme.surfaceStrong }]} />
                 <View style={styles.sheetHead}>
-                    <Text style={[styles.sheetTitle, { color: theme.text }]}>{title}</Text>
-                    <IconButton icon="close" label={t("common.close")} onPress={onClose} />
+                    <Text style={[styles.sheetTitle, { color: theme.text }]} numberOfLines={1}>
+                        {title}
+                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center" }}>
+                        {headerRight}
+                        <IconButton icon="close" label={t("common.close")} onPress={onClose} />
+                    </View>
                 </View>
                 {scroll ? (
                     <ScrollView
                         showsVerticalScrollIndicator={false}
                         showsHorizontalScrollIndicator={false}
-                        style={{ maxHeight: 560 }}
+                        style={tall ? { flex: 1 } : { maxHeight: Math.round(screenHeight * 0.62) }}
                         contentContainerStyle={{ paddingBottom: 8 }}
                         keyboardShouldPersistTaps="handled"
                     >
@@ -795,11 +813,22 @@ export function Mosaic({
     );
 }
 
-function EqBar({ delay, color, paused }: { delay: number; color: string; paused?: boolean }) {
-    const h = useSharedValue(4);
+function EqBar({
+    delay,
+    color,
+    paused,
+    restHeight,
+}: {
+    delay: number;
+    color: string;
+    paused?: boolean;
+    /** Height while paused: uneven bars stay recognisable instead of turning into dots. */
+    restHeight: number;
+}) {
+    const h = useSharedValue(restHeight);
     useEffect(() => {
         if (paused) {
-            h.value = withTiming(4, { duration: 200 });
+            h.value = withTiming(restHeight, { duration: 200 });
             return;
         }
         h.value = withDelay(
@@ -812,19 +841,20 @@ function EqBar({ delay, color, paused }: { delay: number; color: string; paused?
                 -1
             )
         );
-    }, [paused, delay, h]);
+    }, [paused, delay, h, restHeight]);
     const style = useAnimatedStyle(() => ({ height: h.value }));
     return <Animated.View style={[{ width: 3, borderRadius: 1, backgroundColor: color }, style]} />;
 }
 
-/** Animated equaliser shown next to the track that is playing. */
-export function Equalizer({ paused }: { paused?: boolean }) {
+/** Animated equaliser marking the track that is playing. */
+export function Equalizer({ paused, color }: { paused?: boolean; color?: string }) {
     const theme = useAppTheme();
+    const c = color ?? theme.text;
     return (
         <View style={styles.eq} accessibilityLabel="Now playing">
-            <EqBar delay={0} color={theme.text} paused={paused} />
-            <EqBar delay={250} color={theme.text} paused={paused} />
-            <EqBar delay={500} color={theme.text} paused={paused} />
+            <EqBar delay={0} color={c} paused={paused} restHeight={8} />
+            <EqBar delay={250} color={c} paused={paused} restHeight={13} />
+            <EqBar delay={500} color={c} paused={paused} restHeight={6} />
         </View>
     );
 }
@@ -943,7 +973,7 @@ const styles = StyleSheet.create({
         marginBottom: 6,
         paddingLeft: 4,
     },
-    sheetTitle: { fontSize: 20, fontWeight: "700" },
+    sheetTitle: { fontSize: 20, fontWeight: "700", flexShrink: 1 },
     menu: {
         position: "absolute",
         right: 12,

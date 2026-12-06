@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
-import React, { useMemo, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import React, { useCallback, useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { AppScreen } from "../app-screen";
 import {
@@ -15,7 +15,8 @@ import {
     Sheet,
     type IconName,
 } from "../ui/primitives";
-import { MINI_PLAYER_SPACE } from "../music/mini-player";
+import { useBottomSpace } from "../music/mini-player";
+import { getRecentAssetIds } from "../../data/db";
 import { useT } from "../../i18n";
 import { evaluateSmartPlaylist } from "../../library/smart";
 import { importPlaylist } from "../../library/m3u-io";
@@ -59,6 +60,7 @@ function Tile({
                         color: inverted ? theme.inverseTextMuted : theme.textMuted,
                         fontSize: 13,
                     }}
+                    numberOfLines={1}
                 >
                     {subtitle}
                 </Text>
@@ -69,6 +71,7 @@ function Tile({
 
 /** Favourites, recently played and playlists (REQ 47–54). */
 export default function LibraryScreen() {
+    const bottomSpace = useBottomSpace();
     const t = useT();
     const theme = useAppTheme();
     const tracks = usePlayerStore((s) => s.libraryTracks);
@@ -83,6 +86,17 @@ export default function LibraryScreen() {
     // Same source as the Favourites list, which keeps favourited hidden duplicates.
     const favourites = useMemo(() => allTracks.filter((x) => x.isFavourite).length, [allTracks]);
     const byId = useMemo(() => new Map(allTracks.map((x) => [x.assetId, x])), [allTracks]);
+    const [lastPlayedId, setLastPlayedId] = useState<string | null>(null);
+    useFocusEffect(
+        useCallback(() => {
+            try {
+                setLastPlayedId(getRecentAssetIds(1)[0] ?? null);
+            } catch {
+                setLastPlayedId(null);
+            }
+        }, [])
+    );
+    const lastPlayed = lastPlayedId ? byId.get(lastPlayedId) : undefined;
 
     const onImport = async () => {
         try {
@@ -102,7 +116,7 @@ export default function LibraryScreen() {
             <ScrollView
                 showsVerticalScrollIndicator={false}
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: MINI_PLAYER_SPACE }}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: bottomSpace }}
             >
                 <ScreenTitle
                     title={t("library.title")}
@@ -130,36 +144,29 @@ export default function LibraryScreen() {
                     <Tile
                         icon="history"
                         title={t("library.recent")}
-                        subtitle={t("library.recentSub")}
+                        subtitle={lastPlayed?.title ?? t("library.recentNone")}
                         onPress={() => router.push("/library/recent")}
                     />
                 </View>
 
+                {/* A service list, so a thin row rather than a tile; only when there are copies. */}
                 {duplicateGroups > 0 && (
                     <Pressable
                         accessibilityRole="button"
                         onPress={() => router.push("/library/duplicates")}
-                        style={({ pressed }) => [
-                            styles.dupRow,
-                            { backgroundColor: pressed ? theme.surfaceStrong : theme.surface },
-                        ]}
+                        style={({ pressed }) => [styles.dupRow, pressed && { opacity: 0.6 }]}
                     >
                         <MaterialCommunityIcons
                             name="content-duplicate"
-                            size={22}
-                            color={theme.text}
+                            size={18}
+                            color={theme.textMuted}
                         />
-                        <View style={{ flex: 1 }}>
-                            <Text style={{ color: theme.text, fontSize: 15, fontWeight: "600" }}>
-                                {t("duplicates.title")}
-                            </Text>
-                            <Text style={{ color: theme.textSubtle, fontSize: 13, marginTop: 2 }}>
-                                {t("duplicates.groups", { n: duplicateGroups })}
-                            </Text>
-                        </View>
+                        <Text style={{ color: theme.textMuted, fontSize: 14, flex: 1 }}>
+                            {`${t("duplicates.title")} · ${t("duplicates.groups", { n: duplicateGroups })}`}
+                        </Text>
                         <MaterialCommunityIcons
                             name="chevron-right"
-                            size={20}
+                            size={18}
                             color={theme.textSubtle}
                         />
                     </Pressable>
@@ -290,11 +297,10 @@ const styles = StyleSheet.create({
     dupRow: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 14,
-        marginTop: 10,
-        minHeight: 60,
-        paddingHorizontal: 14,
-        borderRadius: 16,
+        gap: 10,
+        marginTop: 8,
+        minHeight: 44,
+        paddingHorizontal: 4,
     },
     tile: { flex: 1, height: 116, borderRadius: 16, padding: 14, justifyContent: "space-between" },
     tileTitle: { fontWeight: "700", fontSize: 16 },

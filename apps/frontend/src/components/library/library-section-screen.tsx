@@ -4,7 +4,7 @@ import { FlatList, View } from "react-native";
 import { AppScreen } from "../app-screen";
 import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
 import { EmptyState, TopBar } from "../ui/primitives";
-import { MINI_PLAYER_SPACE } from "../music/mini-player";
+import { useBottomSpace } from "../music/mini-player";
 import { openTrack } from "../../navigation/routes";
 import { playQueue } from "../../player/play-queue";
 import { CollectionHeader } from "./playlist-screen";
@@ -14,6 +14,7 @@ import { usePlayerStore } from "../../store/usePlayerStore";
 
 /** "Favourites" and "Recently played" lists (REQ 49). */
 export default function LibrarySectionScreen() {
+    const bottomSpace = useBottomSpace();
     const t = useT();
     const params = useLocalSearchParams<{ section?: string }>();
     const section = params.section === "recent" ? "recent" : "favourites";
@@ -71,7 +72,7 @@ export default function LibrarySectionScreen() {
                         )}
                     />
                 }
-                contentContainerStyle={{ paddingBottom: MINI_PLAYER_SPACE }}
+                contentContainerStyle={{ paddingBottom: bottomSpace }}
             />
         </AppScreen>
     );

@@ -39,12 +39,13 @@ import {
     ProfileButton,
     ScreenTitle,
 } from "../ui/primitives";
-import { MINI_PLAYER_SPACE } from "./mini-player";
+import { useBottomSpace } from "./mini-player";
 import { playQueue } from "../../player/play-queue";
 import { openTrack } from "../../navigation/routes";
 
 /** Library browser: search, filters and sorting run locally and work offline (REQ 35–37). */
 export default function MusicHomeScreen() {
+    const bottomSpace = useBottomSpace();
     useMusicLibrary();
     const theme = useAppTheme();
     const t = useT();
@@ -253,7 +254,7 @@ export default function MusicHomeScreen() {
                         />
                     )
                 }
-                contentContainerStyle={{ paddingBottom: MINI_PLAYER_SPACE }}
+                contentContainerStyle={{ paddingBottom: bottomSpace }}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="on-drag"
                 removeClippedSubviews

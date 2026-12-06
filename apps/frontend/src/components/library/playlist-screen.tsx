@@ -16,7 +16,7 @@ import {
     TopBar,
     type MenuItem,
 } from "../ui/primitives";
-import { MINI_PLAYER_SPACE } from "../music/mini-player";
+import { useBottomSpace } from "../music/mini-player";
 import { openTrack } from "../../navigation/routes";
 import { playQueue } from "../../player/play-queue";
 import { useListeningTime, useT } from "../../i18n";
@@ -111,6 +111,7 @@ export function CollectionHeader({
 
 /** Playlist details: play, reorder, remove tracks, rename, delete, export (REQ 47–48, 50, 53). */
 export default function PlaylistScreen() {
+    const bottomSpace = useBottomSpace();
     const { id } = useLocalSearchParams<{ id: string }>();
     const t = useT();
     const theme = useAppTheme();
@@ -302,7 +303,7 @@ export default function PlaylistScreen() {
                     />
                 )}
                 ListEmptyComponent={<EmptyState icon="playlist-music" text={t("playlist.empty")} />}
-                contentContainerStyle={{ paddingBottom: MINI_PLAYER_SPACE }}
+                contentContainerStyle={{ paddingBottom: bottomSpace }}
             />
 
             <PopoverMenu visible={menuOpen} onClose={() => setMenuOpen(false)} items={menu} />

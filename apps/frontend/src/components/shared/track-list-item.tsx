@@ -11,10 +11,18 @@ import { Cover, Equalizer, IconButton } from "../ui/primitives";
 
 export const TRACK_ROW_HEIGHT = 64;
 
-/** Equaliser driven by the real player state (also paused from the notification or headset). */
-function PlayingEqualizer({ player }: { player: AudioPlayer }) {
+/**
+ * "Now playing" mark drawn over the cover, driven by the real player state (also paused from
+ * the notification or headset). Keeping it off the title line leaves the title untouched.
+ */
+function PlayingOverlay({ player }: { player: AudioPlayer }) {
+    const theme = useAppTheme();
     const { playing } = useAudioPlayerStatus(player);
-    return <Equalizer paused={!playing} />;
+    return (
+        <View style={[styles.coverOverlay, { backgroundColor: theme.coverScrim }]}>
+            <Equalizer paused={!playing} color={theme.onScrim} />
+        </View>
+    );
 }
 
 /** Small analysis-status icon in the subtitle line; finished and new tracks show nothing. */
@@ -61,6 +69,7 @@ export const TrackListItem = React.memo(
         subtitle,
         selected,
         showDuration = true,
+        showStatus = true,
         onMore,
     }: {
         track: MusicTrack;
@@ -71,6 +80,8 @@ export const TrackListItem = React.memo(
         subtitle?: string;
         selected?: boolean;
         showDuration?: boolean;
+        /** Analysis-status icon in the subtitle line (off where the screen shows status itself). */
+        showStatus?: boolean;
         /** Adds a "more" button that opens the track card. */
         onMore?: () => void;
     }) => {
@@ -95,17 +106,17 @@ export const TrackListItem = React.memo(
                 ]}
             >
                 {leadingSlot}
-                <Cover uri={track.artwork} size={48} />
+                <View>
+                    <Cover uri={track.artwork} size={48} />
+                    {isCurrent && player && <PlayingOverlay player={player} />}
+                </View>
 
                 <View style={{ flex: 1 }}>
-                    <View style={styles.titleLine}>
-                        {isCurrent && player && <PlayingEqualizer player={player} />}
-                        <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
-                            {track.title}
-                        </Text>
-                    </View>
+                    <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
+                        {track.title}
+                    </Text>
                     <View style={styles.subLine}>
-                        <StatusIcon track={track} />
+                        {showStatus && <StatusIcon track={track} />}
                         <Text
                             style={[styles.subtitle, { color: theme.textSubtle }]}
                             numberOfLines={1}
@@ -146,7 +157,16 @@ const styles = StyleSheet.create({
         paddingRight: 8,
         gap: 12,
     },
-    titleLine: { flexDirection: "row", alignItems: "center", gap: 8 },
+    coverOverlay: {
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        borderRadius: 6,
+        alignItems: "center",
+        justifyContent: "center",
+    },
     subLine: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 },
     title: { fontSize: 15, fontWeight: "500", flexShrink: 1 },
     subtitle: { fontSize: 13, flexShrink: 1 },

@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
     Alert,
@@ -14,7 +14,17 @@ import {
     View,
 } from "react-native";
 import { AppScreen } from "../app-screen";
-import { AppButton, Chip, Field, ListRow, Section, Sheet, Toggle } from "../ui/primitives";
+import {
+    AppButton,
+    Chip,
+    Field,
+    IconButton,
+    ListRow,
+    Section,
+    Sheet,
+    Toggle,
+} from "../ui/primitives";
+import { useUnsavedChangesPrompt } from "../shared/unsaved-changes";
 import { saveTrackEdits } from "../../data/library";
 import { trackYear } from "../../library/track-utils";
 import { usePlayerStore } from "../../store/usePlayerStore";
@@ -174,27 +184,23 @@ export default function TrackEditScreen() {
     const [saving, setSaving] = useState(false);
     const [picker, setPicker] = useState<"genre" | "mood" | null>(null);
 
-    if (!track)
-        return (
-            <AppScreen>
-                <View />
-            </AppScreen>
-        );
-
-    const aiTags = [...new Set((track.tagDetails ?? []).map((x) => x.label))];
-    const isRemoved = (tag: string) =>
-        removedTags.some((r) => r.toLowerCase() === tag.toLowerCase());
-    const activeAi = aiTags.filter((x) => !isRemoved(x));
-    const removedAi = aiTags.filter(isRemoved);
-
-    const addTag = () => {
-        const tag = newTag.trim();
-        if (tag && !userTags.some((x) => x.toLowerCase() === tag.toLowerCase()))
-            setUserTags([...userTags, tag]);
-        setNewTag("");
-    };
-
+    const sameList = (a: string[], b: string[] | undefined) =>
+        a.length === (b ?? []).length && a.every((x, i) => x === (b ?? [])[i]);
+    const dirty =
+        !!track &&
+        (title !== track.title ||
+            artist !== (track.artist ?? "") ||
+            album !== (track.album ?? "") ||
+            year !== String(trackYear(track) ?? "") ||
+            genre !== (track.genre ?? "") ||
+            mood !== (track.mood ?? "") ||
+            !sameList(userTags, track.userTags) ||
+            !sameList(removedTags, track.removedTags));
+    // The leave prompt offers the same save as the header button.
+    const saveRef = useRef<(() => void) | null>(null);
+    const allowLeave = useUnsavedChangesPrompt(dirty, saveRef);
     const save = async () => {
+        if (!track) return;
         const yearNumber = year.trim() ? Number(year) : undefined;
         if (
             yearNumber !== undefined &&
@@ -229,10 +235,34 @@ export default function TrackEditScreen() {
             await writeTagsWithFeedback(updated, t);
             setSaving(false);
         }
+        allowLeave();
         router.back();
         void corrections.then((sent) => {
             if (sent) Alert.alert(t("common.done"), t("edit.correctionSent"));
         });
+    };
+    useEffect(() => {
+        saveRef.current = () => void save();
+    });
+
+    if (!track)
+        return (
+            <AppScreen>
+                <View />
+            </AppScreen>
+        );
+
+    const aiTags = [...new Set((track.tagDetails ?? []).map((x) => x.label))];
+    const isRemoved = (tag: string) =>
+        removedTags.some((r) => r.toLowerCase() === tag.toLowerCase());
+    const activeAi = aiTags.filter((x) => !isRemoved(x));
+    const removedAi = aiTags.filter(isRemoved);
+
+    const addTag = () => {
+        const tag = newTag.trim();
+        if (tag && !userTags.some((x) => x.toLowerCase() === tag.toLowerCase()))
+            setUserTags([...userTags, tag]);
+        setNewTag("");
     };
 
     const genreOptions = [
@@ -242,37 +272,20 @@ export default function TrackEditScreen() {
     return (
         <AppScreen>
             <View style={styles.bar}>
-                <Pressable
-                    accessibilityRole="button"
-                    onPress={() => router.back()}
-                    hitSlop={8}
-                    style={styles.barBtn}
-                >
-                    <Text style={{ color: theme.textMuted, fontSize: 16 }}>
-                        {t("common.cancel")}
-                    </Text>
-                </Pressable>
+                <IconButton icon="close" label={t("common.cancel")} onPress={() => router.back()} />
                 <Text
                     accessibilityRole="header"
                     style={{ color: theme.text, fontSize: 17, fontWeight: "600" }}
                 >
                     {t("edit.header")}
                 </Text>
-                <Pressable
-                    accessibilityRole="button"
-                    onPress={() => void save()}
-                    disabled={saving}
-                    hitSlop={8}
-                    style={styles.barBtn}
-                >
-                    {saving ? (
+                {saving ? (
+                    <View style={styles.barBtn}>
                         <ActivityIndicator color={theme.text} />
-                    ) : (
-                        <Text style={{ color: theme.text, fontSize: 16, fontWeight: "700" }}>
-                            {t("common.done")}
-                        </Text>
-                    )}
-                </Pressable>
+                    </View>
+                ) : (
+                    <IconButton icon="check" label={t("common.save")} onPress={() => void save()} />
+                )}
             </View>
             <KeyboardAvoidingView
                 style={{ flex: 1 }}
