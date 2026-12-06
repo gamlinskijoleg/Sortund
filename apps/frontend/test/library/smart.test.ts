@@ -1,5 +1,12 @@
 import type { MusicTrack, SmartCondition, SmartRules } from "../../src/data/types";
-import { evaluateSmartPlaylist, matchesCondition } from "../../src/library/smart";
+import {
+    conditionRange,
+    evaluateSmartPlaylist,
+    isConditionSet,
+    matchesCondition,
+    rangeCondition,
+} from "../../src/library/smart";
+import { withLibraryValues } from "../../src/library/taxonomy";
 
 const t = (over: Partial<MusicTrack>): MusicTrack => ({
     assetId: over.assetId ?? Math.random().toString(),
@@ -98,5 +105,53 @@ describe("smart playlist conditions", () => {
         expect(matchesCondition(lib[2]!, { field: "favourite", op: "is", value: false })).toBe(
             true
         );
+    });
+});
+
+describe("year/BPM ranges", () => {
+    it("turns a range into the narrowest condition", () => {
+        expect(rangeCondition("year", 1990, 1999)).toEqual({
+            field: "year",
+            op: "between",
+            value: 1990,
+            value2: 1999,
+        });
+        expect(rangeCondition("bpm", 2000, 1990)).toMatchObject({ value: 1990, value2: 2000 });
+        expect(rangeCondition("bpm", 120, undefined)).toEqual({
+            field: "bpm",
+            op: "gte",
+            value: 120,
+        });
+        expect(rangeCondition("bpm", undefined, 90)).toEqual({
+            field: "bpm",
+            op: "lte",
+            value: 90,
+        });
+        expect(isConditionSet(rangeCondition("year", undefined, undefined))).toBe(false);
+    });
+
+    it("reads any stored numeric condition back as a range", () => {
+        expect(conditionRange({ field: "year", op: "between", value: 1990, value2: 1999 })).toEqual(
+            {
+                from: 1990,
+                to: 1999,
+            }
+        );
+        expect(conditionRange({ field: "bpm", op: "gte", value: 120 })).toEqual({ from: 120 });
+        expect(conditionRange({ field: "bpm", op: "lte", value: 90 })).toEqual({ to: 90 });
+        expect(conditionRange({ field: "year", op: "is", value: 2006 })).toEqual({
+            from: 2006,
+            to: 2006,
+        });
+    });
+});
+
+describe("withLibraryValues", () => {
+    it("keeps taxonomy order and adds unknown library values once", () => {
+        expect(withLibraryValues(["rock", "pop"], ["Rock", "shoegaze", "shoegaze"])).toEqual([
+            "rock",
+            "pop",
+            "shoegaze",
+        ]);
     });
 });

@@ -36,7 +36,14 @@ import type {
 } from "../../data/types";
 import { useT, useValueLabel, type TranslationKey } from "../../i18n";
 import { collectFacets } from "../../library/filters";
-import { emptyRules, evaluateSmartPlaylist, hasSetConditions } from "../../library/smart";
+import {
+    conditionRange,
+    evaluateSmartPlaylist,
+    hasSetConditions,
+    isConditionSet,
+    rangeCondition,
+} from "../../library/smart";
+import { GENRES, KEYS, LANGUAGES, MOODS, THEMES, withLibraryValues } from "../../library/taxonomy";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
@@ -53,12 +60,25 @@ const FIELDS: SmartField[] = [
     "artist",
     "favourite",
 ];
-const NUMERIC: SmartField[] = ["year", "bpm"];
+/** Fields whose values come from a known list: chips, no free text. */
+const ENUM: SmartField[] = ["genre", "mood", "language", "theme", "key"];
 
+/** Comparison per field type: "contains" only makes sense for free text. */
 function opsFor(field: SmartField): SmartOp[] {
-    if (NUMERIC.includes(field)) return ["is", "gte", "lte", "between"];
-    if (field === "favourite") return ["is"];
-    return ["is", "isNot", "contains"];
+    if (field === "artist" || field === "tag") return ["is", "isNot", "contains"];
+    return ["is", "isNot"];
+}
+
+const OP_ICON: Partial<Record<SmartOp, keyof typeof MaterialCommunityIcons.glyphMap>> = {
+    is: "equal",
+    isNot: "not-equal-variant",
+    contains: "text-search",
+};
+
+function newCondition(field: SmartField): SmartCondition {
+    if (field === "favourite") return { field, op: "is", value: true };
+    if (field === "year" || field === "bpm") return rangeCondition(field, undefined, undefined);
+    return { field, op: "is", value: "" };
 }
 
 function useConditionText() {
@@ -66,144 +86,218 @@ function useConditionText() {
     const label = useValueLabel();
     return (c: SmartCondition) => {
         if (c.field === "favourite") return t(c.value === true ? "smart.yes" : "smart.no");
-        const value = NUMERIC.includes(c.field) ? String(c.value || "") : label(String(c.value));
+        if (c.field === "year" || c.field === "bpm") {
+            const { from, to } = conditionRange(c);
+            if (from === undefined && to === undefined) return t("smart.noValue");
+            if (from !== undefined && to !== undefined)
+                return from === to ? String(from) : t("smart.between", { a: from, b: to });
+            return from !== undefined
+                ? `${t("smart.op.gte")} ${from}`
+                : `${t("smart.op.lte")} ${to}`;
+        }
+        const value = label(String(c.value));
         if (!value) return t("smart.noValue");
-        if (c.op === "between") return t("smart.between", { a: value, b: c.value2 ?? "" });
         return `${t(`smart.op.${c.op}` as TranslationKey)} ${value}`;
     };
 }
 
-/** Editor for one condition, opened from its row. */
+/** One step of the condition editor: number, title and its controls, divided from the next. */
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+    const theme = useAppTheme();
+    return (
+        <View style={[styles.step, { borderTopColor: theme.border }]}>
+            <View style={styles.stepHead}>
+                <View style={[styles.stepNum, { backgroundColor: theme.surfaceStrong }]}>
+                    <Text style={{ color: theme.text, fontSize: 12, fontWeight: "700" }}>{n}</Text>
+                </View>
+                <SectionLabel>{title}</SectionLabel>
+            </View>
+            {children}
+        </View>
+    );
+}
+
+/** Operator as a segmented control of icons, with the chosen operator's name next to it. */
+function OperatorPicker({
+    ops,
+    value,
+    onChange,
+}: {
+    ops: SmartOp[];
+    value: SmartOp;
+    onChange: (op: SmartOp) => void;
+}) {
+    const t = useT();
+    const theme = useAppTheme();
+    return (
+        <View style={styles.opRow}>
+            <View style={[styles.opGroup, { backgroundColor: theme.surface }]}>
+                {ops.map((op) => {
+                    const on = op === value;
+                    return (
+                        <Pressable
+                            key={op}
+                            accessibilityRole="button"
+                            accessibilityLabel={t(`smart.op.${op}` as TranslationKey)}
+                            accessibilityState={{ selected: on }}
+                            onPress={() => onChange(op)}
+                            style={[styles.opBtn, on && { backgroundColor: theme.accent }]}
+                        >
+                            <MaterialCommunityIcons
+                                name={OP_ICON[op] ?? "equal"}
+                                size={20}
+                                color={on ? theme.inverseText : theme.text}
+                            />
+                        </Pressable>
+                    );
+                })}
+            </View>
+            <Text style={{ color: theme.textSubtle, fontSize: 14 }}>
+                {t(`smart.op.${value}` as TranslationKey)}
+            </Text>
+        </View>
+    );
+}
+
+/** Editor for one condition in three steps: what is checked, how, and against which value. */
 function ConditionSheet({
     condition,
-    suggestions,
+    isNew,
+    valuesFor,
     onSave,
     onRemove,
     onClose,
 }: {
     condition: SmartCondition | null;
-    suggestions: (field: SmartField) => string[];
+    isNew: boolean;
+    valuesFor: (field: SmartField) => string[];
     onSave: (c: SmartCondition) => void;
     onRemove: () => void;
     onClose: () => void;
 }) {
     const t = useT();
+    const theme = useAppTheme();
     const label = useValueLabel();
     const [draft, setDraft] = useState<SmartCondition | null>(condition);
     if (!condition || !draft) return null;
-    const numeric = NUMERIC.includes(draft.field);
-    const options = suggestions(draft.field);
+    const numeric = draft.field === "year" || draft.field === "bpm";
+    const range = numeric ? conditionRange(draft) : {};
+    const values = valuesFor(draft.field);
+    const setRange = (from?: number, to?: number) =>
+        setDraft(rangeCondition(draft.field as "year" | "bpm", from, to));
+    const parse = (v: string) => (v.trim() ? Number(v) || undefined : undefined);
 
     return (
         <Sheet
             visible
             onClose={onClose}
             title={t(`smart.field.${draft.field}` as TranslationKey)}
-            footer={
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                    <AppButton
-                        variant="secondary"
+            headerRight={
+                isNew ? undefined : (
+                    <IconButton
                         icon="delete-outline"
                         label={t("common.delete")}
                         onPress={onRemove}
                     />
-                    <AppButton
-                        label={t("common.done")}
-                        onPress={() => onSave(draft)}
-                        style={{ flex: 1 }}
-                    />
-                </View>
+                )
             }
+            footer={<AppButton label={t("common.done")} onPress={() => onSave(draft)} />}
         >
-            <View style={{ gap: 18, paddingHorizontal: 4 }}>
-                <View style={{ gap: 10 }}>
-                    <SectionLabel>{t("smart.what")}</SectionLabel>
+            <View style={{ paddingHorizontal: 4 }}>
+                <Step n={1} title={t("smart.what")}>
                     <View style={styles.wrap}>
                         {FIELDS.map((f) => (
                             <Chip
                                 key={f}
                                 label={t(`smart.field.${f}` as TranslationKey)}
                                 selected={draft.field === f}
-                                onPress={() =>
-                                    f !== draft.field &&
-                                    setDraft({
-                                        field: f,
-                                        op: opsFor(f)[0]!,
-                                        value:
-                                            f === "favourite" ? true : NUMERIC.includes(f) ? 0 : "",
-                                    })
-                                }
+                                onPress={() => f !== draft.field && setDraft(newCondition(f))}
                             />
                         ))}
                     </View>
-                </View>
-                {opsFor(draft.field).length > 1 && (
-                    <View style={styles.wrap}>
-                        {opsFor(draft.field).map((op) => (
-                            <Chip
-                                key={op}
-                                label={t(`smart.op.${op}` as TranslationKey)}
-                                selected={draft.op === op}
-                                tone="muted"
-                                onPress={() => setDraft({ ...draft, op })}
-                            />
-                        ))}
-                    </View>
-                )}
+                </Step>
 
                 {draft.field === "favourite" ? (
-                    <Segmented
-                        value={draft.value === true ? "yes" : "no"}
-                        onChange={(v) => setDraft({ ...draft, value: v === "yes" })}
-                        options={[
-                            { value: "yes", label: t("smart.yes") },
-                            { value: "no", label: t("smart.no") },
-                        ]}
-                    />
-                ) : numeric ? (
-                    <View style={{ flexDirection: "row", gap: 10 }}>
-                        <View style={{ flex: 1 }}>
-                            <Field
-                                keyboardType="number-pad"
-                                value={draft.value ? String(draft.value) : ""}
-                                onChangeText={(v) => setDraft({ ...draft, value: Number(v) || 0 })}
-                                placeholder={t("smart.value")}
-                            />
-                        </View>
-                        {draft.op === "between" && (
-                            <View style={{ flex: 1 }}>
-                                <Field
-                                    keyboardType="number-pad"
-                                    value={draft.value2 ? String(draft.value2) : ""}
-                                    onChangeText={(v) =>
-                                        setDraft({ ...draft, value2: Number(v) || 0 })
-                                    }
-                                    placeholder={t("filters.to")}
-                                />
-                            </View>
-                        )}
-                    </View>
-                ) : (
-                    <View style={{ gap: 10 }}>
-                        <Field
-                            value={String(draft.value)}
-                            onChangeText={(v) => setDraft({ ...draft, value: v })}
-                            placeholder={t("smart.value")}
-                            autoCapitalize="none"
+                    <Step n={2} title={t("smart.value")}>
+                        <Segmented
+                            value={draft.value === true ? "yes" : "no"}
+                            onChange={(v) => setDraft({ ...draft, value: v === "yes" })}
+                            options={[
+                                { value: "yes", label: t("smart.yes") },
+                                { value: "no", label: t("smart.no") },
+                            ]}
                         />
-                        {options.length > 0 && (
-                            <View style={styles.wrap}>
-                                {options.slice(0, 24).map((s) => (
-                                    <Chip
-                                        key={s}
-                                        label={label(s)}
-                                        selected={draft.value === s}
-                                        onPress={() => setDraft({ ...draft, value: s })}
+                    </Step>
+                ) : numeric ? (
+                    <>
+                        <Step n={2} title={t("smart.how")}>
+                            <Text style={{ color: theme.textMuted, fontSize: 14 }}>
+                                {t("smart.rangeHint")}
+                            </Text>
+                        </Step>
+                        <Step n={3} title={t("smart.value")}>
+                            <View style={{ flexDirection: "row", gap: 10 }}>
+                                <View style={{ flex: 1 }}>
+                                    <Field
+                                        keyboardType="number-pad"
+                                        value={range.from ? String(range.from) : ""}
+                                        onChangeText={(v) => setRange(parse(v), range.to)}
+                                        placeholder={t("filters.from")}
                                     />
-                                ))}
+                                </View>
+                                <View style={{ flex: 1 }}>
+                                    <Field
+                                        keyboardType="number-pad"
+                                        value={range.to ? String(range.to) : ""}
+                                        onChangeText={(v) => setRange(range.from, parse(v))}
+                                        placeholder={t("filters.to")}
+                                    />
+                                </View>
                             </View>
-                        )}
-                    </View>
+                        </Step>
+                    </>
+                ) : (
+                    <>
+                        <Step n={2} title={t("smart.how")}>
+                            <OperatorPicker
+                                ops={opsFor(draft.field)}
+                                value={draft.op}
+                                onChange={(op) => setDraft({ ...draft, op })}
+                            />
+                        </Step>
+                        <Step n={3} title={t("smart.value")}>
+                            {!ENUM.includes(draft.field) && (
+                                <Field
+                                    value={String(draft.value)}
+                                    onChangeText={(v) => setDraft({ ...draft, value: v })}
+                                    placeholder={t("smart.value")}
+                                    autoCapitalize="none"
+                                />
+                            )}
+                            {values.length > 0 && (
+                                <View
+                                    style={[
+                                        styles.wrap,
+                                        { marginTop: ENUM.includes(draft.field) ? 0 : 10 },
+                                    ]}
+                                >
+                                    {values
+                                        .slice(0, ENUM.includes(draft.field) ? undefined : 24)
+                                        .map((v) => (
+                                            <Chip
+                                                key={v}
+                                                label={label(v)}
+                                                selected={
+                                                    String(draft.value).toLowerCase() ===
+                                                    v.toLowerCase()
+                                                }
+                                                onPress={() => setDraft({ ...draft, value: v })}
+                                            />
+                                        ))}
+                                </View>
+                            )}
+                        </Step>
+                    </>
                 )}
             </View>
         </Sheet>
@@ -222,26 +316,33 @@ export default function SmartPlaylistScreen() {
     );
 
     const [name, setName] = useState(existing?.name ?? "");
-    const [rules, setRules] = useState<SmartRules>(existing?.rules ?? emptyRules());
+    // A new playlist starts without placeholder rows; conditions appear once they are filled in.
+    const [rules, setRules] = useState<SmartRules>(existing?.rules ?? { match: "all", groups: [] });
     const [sortBy, setSortBy] = useState<SortKey>(existing?.sortBy ?? "title");
     const [sortDir, setSortDir] = useState<SortDir>(existing?.sortDir ?? "asc");
     const [limit, setLimit] = useState(existing?.limitCount ? String(existing.limitCount) : "");
-    const [editing, setEditing] = useState<{ g: number; c: number } | null>(null);
+    // `c: null` is a condition being added: it joins the rules only when saved with a value.
+    const [editing, setEditing] = useState<{
+        g: number;
+        c: number | null;
+        draft: SmartCondition;
+    } | null>(null);
     const [sortOpen, setSortOpen] = useState(false);
 
     const facets = useMemo(() => collectFacets(library), [library]);
-    const suggestionsFor = (field: SmartField): string[] => {
+    const facetValues = (list: { value: string }[]) => list.map((f) => f.value);
+    const valuesFor = (field: SmartField): string[] => {
         switch (field) {
             case "genre":
-                return facets.genres.map((f) => f.value);
+                return withLibraryValues(GENRES, facetValues(facets.genres));
             case "mood":
-                return facets.moods.map((f) => f.value);
+                return withLibraryValues(MOODS, facetValues(facets.moods));
             case "language":
-                return facets.languages.map((f) => f.value);
+                return withLibraryValues(LANGUAGES, facetValues(facets.languages));
             case "theme":
-                return facets.themes.map((f) => f.value);
+                return withLibraryValues(THEMES, facetValues(facets.themes));
             case "key":
-                return facets.keys.map((f) => f.value);
+                return withLibraryValues(KEYS, facetValues(facets.keys));
             case "tag":
                 return [...new Set(library.flatMap((x) => x.tags ?? []))];
             case "artist":
@@ -267,30 +368,31 @@ export default function SmartPlaylistScreen() {
                 .filter((group) => group.conditions.length > 0),
         });
 
-    const addCondition = (g: number) => {
-        const groups =
-            g < rules.groups.length
-                ? rules.groups.map((x, i) =>
-                      i === g
-                          ? {
-                                ...x,
-                                conditions: [
-                                    ...x.conditions,
-                                    { field: "genre" as const, op: "is" as const, value: "" },
-                                ],
-                            }
-                          : x
-                  )
-                : [
-                      ...rules.groups,
-                      {
-                          match: "all" as const,
-                          conditions: [{ field: "genre" as const, op: "is" as const, value: "" }],
-                      },
-                  ];
-        setRules({ ...rules, groups });
-        const target = groups[g]!;
-        setEditing({ g, c: target.conditions.length - 1 });
+    const addCondition = (g: number) =>
+        setEditing({ g, c: null, draft: { field: "genre", op: "is", value: "" } });
+
+    /** Saves the edited condition; an empty one is dropped instead of kept as "not set". */
+    const commitCondition = (c: SmartCondition) => {
+        if (!editing) return;
+        const group = rules.groups[editing.g];
+        if (editing.c === null) {
+            if (isConditionSet(c)) {
+                if (group) setGroup(editing.g, [...group.conditions, c]);
+                else
+                    setRules({
+                        ...rules,
+                        groups: [...rules.groups, { match: "all", conditions: [c] }],
+                    });
+            }
+        } else if (group) {
+            setGroup(
+                editing.g,
+                isConditionSet(c)
+                    ? group.conditions.map((x, i) => (i === editing.c ? c : x))
+                    : group.conditions.filter((_, i) => i !== editing.c)
+            );
+        }
+        setEditing(null);
     };
 
     // A playlist without a filled-in condition would never contain anything.
@@ -322,9 +424,6 @@ export default function SmartPlaylistScreen() {
         { value: "all" as const, label: t("smart.all") },
         { value: "any" as const, label: t("smart.any") },
     ];
-    const editingCondition = editing
-        ? (rules.groups[editing.g]?.conditions[editing.c] ?? null)
-        : null;
 
     return (
         <AppScreen>
@@ -399,7 +498,7 @@ export default function SmartPlaylistScreen() {
                                     <Pressable
                                         key={ci}
                                         accessibilityRole="button"
-                                        onPress={() => setEditing({ g: gi, c: ci })}
+                                        onPress={() => setEditing({ g: gi, c: ci, draft: c })}
                                         style={({ pressed }) => [
                                             styles.condRow,
                                             ci > 0 && {
@@ -497,21 +596,14 @@ export default function SmartPlaylistScreen() {
             </KeyboardAvoidingView>
 
             <ConditionSheet
-                key={editing ? `${editing.g}-${editing.c}` : "none"}
-                condition={editingCondition}
-                suggestions={suggestionsFor}
+                key={editing ? `${editing.g}-${editing.c ?? "new"}` : "none"}
+                condition={editing?.draft ?? null}
+                isNew={editing?.c === null}
+                valuesFor={valuesFor}
                 onClose={() => setEditing(null)}
-                onSave={(c) => {
-                    if (!editing) return;
-                    const group = rules.groups[editing.g]!;
-                    setGroup(
-                        editing.g,
-                        group.conditions.map((x, i) => (i === editing.c ? c : x))
-                    );
-                    setEditing(null);
-                }}
+                onSave={commitCondition}
                 onRemove={() => {
-                    if (!editing) return;
+                    if (!editing || editing.c === null) return;
                     const group = rules.groups[editing.g]!;
                     setGroup(
                         editing.g,
@@ -578,6 +670,24 @@ const styles = StyleSheet.create({
         minHeight: 58,
     },
     wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    step: { gap: 12, paddingVertical: 16, borderTopWidth: StyleSheet.hairlineWidth },
+    stepHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+    stepNum: {
+        width: 22,
+        height: 22,
+        borderRadius: 11,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    opRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+    opGroup: { flexDirection: "row", borderRadius: 12, padding: 4, gap: 4 },
+    opBtn: {
+        width: 48,
+        height: 38,
+        borderRadius: 9,
+        alignItems: "center",
+        justifyContent: "center",
+    },
     limit: {
         minWidth: 72,
         height: 34,

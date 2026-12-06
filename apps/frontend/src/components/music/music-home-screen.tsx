@@ -30,15 +30,8 @@ import { useDebouncedValue } from "../../hooks/use-debounced-value";
 import { useAppTheme } from "../../theme/app-theme";
 import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
 import { FilterSheet } from "../library/filter-sheet";
-import {
-    AppButton,
-    Chip,
-    CountBadge,
-    EmptyState,
-    IconButton,
-    ProfileButton,
-    ScreenTitle,
-} from "../ui/primitives";
+import { Chip, EmptyState, IconButton, ProfileButton, ScreenTitle } from "../ui/primitives";
+import { PlayRow } from "../shared/play-row";
 import { useBottomSpace } from "./mini-player";
 import { playQueue } from "../../player/play-queue";
 import { openTrack } from "../../navigation/routes";
@@ -68,6 +61,7 @@ export default function MusicHomeScreen() {
         [searched, filters, sortKey, sortDir]
     );
     const filterCount = activeFilterCount(filters);
+    const sortChanged = sortKey !== "title" || sortDir !== "asc";
 
     const without = <K extends keyof LibraryFilters>(key: K, value: string) =>
         setFilters({
@@ -129,91 +123,73 @@ export default function MusicHomeScreen() {
         <View style={{ paddingHorizontal: 16, gap: 14, paddingBottom: 8 }}>
             <ScreenTitle title={t("nav.music")} right={<ProfileButton email={email} />} />
 
-            <View style={[styles.search, { backgroundColor: theme.surface }]}>
-                <MaterialCommunityIcons name="magnify" size={20} color={theme.textSubtle} />
-                <TextInput
-                    value={query}
-                    onChangeText={setQuery}
-                    placeholder={t("home.searchPlaceholder")}
-                    placeholderTextColor={theme.textPlaceholder}
-                    style={[styles.searchInput, { color: theme.text }]}
-                    returnKeyType="search"
-                    accessibilityLabel={t("home.search")}
-                />
-                {!!query && (
-                    <IconButton
-                        icon="close-circle"
-                        size={18}
-                        label={t("common.clear")}
-                        onPress={() => setQuery("")}
-                        color={theme.textSubtle}
-                        style={{ width: 36, height: 36 }}
+            <View style={styles.searchRow}>
+                <View style={[styles.search, { backgroundColor: theme.surface }]}>
+                    <MaterialCommunityIcons name="magnify" size={20} color={theme.textSubtle} />
+                    <TextInput
+                        value={query}
+                        onChangeText={setQuery}
+                        placeholder={t("home.searchPlaceholder")}
+                        placeholderTextColor={theme.textPlaceholder}
+                        style={[styles.searchInput, { color: theme.text }]}
+                        returnKeyType="search"
+                        accessibilityLabel={t("home.search")}
                     />
-                )}
-            </View>
-
-            <ScrollView
-                showsVerticalScrollIndicator={false}
-                showsHorizontalScrollIndicator={false}
-                horizontal
-                style={{ marginHorizontal: -16 }}
-                contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
-            >
+                    {!!query && (
+                        <IconButton
+                            icon="close-circle"
+                            size={18}
+                            label={t("common.clear")}
+                            onPress={() => setQuery("")}
+                            color={theme.textSubtle}
+                            style={{ width: 36, height: 36 }}
+                        />
+                    )}
+                </View>
+                {/* Filters and sorting live in one sheet; the badge says something is set. */}
                 <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel={
+                        filterCount ? `${t("home.filters")}, ${filterCount}` : t("home.filters")
+                    }
                     onPress={() => setFiltersOpen(true)}
                     style={({ pressed }) => [
-                        styles.filterChip,
-                        { backgroundColor: filterCount ? theme.accent : theme.surfaceStrong },
-                        pressed && { transform: [{ scale: 0.96 }] },
+                        styles.filterBtn,
+                        { backgroundColor: filterCount ? theme.accent : theme.surface },
+                        pressed && { transform: [{ scale: 0.94 }] },
                     ]}
                 >
                     <MaterialCommunityIcons
                         name="tune-variant"
-                        size={16}
+                        size={22}
                         color={filterCount ? theme.inverseText : theme.text}
                     />
-                    <Text
-                        style={{
-                            color: filterCount ? theme.inverseText : theme.text,
-                            fontWeight: "600",
-                            fontSize: 14,
-                        }}
-                    >
-                        {t("home.filters")}
-                    </Text>
-                    {filterCount > 0 && <CountBadge n={filterCount} inverse />}
+                    {filterCount === 0 && sortChanged && (
+                        <View style={[styles.dot, { backgroundColor: theme.text }]} />
+                    )}
                 </Pressable>
-                {activeChips.map((c) => (
-                    <Chip key={c.key} label={c.text} onRemove={c.remove} />
-                ))}
-                <Chip
-                    label={t(`sort.${sortKey}`)}
-                    icon={sortDir === "asc" ? "sort-ascending" : "sort-descending"}
-                    tone="muted"
-                    onPress={() => setFiltersOpen(true)}
-                />
-            </ScrollView>
-
-            <View style={styles.actions}>
-                <AppButton
-                    compact
-                    variant="secondary"
-                    icon="shuffle-variant"
-                    label={t("home.shuffle")}
-                    disabled={!visible.length}
-                    onPress={() => playQueue(visible, 0, true)}
-                    style={{ flex: 1 }}
-                />
-                <AppButton
-                    compact
-                    icon="play"
-                    label={t("home.playAll")}
-                    disabled={!visible.length}
-                    onPress={() => playQueue(visible, 0, false)}
-                    style={{ flex: 1 }}
-                />
             </View>
+
+            {activeChips.length > 0 && (
+                <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    showsHorizontalScrollIndicator={false}
+                    horizontal
+                    style={{ marginHorizontal: -16 }}
+                    contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+                >
+                    {activeChips.map((c) => (
+                        <Chip key={c.key} label={c.text} onRemove={c.remove} />
+                    ))}
+                </ScrollView>
+            )}
+
+            <PlayRow
+                info={t("common.tracks", { n: visible.length })}
+                disabled={!visible.length}
+                onShuffle={() => playQueue(visible, 0, true)}
+                onPlay={() => playQueue(visible, 0, false)}
+            />
         </View>
     );
 
@@ -285,7 +261,9 @@ export default function MusicHomeScreen() {
 }
 
 const styles = StyleSheet.create({
+    searchRow: { flexDirection: "row", alignItems: "center", gap: 8 },
     search: {
+        flex: 1,
         flexDirection: "row",
         alignItems: "center",
         borderRadius: 12,
@@ -295,13 +273,12 @@ const styles = StyleSheet.create({
         gap: 10,
     },
     searchInput: { flex: 1, fontSize: 15, height: 46 },
-    filterChip: {
-        flexDirection: "row",
+    filterBtn: {
+        width: 46,
+        height: 46,
+        borderRadius: 23,
         alignItems: "center",
-        gap: 6,
-        height: 34,
-        borderRadius: 17,
-        paddingHorizontal: 13,
+        justifyContent: "center",
     },
-    actions: { flexDirection: "row", gap: 8 },
+    dot: { position: "absolute", top: 10, right: 10, width: 7, height: 7, borderRadius: 4 },
 });

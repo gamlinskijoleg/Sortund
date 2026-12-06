@@ -18,8 +18,11 @@ import {
     ConfidenceBar,
     Cover,
     EmptyState,
+    IconButton,
     ListRow,
+    PopoverMenu,
     Section,
+    Sheet,
     TopBar,
     type IconName,
 } from "../ui/primitives";
@@ -30,7 +33,8 @@ import { analyzeTracks } from "../../analysis/manager";
 import { registerForPushNotifications } from "../../notifications/push";
 import { getLyrics } from "../../data/db";
 import { toggleFavourite } from "../../data/library";
-import { artistLabel, formatDuration, trackYear } from "../../library/track-utils";
+import { artistLabel } from "../../library/track-utils";
+import { summaryChips, trackSubline } from "../../library/track-summary";
 import { writeTagsWithFeedback } from "./write-tags";
 import { folderOf } from "../../library/duplicates";
 import type { MusicTrack, TagCategory } from "../../data/types";
@@ -58,32 +62,6 @@ const CATEGORY_ORDER: TagCategory[] = [
     "theme",
 ];
 
-function Action({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-    const theme = useAppTheme();
-    return (
-        <Pressable accessibilityRole="button" onPress={onPress} style={styles.action}>
-            {({ pressed }) => (
-                <>
-                    <View
-                        style={[
-                            styles.actionCircle,
-                            {
-                                backgroundColor: pressed ? theme.surfaceStrong : theme.surface,
-                                transform: [{ scale: pressed ? 0.92 : 1 }],
-                            },
-                        ]}
-                    >
-                        <MaterialCommunityIcons name={icon} size={22} color={theme.text} />
-                    </View>
-                    <Text style={{ color: theme.textMuted, fontSize: 12 }} numberOfLines={1}>
-                        {label}
-                    </Text>
-                </>
-            )}
-        </Pressable>
-    );
-}
-
 /** The notification permission is asked when the user starts an analysis (REQ 17). */
 function startAnalysis(track: MusicTrack, force = false) {
     void registerForPushNotifications({ askPermission: true });
@@ -106,8 +84,24 @@ function AnalysisState({ track }: { track: MusicTrack }) {
               ? t(status === "queued" ? "ai.status.queued" : "ai.status.processing")
               : t("track.notAnalyzed");
 
+    if (status === "none" && !signedIn) {
+        return (
+            <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push("/auth/login")}
+                style={({ pressed }) => [styles.hint, pressed && { opacity: 0.6 }]}
+            >
+                <MaterialCommunityIcons name="creation-outline" size={18} color={theme.textMuted} />
+                <Text style={{ color: theme.textMuted, fontSize: 14, flex: 1 }}>
+                    {t("track.guestHint")}
+                </Text>
+                <MaterialCommunityIcons name="chevron-right" size={18} color={theme.textSubtle} />
+            </Pressable>
+        );
+    }
+
     return (
-        <Card style={{ padding: 16, gap: 14, marginBottom: 26 }}>
+        <Card style={{ padding: 16, gap: 14, marginBottom: 22 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
                 {busy ? (
                     <ActivityIndicator color={theme.text} />
@@ -140,7 +134,37 @@ function AnalysisState({ track }: { track: MusicTrack }) {
     );
 }
 
-/** Track card with all detected metadata and tags (REQ 38). */
+/** Round icon action next to the play button (favourite, playlist, similar). */
+function RoundAction({
+    icon,
+    label,
+    onPress,
+}: {
+    icon: IconName;
+    label: string;
+    onPress: () => void;
+}) {
+    const theme = useAppTheme();
+    return (
+        <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            onPress={onPress}
+            hitSlop={4}
+            style={({ pressed }) => [
+                styles.round,
+                {
+                    backgroundColor: pressed ? theme.surfaceStrong : theme.surface,
+                    transform: [{ scale: pressed ? 0.92 : 1 }],
+                },
+            ]}
+        >
+            <MaterialCommunityIcons name={icon} size={22} color={theme.text} />
+        </Pressable>
+    );
+}
+
+/** Track card: short summary up front, the full analysis on request (REQ 38). */
 export default function TrackCardScreen() {
     const bottomSpace = useBottomSpace();
     const { assetId } = useLocalSearchParams<{ assetId: string }>();
@@ -156,8 +180,10 @@ export default function TrackCardScreen() {
                 .length ?? 0
     );
     const [playlistOpen, setPlaylistOpen] = useState(false);
-    const [writing, setWriting] = useState(false);
     const [lyricsOpen, setLyricsOpen] = useState(false);
+    const [analysisOpen, setAnalysisOpen] = useState(false);
+    const [menuOpen, setMenuOpen] = useState(false);
+    const [fileInfoOpen, setFileInfoOpen] = useState(false);
 
     if (!track) {
         return (
@@ -179,32 +205,23 @@ export default function TrackCardScreen() {
         grouped.set(tag.category, [...(grouped.get(tag.category) ?? []), tag]);
     }
     const groups = CATEGORY_ORDER.filter((c) => grouped.has(c));
-    const year = trackYear(track);
-    const subline = [track.album, year].filter(Boolean).join(", ");
+    const chips = summaryChips(track);
+    const subline = trackSubline(track);
     const edit = () =>
         router.push({ pathname: "/track/edit/[assetId]", params: { assetId: track.assetId } });
 
-    const writeTags = async () => {
-        setWriting(true);
-        await writeTagsWithFeedback(track, t);
-        setWriting(false);
+    const play = () => {
+        const index = library.findIndex((x) => x.assetId === track.assetId);
+        // A hidden duplicate is not in the library list, so it plays on its own.
+        if (index < 0) playQueue([track], 0);
+        else playQueue(library, index);
+        router.push({ pathname: "/listen", params: { assetId: track.assetId } });
     };
 
-    const details: [string, string | undefined][] = [
-        [t("track.album"), track.album],
-        [t("track.year"), year ? String(year) : undefined],
-        // Shown here only when the AI section does not already list them (e.g. tags from the file).
-        [t("track.genre"), grouped.has("genre") ? undefined : track.genre],
-        [t("track.mood"), grouped.has("mood") ? undefined : label(track.mood) || undefined],
-        [
-            t("track.language"),
-            grouped.has("language") ? undefined : label(track.language) || undefined,
-        ],
-        [t("track.bpm"), track.bpm ? `${Math.round(track.bpm)} BPM` : undefined],
-        [t("track.key"), track.musicalKey],
-        [t("track.duration"), track.duration ? formatDuration(track.duration) : undefined],
-        [t("track.source"), track.analysis_source],
+    const fileInfo: [string, string | undefined][] = [
+        [t("track.fileName"), track.filename],
         [t("track.folder"), folderOf(track.sourceUri)],
+        [t("track.source"), track.analysis_source],
     ];
 
     return (
@@ -212,16 +229,25 @@ export default function TrackCardScreen() {
             <View style={{ paddingHorizontal: 8 }}>
                 <TopBar
                     right={
-                        <Pressable
-                            accessibilityRole="button"
-                            onPress={edit}
-                            hitSlop={8}
-                            style={styles.textBtn}
-                        >
-                            <Text style={{ color: theme.text, fontSize: 16, fontWeight: "600" }}>
-                                {t("track.edit")}
-                            </Text>
-                        </Pressable>
+                        <>
+                            <Pressable
+                                accessibilityRole="button"
+                                onPress={edit}
+                                hitSlop={8}
+                                style={styles.textBtn}
+                            >
+                                <Text
+                                    style={{ color: theme.text, fontSize: 16, fontWeight: "600" }}
+                                >
+                                    {t("track.edit")}
+                                </Text>
+                            </Pressable>
+                            <IconButton
+                                icon="dots-horizontal"
+                                label={t("track.more")}
+                                onPress={() => setMenuOpen(true)}
+                            />
+                        </>
                     }
                 />
             </View>
@@ -246,31 +272,43 @@ export default function TrackCardScreen() {
                             {subline}
                         </Text>
                     )}
+                    {chips.length > 0 && (
+                        <View style={styles.chips}>
+                            {chips.map((chip) => (
+                                <View
+                                    key={chip.key}
+                                    style={[styles.factChip, { borderColor: theme.surfaceStrong }]}
+                                >
+                                    <Text
+                                        style={{ color: theme.textMuted, fontSize: 13 }}
+                                        numberOfLines={1}
+                                    >
+                                        {chip.translate ? label(chip.text) : chip.text}
+                                    </Text>
+                                </View>
+                            ))}
+                        </View>
+                    )}
                 </View>
 
-                <AppButton
-                    icon="play"
-                    label={t("track.play")}
-                    onPress={() => {
-                        const index = library.findIndex((x) => x.assetId === track.assetId);
-                        // A hidden duplicate is not in the library list, so it plays on its own.
-                        if (index < 0) playQueue([track], 0);
-                        else playQueue(library, index);
-                        router.push({ pathname: "/listen", params: { assetId: track.assetId } });
-                    }}
-                />
                 <View style={styles.actions}>
-                    <Action
+                    <AppButton
+                        icon="play"
+                        label={t("track.play")}
+                        onPress={play}
+                        style={{ flex: 1 }}
+                    />
+                    <RoundAction
                         icon={track.isFavourite ? "heart" : "heart-outline"}
-                        label={t(track.isFavourite ? "track.inFavourites" : "track.toFavourites")}
+                        label={t(track.isFavourite ? "track.unfavourite" : "track.favourite")}
                         onPress={() => toggleFavourite(track.assetId)}
                     />
-                    <Action
+                    <RoundAction
                         icon="playlist-plus"
                         label={t("track.toPlaylist")}
                         onPress={() => setPlaylistOpen(true)}
                     />
-                    <Action
+                    <RoundAction
                         icon="waveform"
                         label={t("track.similarShort")}
                         onPress={() =>
@@ -285,101 +323,133 @@ export default function TrackCardScreen() {
                 <AnalysisState track={track} />
 
                 {groups.length > 0 && (
-                    <Section
-                        title={t("track.aiDetected")}
-                        action={
-                            signedIn ? (
-                                // REQ 34: re-analysis on request (after a model update or to
-                                // refresh lyrics and metadata); it bypasses the server cache.
-                                <Pressable
-                                    accessibilityRole="button"
-                                    onPress={() => startAnalysis(track, true)}
-                                    hitSlop={10}
-                                    style={styles.inlineBtn}
-                                >
-                                    <MaterialCommunityIcons
-                                        name="refresh"
-                                        size={16}
-                                        color={theme.text}
-                                    />
-                                    <Text
-                                        style={{
-                                            color: theme.text,
-                                            fontWeight: "600",
-                                            fontSize: 14,
-                                        }}
+                    <View style={{ marginBottom: 22 }}>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded: analysisOpen }}
+                            onPress={() => setAnalysisOpen(!analysisOpen)}
+                            style={styles.disclosure}
+                        >
+                            <MaterialCommunityIcons
+                                name="creation-outline"
+                                size={18}
+                                color={theme.textMuted}
+                            />
+                            <Text style={{ color: theme.text, fontSize: 15, flex: 1 }}>
+                                {t(analysisOpen ? "track.analysisHide" : "track.analysisDetails")}
+                            </Text>
+                            <MaterialCommunityIcons
+                                name={analysisOpen ? "chevron-up" : "chevron-down"}
+                                size={20}
+                                color={theme.textSubtle}
+                            />
+                        </Pressable>
+                        {analysisOpen && (
+                            <Card style={{ paddingHorizontal: 16, marginTop: 6 }}>
+                                {groups.map((category, i) => (
+                                    <View
+                                        key={category}
+                                        style={[
+                                            styles.tagGroup,
+                                            i > 0 && {
+                                                borderTopWidth: StyleSheet.hairlineWidth,
+                                                borderTopColor: theme.border,
+                                            },
+                                        ]}
                                     >
-                                        {t("track.refreshAnalysis")}
-                                    </Text>
-                                </Pressable>
-                            ) : undefined
-                        }
-                    >
-                        <Card style={{ paddingHorizontal: 16 }}>
-                            {groups.map((category, i) => (
-                                <View
-                                    key={category}
-                                    style={[
-                                        styles.tagGroup,
-                                        i > 0 && {
-                                            borderTopWidth: StyleSheet.hairlineWidth,
-                                            borderTopColor: theme.border,
-                                        },
-                                    ]}
-                                >
-                                    <Text
-                                        style={{
-                                            color: theme.textSubtle,
-                                            fontSize: 13,
-                                            marginBottom: 8,
-                                        }}
-                                    >
-                                        {t(CATEGORY_TITLES[category]!)}
-                                    </Text>
-                                    {grouped.get(category)!.map((tag) => (
-                                        <View key={tag.label} style={styles.tagRow}>
-                                            <Text
-                                                style={{ color: theme.text, fontSize: 15, flex: 1 }}
-                                                numberOfLines={1}
-                                            >
-                                                {label(tag.label)}
-                                            </Text>
-                                            <View style={{ width: 110 }}>
-                                                <ConfidenceBar value={tag.confidence} />
+                                        <Text
+                                            style={{
+                                                color: theme.textSubtle,
+                                                fontSize: 13,
+                                                marginBottom: 8,
+                                            }}
+                                        >
+                                            {t(CATEGORY_TITLES[category]!)}
+                                        </Text>
+                                        {grouped.get(category)!.map((tag) => (
+                                            <View key={tag.label} style={styles.tagRow}>
+                                                <Text
+                                                    style={{
+                                                        color: theme.text,
+                                                        fontSize: 15,
+                                                        flex: 1,
+                                                    }}
+                                                    numberOfLines={1}
+                                                >
+                                                    {label(tag.label)}
+                                                </Text>
+                                                <View style={{ width: 110 }}>
+                                                    <ConfidenceBar value={tag.confidence} />
+                                                </View>
+                                                <Text
+                                                    style={[
+                                                        styles.percent,
+                                                        { color: theme.textSubtle },
+                                                    ]}
+                                                >
+                                                    {Math.round(tag.confidence * 100)}%
+                                                </Text>
                                             </View>
-                                            <Text
-                                                style={[
-                                                    styles.percent,
-                                                    { color: theme.textSubtle },
-                                                ]}
-                                            >
-                                                {Math.round(tag.confidence * 100)}%
-                                            </Text>
-                                        </View>
-                                    ))}
-                                </View>
-                            ))}
-                        </Card>
-                    </Section>
+                                        ))}
+                                    </View>
+                                ))}
+                                {signedIn && (
+                                    // REQ 34: re-analysis on request (after a model update or to
+                                    // refresh lyrics and metadata); it bypasses the server cache.
+                                    <Pressable
+                                        accessibilityRole="button"
+                                        onPress={() => startAnalysis(track, true)}
+                                        hitSlop={10}
+                                        style={[
+                                            styles.refresh,
+                                            {
+                                                borderTopWidth: StyleSheet.hairlineWidth,
+                                                borderTopColor: theme.border,
+                                            },
+                                        ]}
+                                    >
+                                        <MaterialCommunityIcons
+                                            name="refresh"
+                                            size={16}
+                                            color={theme.text}
+                                        />
+                                        <Text
+                                            style={{
+                                                color: theme.text,
+                                                fontWeight: "600",
+                                                fontSize: 14,
+                                            }}
+                                        >
+                                            {t("track.refreshAnalysis")}
+                                        </Text>
+                                    </Pressable>
+                                )}
+                            </Card>
+                        )}
+                    </View>
                 )}
 
-                <Section title={t("track.details")}>
-                    <Card>
-                        {details
-                            .filter(([, v]) => !!v)
-                            .map(([k, v], i) => (
-                                <ListRow key={k} first={i === 0} title={k} value={v} />
-                            ))}
-                        {copies > 1 && (
-                            <ListRow
-                                title={t("duplicates.title")}
-                                value={t("duplicates.copies", { n: copies })}
-                                chevron
-                                onPress={() => router.push("/library/duplicates")}
-                            />
-                        )}
-                    </Card>
-                </Section>
+                {copies > 1 && (
+                    <Pressable
+                        accessibilityRole="button"
+                        onPress={() => router.push("/library/duplicates")}
+                        style={({ pressed }) => [styles.disclosure, pressed && { opacity: 0.6 }]}
+                    >
+                        <MaterialCommunityIcons
+                            name="content-duplicate"
+                            size={18}
+                            color={theme.textMuted}
+                        />
+                        <Text style={{ color: theme.textMuted, fontSize: 14, flex: 1 }}>
+                            {`${t("duplicates.title")} · ${t("duplicates.copies", { n: copies })}`}
+                        </Text>
+                        <MaterialCommunityIcons
+                            name="chevron-right"
+                            size={18}
+                            color={theme.textSubtle}
+                        />
+                    </Pressable>
+                )}
 
                 {/* Without own tags the section is noise; tags are added from "Edit". */}
                 {(track.userTags ?? []).length > 0 && (
@@ -425,15 +495,44 @@ export default function TrackCardScreen() {
                 <Card>
                     <ListRow
                         first
-                        icon="tag-outline"
-                        title={t("track.writeTags")}
-                        onPress={() => void writeTags()}
-                        right={writing ? <ActivityIndicator color={theme.text} /> : undefined}
-                        disabled={writing}
+                        icon="pencil-outline"
+                        title={t("track.fix")}
+                        onPress={edit}
+                        chevron
                     />
-                    <ListRow icon="pencil-outline" title={t("track.fix")} onPress={edit} chevron />
                 </Card>
             </ScrollView>
+
+            <PopoverMenu
+                visible={menuOpen}
+                onClose={() => setMenuOpen(false)}
+                items={[
+                    {
+                        icon: "tag-outline",
+                        label: t("track.writeTags"),
+                        onPress: () => void writeTagsWithFeedback(track, t),
+                    },
+                    {
+                        icon: "information-outline",
+                        label: t("track.fileInfo"),
+                        onPress: () => setFileInfoOpen(true),
+                    },
+                ]}
+            />
+
+            <Sheet
+                visible={fileInfoOpen}
+                onClose={() => setFileInfoOpen(false)}
+                title={t("track.fileInfo")}
+            >
+                <Card>
+                    {fileInfo
+                        .filter(([, v]) => !!v)
+                        .map(([k, v], i) => (
+                            <ListRow key={k} first={i === 0} title={k} subtitle={v} />
+                        ))}
+                </Card>
+            </Sheet>
 
             <AddToPlaylistSheet
                 visible={playlistOpen}
@@ -449,7 +548,7 @@ export default function TrackCardScreen() {
 
 const styles = StyleSheet.create({
     textBtn: { height: 44, justifyContent: "center", paddingHorizontal: 10 },
-    hero: { alignItems: "center", paddingTop: 4, paddingBottom: 22 },
+    hero: { alignItems: "center", paddingTop: 4, paddingBottom: 20 },
     heroCover: {
         elevation: 14,
         shadowOpacity: 0.45,
@@ -458,21 +557,31 @@ const styles = StyleSheet.create({
         marginBottom: 20,
     },
     title: { fontSize: 24, fontWeight: "700", textAlign: "center", letterSpacing: -0.4 },
-    actions: {
+    chips: {
         flexDirection: "row",
-        justifyContent: "space-around",
-        marginTop: 18,
-        marginBottom: 26,
+        flexWrap: "wrap",
+        justifyContent: "center",
+        gap: 6,
+        marginTop: 14,
     },
-    action: { alignItems: "center", gap: 6, minWidth: 88 },
-    actionCircle: {
+    factChip: {
+        height: 28,
+        paddingHorizontal: 11,
+        borderRadius: 14,
+        borderWidth: 1,
+        justifyContent: "center",
+    },
+    actions: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 22 },
+    round: {
         width: 50,
         height: 50,
         borderRadius: 25,
         alignItems: "center",
         justifyContent: "center",
     },
-    inlineBtn: { flexDirection: "row", alignItems: "center", gap: 6 },
+    hint: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, marginBottom: 14 },
+    disclosure: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
+    refresh: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 14 },
     tagGroup: { paddingVertical: 12 },
     tagRow: { flexDirection: "row", alignItems: "center", gap: 10, height: 28 },
     percent: { width: 38, textAlign: "right", fontSize: 12, fontVariant: ["tabular-nums"] },

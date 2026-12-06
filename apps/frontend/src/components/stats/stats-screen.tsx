@@ -3,14 +3,7 @@ import React, { useCallback, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { AppScreen } from "../app-screen";
-import {
-    Card,
-    ConfidenceBar,
-    Cover,
-    ProfileButton,
-    ScreenTitle,
-    Segmented,
-} from "../ui/primitives";
+import { ConfidenceBar, Cover, ProfileButton, ScreenTitle, Segmented } from "../ui/primitives";
 import { useBottomSpace } from "../music/mini-player";
 import { getListenAggregates, type ListenAggregate } from "../../data/db";
 import { artistLabel } from "../../library/track-utils";
@@ -216,16 +209,14 @@ export default function StatsScreen() {
                         {summary.topGenres.length > 0 && (
                             <>
                                 <H2>{t("stats.topGenres")}</H2>
-                                <Card style={{ padding: 16 }}>
-                                    <Bars data={summary.topGenres} format={formatListeningTime} />
-                                </Card>
+                                <Bars data={summary.topGenres} format={formatListeningTime} />
                             </>
                         )}
                     </>
                 )}
 
                 <H2>{t("stats.library")}</H2>
-                <Card style={{ padding: 16, gap: 14 }}>
+                <View style={{ gap: 14 }}>
                     <ScrollView
                         accessibilityRole="tablist"
                         showsVerticalScrollIndicator={false}
@@ -242,8 +233,7 @@ export default function StatsScreen() {
                                 style={[
                                     styles.distTab,
                                     {
-                                        backgroundColor:
-                                            d === dist ? theme.accent : theme.surfaceStrong,
+                                        backgroundColor: d === dist ? theme.accent : theme.surface,
                                         color: d === dist ? theme.inverseText : theme.textMuted,
                                     },
                                 ]}
@@ -255,7 +245,7 @@ export default function StatsScreen() {
                     <Animated.View key={dist} entering={FadeIn.duration(250)}>
                         <Bars data={library[dist]} />
                     </Animated.View>
-                </Card>
+                </View>
             </ScrollView>
         </AppScreen>
     );

@@ -135,6 +135,37 @@ export function evaluateSmartPlaylist(
     return result;
 }
 
+/** Year/BPM condition as a "from–to" range for the editor (either end may be open). */
+export function conditionRange(c: SmartCondition): { from?: number; to?: number } {
+    const a = bound(c.value);
+    switch (c.op) {
+        case "between":
+            return { from: a, to: bound(c.value2) };
+        case "gte":
+            return { from: a };
+        case "lte":
+            return { to: a };
+        default:
+            // "is" / "isNot" from older rules: shown as a one-value range.
+            return { from: a, to: a };
+    }
+}
+
+/** Builds a year/BPM condition from a range; an open end becomes "≥" or "≤". */
+export function rangeCondition(
+    field: "year" | "bpm",
+    from: number | undefined,
+    to: number | undefined
+): SmartCondition {
+    const a = bound(from);
+    const b = bound(to);
+    if (a !== undefined && b !== undefined)
+        return { field, op: "between", value: Math.min(a, b), value2: Math.max(a, b) };
+    if (a !== undefined) return { field, op: "gte", value: a };
+    if (b !== undefined) return { field, op: "lte", value: b };
+    return { field, op: "between", value: 0 };
+}
+
 export function emptyRules(): SmartRules {
     return {
         match: "all",

@@ -27,24 +27,11 @@ import {
 import { useUnsavedChangesPrompt } from "../shared/unsaved-changes";
 import { saveTrackEdits } from "../../data/library";
 import { trackYear } from "../../library/track-utils";
+import { GENRES, MOODS } from "../../library/taxonomy";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useT, useValueLabel } from "../../i18n";
 import { useAppTheme } from "../../theme/app-theme";
 import { writeTagsWithFeedback } from "./write-tags";
-
-const MOODS = ["energetic", "happy", "calm", "sad", "romantic", "aggressive", "dark"];
-const GENRES = [
-    "blues",
-    "classical",
-    "country",
-    "disco",
-    "hiphop",
-    "jazz",
-    "metal",
-    "pop",
-    "reggae",
-    "rock",
-];
 
 function Select({
     label,
@@ -266,7 +253,10 @@ export default function TrackEditScreen() {
     };
 
     const genreOptions = [
-        ...new Set([...GENRES, ...(genre && !GENRES.includes(genre) ? [genre] : [])]),
+        ...new Set<string>([
+            ...GENRES,
+            ...(genre && !(GENRES as readonly string[]).includes(genre) ? [genre] : []),
+        ]),
     ].map((g) => ({ value: g, label: label(g) }));
 
     return (

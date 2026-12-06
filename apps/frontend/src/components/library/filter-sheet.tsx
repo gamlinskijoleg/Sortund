@@ -1,5 +1,7 @@
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import type { SortDir, SortKey } from "../../data/types";
 import { useT, useValueLabel } from "../../i18n";
 import {
@@ -10,10 +12,11 @@ import {
     type LibraryFilters,
 } from "../../library/filters";
 import { useAppTheme } from "../../theme/app-theme";
-import { AppButton, Chip, CollapsibleCard, Segmented, Sheet } from "../ui/primitives";
+import { AppButton, Chip, IconButton, SectionLabel, Sheet } from "../ui/primitives";
 
 export const SORT_KEYS: SortKey[] = ["title", "artist", "year", "addedAt", "bpm"];
 
+/** One facet as a heading and a row of chips, always open (no card, no "any" label). */
 function ChipGroup({
     title,
     facets,
@@ -27,22 +30,11 @@ function ChipGroup({
     onChange: (values: string[]) => void;
     translate?: (v: string) => string;
 }) {
-    const t = useT();
     if (facets.length === 0) return null;
     const show = (v: string) => (translate ? translate(v) : v);
-    const summary =
-        selected.length === 0
-            ? t("filters.any")
-            : selected.length <= 2
-              ? selected.map(show).join(", ")
-              : t("filters.selected", { n: selected.length });
     return (
-        <CollapsibleCard
-            title={title}
-            summary={summary}
-            highlight={selected.length > 0}
-            defaultOpen={selected.length > 0}
-        >
+        <View style={styles.group}>
+            <SectionLabel>{title}</SectionLabel>
             <View style={styles.wrap}>
                 {facets.map((f) => {
                     const active = selected.includes(f.value);
@@ -62,7 +54,7 @@ function ChipGroup({
                     );
                 })}
             </View>
-        </CollapsibleCard>
+        </View>
     );
 }
 
@@ -81,6 +73,8 @@ function RangeInputs({
 }) {
     const t = useT();
     const theme = useAppTheme();
+    if (placeholder.min == null && placeholder.max == null && from == null && to == null)
+        return null;
     const parse = (v: string) =>
         v.trim() === "" || Number.isNaN(Number(v)) ? undefined : Number(v);
     const input = (
@@ -102,23 +96,15 @@ function RangeInputs({
             ]}
         />
     );
-    const set = from !== undefined || to !== undefined;
-    const summary =
-        from !== undefined && to !== undefined
-            ? `${from}–${to}`
-            : from !== undefined
-              ? `≥ ${from}`
-              : to !== undefined
-                ? `≤ ${to}`
-                : t("filters.any");
     return (
-        <CollapsibleCard title={title} summary={summary} highlight={set} defaultOpen={set}>
+        <View style={styles.group}>
+            <SectionLabel>{title}</SectionLabel>
             <View style={styles.range}>
                 {input(from, placeholder.min, t("filters.from"), (v) => onChange(parse(v), to))}
                 <Text style={{ color: theme.textSubtle, fontSize: 14 }}>{t("filters.to")}</Text>
                 {input(to, placeholder.max, t("filters.to"), (v) => onChange(from, parse(v)))}
             </View>
-        </CollapsibleCard>
+        </View>
     );
 }
 
@@ -150,12 +136,25 @@ export function FilterSheet({
     // The parent remounts the sheet (key) on every opening, so the draft starts from `value`.
     const [draft, setDraft] = useState<LibraryFilters>(value);
 
-    const hasFacets =
+    const rareSet =
+        draft.keys.length +
+        (draft.yearFrom != null || draft.yearTo != null ? 1 : 0) +
+        (draft.bpmFrom != null || draft.bpmTo != null ? 1 : 0);
+    const [moreOpen, setMoreOpen] = useState(rareSet > 0);
+
+    const hasMain =
         facets.genres.length +
             facets.moods.length +
             facets.languages.length +
             facets.themes.length >
         0;
+    const hasRare =
+        facets.keys.length > 0 ||
+        facets.years.min != null ||
+        facets.years.max != null ||
+        facets.bpm.min != null ||
+        facets.bpm.max != null ||
+        rareSet > 0;
 
     return (
         <Sheet
@@ -165,12 +164,13 @@ export function FilterSheet({
             tall
             footer={
                 <View style={{ flexDirection: "row", gap: 10 }}>
-                    <AppButton
-                        label={t("common.reset")}
-                        variant="secondary"
-                        disabled={activeFilterCount(draft) === 0}
-                        onPress={() => setDraft(emptyFilters)}
-                    />
+                    {activeFilterCount(draft) > 0 && (
+                        <AppButton
+                            label={t("common.reset")}
+                            variant="secondary"
+                            onPress={() => setDraft(emptyFilters)}
+                        />
+                    )}
                     <AppButton
                         label={t("filters.show", { n: countFor(draft) })}
                         onPress={() => onApply(draft)}
@@ -179,11 +179,19 @@ export function FilterSheet({
                 </View>
             }
         >
-            <View style={styles.cards}>
-                <CollapsibleCard
-                    title={t("home.sort")}
-                    summary={`${t(`sort.${sortKey}`)} · ${t(sortDir === "asc" ? "sort.asc" : "sort.desc")}`}
-                >
+            <View style={styles.groups}>
+                <View style={styles.group}>
+                    <View style={styles.sortHead}>
+                        <SectionLabel>{t("home.sort")}</SectionLabel>
+                        <IconButton
+                            icon={sortDir === "asc" ? "sort-ascending" : "sort-descending"}
+                            size={20}
+                            label={t(sortDir === "asc" ? "sort.asc" : "sort.desc")}
+                            onPress={() =>
+                                onSortChange(sortKey, sortDir === "asc" ? "desc" : "asc")
+                            }
+                        />
+                    </View>
                     <View style={styles.wrap}>
                         {SORT_KEYS.map((key) => (
                             <Chip
@@ -203,22 +211,10 @@ export function FilterSheet({
                             />
                         ))}
                     </View>
-                    <View style={{ marginTop: 12 }}>
-                        <Segmented<SortDir>
-                            options={[
-                                { value: "asc", label: t("sort.asc") },
-                                { value: "desc", label: t("sort.desc") },
-                            ]}
-                            value={sortDir}
-                            onChange={(dir) => onSortChange(sortKey, dir)}
-                        />
-                    </View>
-                </CollapsibleCard>
+                </View>
 
-                {!hasFacets && (
-                    <Text
-                        style={{ color: theme.textMuted, paddingVertical: 8, paddingHorizontal: 4 }}
-                    >
+                {!hasMain && (
+                    <Text style={{ color: theme.textMuted, paddingVertical: 4 }}>
                         {t("filters.none")}
                     </Text>
                 )}
@@ -249,33 +245,75 @@ export function FilterSheet({
                     translate={label}
                     onChange={(themes) => setDraft({ ...draft, themes })}
                 />
-                <ChipGroup
-                    title={t("filters.key")}
-                    facets={facets.keys}
-                    selected={draft.keys}
-                    onChange={(keys) => setDraft({ ...draft, keys })}
-                />
-                <RangeInputs
-                    title={t("filters.year")}
-                    from={draft.yearFrom}
-                    to={draft.yearTo}
-                    placeholder={facets.years}
-                    onChange={(yearFrom, yearTo) => setDraft({ ...draft, yearFrom, yearTo })}
-                />
-                <RangeInputs
-                    title={t("filters.bpm")}
-                    from={draft.bpmFrom}
-                    to={draft.bpmTo}
-                    placeholder={facets.bpm}
-                    onChange={(bpmFrom, bpmTo) => setDraft({ ...draft, bpmFrom, bpmTo })}
-                />
+
+                {hasRare && (
+                    <Animated.View layout={LinearTransition.duration(200)} style={styles.group}>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded: moreOpen }}
+                            onPress={() => setMoreOpen(!moreOpen)}
+                            style={styles.moreRow}
+                        >
+                            <Text style={{ color: theme.text, fontSize: 15, fontWeight: "600" }}>
+                                {rareSet > 0
+                                    ? t("filters.moreCount", { n: rareSet })
+                                    : t("filters.more")}
+                            </Text>
+                            <MaterialCommunityIcons
+                                name={moreOpen ? "chevron-up" : "chevron-down"}
+                                size={20}
+                                color={theme.textSubtle}
+                            />
+                        </Pressable>
+                        {moreOpen && (
+                            <Animated.View
+                                entering={FadeIn.duration(180)}
+                                exiting={FadeOut.duration(120)}
+                                style={styles.groups}
+                            >
+                                <ChipGroup
+                                    title={t("filters.key")}
+                                    facets={facets.keys}
+                                    selected={draft.keys}
+                                    onChange={(keys) => setDraft({ ...draft, keys })}
+                                />
+                                <RangeInputs
+                                    title={t("filters.year")}
+                                    from={draft.yearFrom}
+                                    to={draft.yearTo}
+                                    placeholder={facets.years}
+                                    onChange={(yearFrom, yearTo) =>
+                                        setDraft({ ...draft, yearFrom, yearTo })
+                                    }
+                                />
+                                <RangeInputs
+                                    title={t("filters.bpm")}
+                                    from={draft.bpmFrom}
+                                    to={draft.bpmTo}
+                                    placeholder={facets.bpm}
+                                    onChange={(bpmFrom, bpmTo) =>
+                                        setDraft({ ...draft, bpmFrom, bpmTo })
+                                    }
+                                />
+                            </Animated.View>
+                        )}
+                    </Animated.View>
+                )}
             </View>
         </Sheet>
     );
 }
 
 const styles = StyleSheet.create({
-    cards: { gap: 10, paddingTop: 6 },
+    groups: { gap: 20, paddingTop: 6 },
+    group: { gap: 10 },
+    sortHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    moreRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        minHeight: 44,
+    },
     wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     range: { flexDirection: "row", alignItems: "center", gap: 10 },
     rangeInput: {

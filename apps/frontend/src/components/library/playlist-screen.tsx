@@ -1,10 +1,10 @@
-import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useMemo, useState } from "react";
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { AppScreen } from "../app-screen";
 import { TrackListItem } from "../shared/track-list-item";
+import { PlayRow } from "../shared/play-row";
 import {
     AppButton,
     EmptyState,
@@ -27,7 +27,7 @@ import { usePlaylistStore } from "../../store/usePlaylistStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
 
-/** Cover, name, track count / total time and the two play buttons. */
+/** Cover and name, then the track count / total time with shuffle and play. */
 export function CollectionHeader({
     kicker,
     title,
@@ -60,49 +60,19 @@ export function CollectionHeader({
                     >
                         {title}
                     </Text>
-                    <View style={styles.stats}>
-                        <View style={styles.stat}>
-                            <MaterialCommunityIcons
-                                name="music-note"
-                                size={14}
-                                color={theme.textMuted}
-                            />
-                            <Text style={{ color: theme.textMuted, fontSize: 13 }}>
-                                {t("common.tracks", { n: tracks.length })}
-                            </Text>
-                        </View>
-                        {totalMs > 0 && (
-                            <View style={styles.stat}>
-                                <MaterialCommunityIcons
-                                    name="clock-outline"
-                                    size={14}
-                                    color={theme.textMuted}
-                                />
-                                <Text style={{ color: theme.textMuted, fontSize: 13 }}>
-                                    {formatListeningTime(totalMs)}
-                                </Text>
-                            </View>
-                        )}
-                    </View>
                 </View>
             </View>
-            <View style={styles.buttons}>
-                <AppButton
-                    compact
-                    icon="play"
-                    label={t("home.playAll")}
+            <View style={{ marginTop: 16 }}>
+                <PlayRow
+                    info={[
+                        t("common.tracks", { n: tracks.length }),
+                        totalMs > 0 ? formatListeningTime(totalMs) : "",
+                    ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     disabled={!tracks.length}
-                    onPress={() => playQueue(tracks, 0, false)}
-                    style={{ flex: 1 }}
-                />
-                <AppButton
-                    compact
-                    variant="secondary"
-                    icon="shuffle-variant"
-                    label={t("home.shuffle")}
-                    disabled={!tracks.length}
-                    onPress={() => playQueue(tracks, 0, true)}
-                    style={{ flex: 1 }}
+                    onShuffle={() => playQueue(tracks, 0, true)}
+                    onPlay={() => playQueue(tracks, 0, false)}
                 />
             </View>
         </View>
@@ -345,8 +315,5 @@ const styles = StyleSheet.create({
     },
     kicker: { fontSize: 12, letterSpacing: 0.6, textTransform: "uppercase" },
     title: { fontSize: 26, fontWeight: "800", letterSpacing: -0.5, marginTop: 4 },
-    stats: { flexDirection: "row", flexWrap: "wrap", gap: 14, marginTop: 8 },
-    stat: { flexDirection: "row", alignItems: "center", gap: 5 },
-    buttons: { flexDirection: "row", gap: 8, marginTop: 18 },
     editBtn: { height: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: "center" },
 });

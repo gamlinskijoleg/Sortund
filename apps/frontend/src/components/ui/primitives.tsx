@@ -18,9 +18,6 @@ import {
 } from "react-native";
 import Animated, {
     Easing,
-    FadeIn,
-    FadeOut,
-    LinearTransition,
     useAnimatedStyle,
     useSharedValue,
     withDelay,
@@ -554,85 +551,6 @@ export function Card({ children, style }: { children: React.ReactNode; style?: V
     return <View style={[styles.card, { backgroundColor: theme.surface }, style]}>{children}</View>;
 }
 
-/**
- * Card with a tappable header that shows or hides its body. `summary` is shown in the header
- * (e.g. the current selection) so a collapsed card still tells what is set inside.
- */
-export function CollapsibleCard({
-    title,
-    summary,
-    highlight,
-    defaultOpen = false,
-    children,
-    style,
-}: {
-    title: string;
-    summary?: string;
-    /** Draws the summary in the main text colour (something is selected). */
-    highlight?: boolean;
-    defaultOpen?: boolean;
-    children: React.ReactNode;
-    style?: StyleProp<ViewStyle>;
-}) {
-    const theme = useAppTheme();
-    const [open, setOpen] = React.useState(defaultOpen);
-    const rotation = useSharedValue(defaultOpen ? 180 : 0);
-    useEffect(() => {
-        rotation.value = withTiming(open ? 180 : 0, { duration: 180 });
-    }, [open, rotation]);
-    const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
-    return (
-        <Animated.View
-            layout={LinearTransition.duration(200)}
-            style={[styles.collapsible, { backgroundColor: theme.surface }, style]}
-        >
-            <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: open }}
-                accessibilityLabel={summary ? `${title}, ${summary}` : title}
-                onPress={() => setOpen((v) => !v)}
-                style={({ pressed }) => [
-                    styles.collapsibleHead,
-                    pressed && { backgroundColor: theme.surfaceStrong },
-                ]}
-            >
-                <Text style={[styles.collapsibleTitle, { color: theme.text }]} numberOfLines={1}>
-                    {title}
-                </Text>
-                {summary ? (
-                    <Text
-                        style={{
-                            flexShrink: 1,
-                            color: highlight ? theme.text : theme.textSubtle,
-                            fontSize: 13,
-                            fontWeight: highlight ? "600" : "400",
-                        }}
-                        numberOfLines={1}
-                    >
-                        {summary}
-                    </Text>
-                ) : null}
-                <Animated.View style={chevron}>
-                    <MaterialCommunityIcons
-                        name="chevron-down"
-                        size={20}
-                        color={theme.textSubtle}
-                    />
-                </Animated.View>
-            </Pressable>
-            {open && (
-                <Animated.View
-                    entering={FadeIn.duration(180)}
-                    exiting={FadeOut.duration(120)}
-                    style={styles.collapsibleBody}
-                >
-                    {children}
-                </Animated.View>
-            )}
-        </Animated.View>
-    );
-}
-
 export function ListRow({
     icon,
     title,
@@ -1014,16 +932,6 @@ const styles = StyleSheet.create({
         justifyContent: "flex-end",
     },
     card: { borderRadius: 16, overflow: "hidden" },
-    collapsible: { borderRadius: 16, overflow: "hidden" },
-    collapsibleHead: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        minHeight: 52,
-        paddingHorizontal: 16,
-    },
-    collapsibleTitle: { flex: 1, fontSize: 15, fontWeight: "600" },
-    collapsibleBody: { paddingHorizontal: 16, paddingBottom: 16, paddingTop: 2 },
     listRow: {
         flexDirection: "row",
         alignItems: "center",
