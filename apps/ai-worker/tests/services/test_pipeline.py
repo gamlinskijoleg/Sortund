@@ -142,3 +142,24 @@ async def test_covers_are_not_sent_to_shazam(mocker):
     shazam = mocker.patch("app.services.pipeline.recognize_via_shazam_local", new_callable=AsyncMock)
     assert await pipeline.recognize("x.mp3", "Song (cover by Someone).mp3") is None
     shazam.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_unrecognised_track_uses_the_apps_cleaned_name(mocker):
+    from app.schemas.analysis import YTMetadata
+    from app.services.pipeline import get_base_metadata
+
+    yt = mocker.patch(
+        "app.services.pipeline.fetch_and_validate_youtube_metadata",
+        new_callable=AsyncMock,
+        side_effect=lambda artist, title, source, filename: YTMetadata(
+            extra_info=[], source=source, title=title, artist=artist, year=None
+        ),
+    )
+    parse = mocker.patch("app.services.pipeline.parse_filename_fallback")
+    meta = await get_base_metadata(
+        None, "Nick_Cave_&_The_Bad_Seeds_Up_Jumped_the_Devil.mp3", ("Nick Cave & The Bad Seeds", "Up Jumped the Devil")
+    )
+    assert (meta.artist, meta.title) == ("Nick Cave & The Bad Seeds", "Up Jumped the Devil")
+    parse.assert_not_called()
+    assert yt.await_args.args[:2] == ("Nick Cave & The Bad Seeds", "Up Jumped the Devil")

@@ -82,6 +82,8 @@ const MIGRATIONS: string[] = [
     `UPDATE tracks SET artist = NULL WHERE artist = 'Unknown Artist';`,
     // v6 — time-synced lyrics (LRC from LRCLIB) for the full-screen lyrics view
     `ALTER TABLE tracks ADD COLUMN syncedLyrics TEXT;`,
+    // v7 — pending online check of a messy file name (JSON request; NULL when not needed)
+    `ALTER TABLE tracks ADD COLUMN nameLookup TEXT;`,
 ];
 
 let initialized = false;
@@ -168,6 +170,7 @@ type TrackRow = {
     contentHash: string | null;
     lyricsSource: string | null;
     syncedLyrics: string | null;
+    nameLookup: string | null;
 };
 
 function parseJson<T>(value: string | null): T | undefined {
@@ -228,6 +231,7 @@ const TRACK_COLUMNS = new Set(
         contentHash: true,
         lyricsSource: true,
         syncedLyrics: true,
+        nameLookup: true,
     } satisfies Record<keyof TrackRow, true>)
 );
 
@@ -235,9 +239,9 @@ const TRACK_COLUMNS = new Set(
  * Columns of the in-memory library. The lyrics (kilobytes per analysed track) are only shown in the
  * track card, so they are loaded on demand instead of with every refresh of the whole library.
  */
-type ListRow = Omit<TrackRow, "lyrics" | "syncedLyrics">;
+type ListRow = Omit<TrackRow, "lyrics" | "syncedLyrics" | "nameLookup">;
 const LIST_COLUMNS = [...TRACK_COLUMNS]
-    .filter((c) => c !== "lyrics" && c !== "syncedLyrics")
+    .filter((c) => c !== "lyrics" && c !== "syncedLyrics" && c !== "nameLookup")
     .join(", ");
 
 /** Ids per statement for `IN (...)` lists, well below SQLite's limit on bound parameters. */
@@ -337,6 +341,35 @@ export function getLyrics(track: Pick<MusicTrack, "assetId">): string | undefine
     return row?.lyrics ?? undefined;
 }
 
+export type PendingNameLookup = {
+    assetId: string;
+    title: string;
+    artist: string;
+    lookup: NonNullable<MusicTrack["nameLookup"]>;
+};
+
+/** Tracks whose name still waits for the online check (not analysed, not edited by hand). */
+export function getPendingNameLookups(limit = 200): PendingNameLookup[] {
+    initDatabase();
+    return db
+        .getAllSync<{
+            assetId: string;
+            title: string | null;
+            artist: string | null;
+            nameLookup: string;
+        }>(
+            `SELECT assetId, title, artist, nameLookup FROM tracks
+             WHERE nameLookup IS NOT NULL AND COALESCE(isAnalyzed, 0) = 0 LIMIT ?`,
+            limit
+        )
+        .flatMap((r) => {
+            const lookup = parseJson<PendingNameLookup["lookup"]>(r.nameLookup);
+            return lookup
+                ? [{ assetId: r.assetId, title: r.title ?? "", artist: r.artist ?? "", lookup }]
+                : [];
+        });
+}
+
 /** Time-synced lyrics (LRC) of a track, read on demand like `getLyrics`. */
 export function getSyncedLyrics(track: Pick<MusicTrack, "assetId">): string | undefined {
     initDatabase();
@@ -358,9 +391,10 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
     await db.withTransactionAsync(async () => {
         const statement = await db.prepareAsync(`
             INSERT INTO tracks (assetId, sourceUri, filename, title, artist, album, artwork, duration,
-                                color, modificationTime, addedAt, analysisStatus, isAnalyzed, contentHash)
+                                color, modificationTime, addedAt, analysisStatus, isAnalyzed, contentHash,
+                                nameLookup)
             VALUES ($assetId, $sourceUri, $filename, $title, $artist, $album, $artwork, $duration,
-                    $color, $modificationTime, $addedAt, 'none', 0, $contentHash)
+                    $color, $modificationTime, $addedAt, 'none', 0, $contentHash, $nameLookup)
             ON CONFLICT(assetId) DO UPDATE SET
                 sourceUri = excluded.sourceUri,
                 contentHash = COALESCE(excluded.contentHash, tracks.contentHash),
@@ -373,7 +407,11 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
                               THEN tracks.artist ELSE excluded.artist END,
                 album = CASE WHEN tracks.isAnalyzed = 1 OR instr(COALESCE(tracks.userEdited, ''), '"album"') > 0
                              THEN tracks.album ELSE excluded.album END,
-                artwork = COALESCE(tracks.artwork, excluded.artwork)
+                artwork = COALESCE(tracks.artwork, excluded.artwork),
+                nameLookup = CASE WHEN tracks.isAnalyzed = 1
+                                    OR instr(COALESCE(tracks.userEdited, ''), '"title"') > 0
+                                    OR instr(COALESCE(tracks.userEdited, ''), '"artist"') > 0
+                                  THEN NULL ELSE excluded.nameLookup END
         `);
         try {
             for (const t of tracks) {
@@ -390,6 +428,7 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
                     $modificationTime: t.modificationTime || 0,
                     $addedAt: t.addedAt ?? now,
                     $contentHash: t.contentHash ?? null,
+                    $nameLookup: t.nameLookup ? JSON.stringify(t.nameLookup) : null,
                 });
             }
         } finally {
@@ -472,6 +511,7 @@ const JSON_COLUMNS = new Set([
     "userEdited",
     "userTags",
     "removedTags",
+    "nameLookup",
 ]);
 const BOOL_COLUMNS = new Set(["isAnalyzed", "isFavourite"]);
 

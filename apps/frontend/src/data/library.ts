@@ -1,3 +1,4 @@
+import { cleanServiceTitle } from "../library/title-parser";
 import { getTrack, updateTrack } from "./db";
 import { refreshTracks } from "./music";
 import type { EditableField, MusicTrack, TagDetail, TagCategory } from "./types";
@@ -119,6 +120,8 @@ const UNKNOWN_FROM_SERVICE = new Set(["Unknown Artist", "Unknown Title"]);
 const known = (value: string | null): string | undefined =>
     value && !UNKNOWN_FROM_SERVICE.has(value) ? value : undefined;
 
+const cleanTitle = (title: string | undefined) => (title ? cleanServiceTitle(title) : title);
+
 /** Stores an analysis result locally without overwriting fields the user edited by hand. */
 export function applyAnalysisResult(
     track: MusicTrack,
@@ -139,7 +142,8 @@ export function applyAnalysisResult(
 
     updateTrack(track.assetId, {
         // A placeholder must not replace what the file's tags say.
-        title: keep("title", track.title, known(result.title)),
+        // Recognised titles come with "(2022 Remaster)" and similar notes; those are dropped.
+        title: keep("title", track.title, cleanTitle(known(result.title))),
         artist: keep("artist", track.artist, known(result.artist)),
         album: keep("album", track.album, result.album),
         year: keep("year", track.year, result.year),

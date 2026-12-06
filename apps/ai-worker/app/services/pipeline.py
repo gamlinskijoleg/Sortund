@@ -77,8 +77,16 @@ async def recognize(temp_file_path: str, original_filename: str) -> Optional[Rec
     return await recognize_via_shazam_local(temp_file_path)
 
 
-async def get_base_metadata(recognition: Optional[Recognition], original_filename: str) -> BaseMetadata:
-    """Artist / title from the acoustic fingerprint, or from the file name when it is not recognised."""
+async def get_base_metadata(
+    recognition: Optional[Recognition],
+    original_filename: str,
+    name_hint: Optional[Tuple[str, str]] = None,
+) -> BaseMetadata:
+    """Artist / title from the acoustic fingerprint; otherwise the app's cleaned name.
+
+    The app cleans file names itself (apps/frontend/src/library/title-parser.ts) and sends the
+    result as `name_hint`. Parsing the raw file name here remains only for older app versions.
+    """
     if recognition:
         yt: YTMetadata = await fetch_and_validate_youtube_metadata(
             recognition.artist, recognition.title, "Shazam", original_filename
@@ -87,7 +95,10 @@ async def get_base_metadata(recognition: Optional[Recognition], original_filenam
         source = "Shazam (acoustic fingerprint)" + (" + YouTube Music" if album else "")
         return BaseMetadata(recognition.artist, recognition.title, album, recognition.artwork, recognition.isrc, source)
 
-    fallback_artist, fallback_title = parse_filename_fallback(original_filename)
+    if name_hint and name_hint[1]:
+        fallback_artist, fallback_title = name_hint[0] or "Unknown Artist", name_hint[1]
+    else:
+        fallback_artist, fallback_title = parse_filename_fallback(original_filename)
     yt = await fetch_and_validate_youtube_metadata(
         fallback_artist, fallback_title, "Filename Local Parser", original_filename
     )
@@ -156,6 +167,7 @@ async def execute_analysis_pipeline(
     recognition: Optional[Recognition] = None,
     skip_recognition: bool = False,
     fingerprint: Optional[str] = None,
+    name_hint: Optional[Tuple[str, str]] = None,
 ) -> AnalyzeResult:
     started = time.perf_counter()
     model_version = model_version or settings.DEFAULT_GENRE_MODEL_VERSION
@@ -168,7 +180,7 @@ async def execute_analysis_pipeline(
     if recognition is None and not skip_recognition:
         recognition = await recognize(temp_file_path, original_filename)
 
-    meta = await get_base_metadata(recognition, original_filename)
+    meta = await get_base_metadata(recognition, original_filename, name_hint)
     year_task = asyncio.create_task(resolve_year(meta.artist, meta.title, meta.isrc, original_filename))
 
     probs, dsp = await audio_task

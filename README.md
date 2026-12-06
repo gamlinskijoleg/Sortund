@@ -22,9 +22,20 @@ Mobile app (Expo) ──HTTPS──► Backend (NestJS + PostgreSQL) ──HTTP�
   Swagger answer only on the admin port. Logins are rate-limited per IP and per account (temporary lock
   after 5 wrong passwords, growing up to 60 min).
 - **AI worker** (`apps/ai-worker`) — recognises the track (Shazam fingerprint → MusicBrainz / TheAudioDB /
-  YouTube Music; file-name parsing as fallback), runs the AST AudioSet tagger, DSP (BPM, key), the **own
-  genre classifier** (logistic regression on AST + DSP features, trained on GTZAN), a zero-shot NLI text
-  model, LRCLIB lyrics with a Whisper fallback and language detection.
+  YouTube Music; the app's cleaned artist/title when not recognised), runs the AST AudioSet tagger, DSP
+  (BPM, key), the **own genre classifier** (logistic regression on AST + DSP features, trained on GTZAN),
+  a zero-shot NLI text model, LRCLIB lyrics (time-synced when available) with a Whisper fallback and
+  language detection. It also answers the online name check (`/v1/lookup-names`: YouTube Music, Deezer).
+
+## Track names
+
+Downloaded files are messy ("a-ha - Take On Me (Lyrics)" with the artist tag "Vibe Music"). The app
+cleans names offline at scan time (`apps/frontend/src/library/title-parser.ts`: video noise, versions,
+feat., covers, anime uploads, transliterations…). Names it cannot split with confidence are sent, for
+signed-in users, to `POST /analysis/names`; the backend caches answers for everyone and asks the worker,
+which only confirms or swaps the app's split, or splits a glued name when a catalogue song matches both
+halves. Accuracy is measured on a golden set of ~1000 real files (`apps/frontend/test/fixtures/
+title-golden.json`): ~91 % offline, ~95 % with the online check.
 
 ## Analysis flow
 

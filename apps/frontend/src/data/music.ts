@@ -17,8 +17,11 @@ import {
     upsertScannedTracksAsync,
     deleteTracksByIdAsync,
     setContentHashesAsync,
+    kvGet,
+    kvSet,
 } from "./db";
 import { computeContentHash } from "./file-signature";
+import { parseTrackName, TITLE_PARSER_VERSION } from "../library/title-parser";
 import { usePlayerStore } from "../store/usePlayerStore";
 import {
     cacheDirectoryUri,
@@ -289,20 +292,30 @@ export async function syncMusicLibrary(
                             artwork = saveArtworkFromBase64(artwork, cleanId) ?? undefined;
                         }
 
+                        // Messy names ("a-ha - Take On Me (Lyrics)", artist "Vibe Music") become a
+                        // clean artist and title; without tags they come from the file name (REQ 11).
+                        const name = parseTrackName({
+                            filename,
+                            tagTitle: metadata.title,
+                            tagArtist: metadata.artist,
+                            tagAlbum: metadata.album,
+                        });
                         processedChunk.push({
                             assetId: cleanId,
                             sourceUri: uri,
                             filename,
-                            // Without tags the title is taken from the file name (REQ 11).
-                            title: metadata.title?.trim() || filename.replace(/\.[^.]+$/, ""),
+                            title: name.title || filename.replace(/\.[^.]+$/, ""),
                             // Empty when unknown; screens show it translated (artistLabel).
-                            artist: metadata.artist?.trim() ?? "",
-                            album: metadata.album?.trim() || undefined,
+                            artist: name.artist,
+                            album: metadata.album?.trim() || name.album || undefined,
                             artwork,
                             duration: durationMs(metadata.duration),
                             color: colorFromName(filename),
                             modificationTime: fileModTime,
                             contentHash: computeContentHash(uri, filename),
+                            nameLookup: name.lookup
+                                ? { ...name.lookup, isCover: name.isCover }
+                                : undefined,
                         });
                     } catch (error) {
                         log.error(`Error processing track ${cleanId}:`, error);
@@ -320,6 +333,8 @@ export async function syncMusicLibrary(
         isSyncingLibrary = false;
     }
 }
+
+const PARSER_VERSION_KEY = "library.titleParserVersion";
 
 /** Loads the cached library instantly, then rescans the device in the background. */
 export function startLibrarySync(force = false) {
@@ -339,14 +354,19 @@ export function startLibrarySync(force = false) {
         const cached = getCachedTracks();
         store.setLibraryTracks(cached);
         if (cached.length > 0) store.setLibraryLoading(false);
+        // After an update of the name cleaning, every file is read again once so the new rules
+        // apply to the whole library (analysed and edited tracks keep their names).
+        const reparse = kvGet(PARSER_VERSION_KEY) !== String(TITLE_PARSER_VERSION);
+        const toSync = reparse ? cached.map((t) => ({ ...t, modificationTime: 0 })) : cached;
 
         setTimeout(() => {
             void (async () => {
                 try {
-                    await syncMusicLibrary(cached, () => {
+                    await syncMusicLibrary(toSync, () => {
                         refreshLibrary();
                         usePlayerStore.getState().setLibraryLoading(false);
                     });
+                    if (reparse) kvSet(PARSER_VERSION_KEY, String(TITLE_PARSER_VERSION));
                 } catch (syncError) {
                     log.error("Error during syncMusicLibrary:", syncError);
                 } finally {

@@ -24,10 +24,11 @@ import {
     ApiResponse,
     ApiTags,
 } from "@nestjs/swagger";
-import { Transform } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import {
     ArrayMaxSize,
     IsArray,
+    ValidateNested,
     IsBoolean,
     IsInt,
     IsOptional,
@@ -39,6 +40,7 @@ import {
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/strategies/jwt.strategy";
 import { AnalysisService, MAX_FRAGMENT_BYTES } from "./analysis.service";
+import { NameLookupService } from "./name-lookup.service";
 
 class EnqueueDto {
     @ApiProperty({ description: "Track identifier on the device (media library asset id)" })
@@ -57,6 +59,18 @@ class EnqueueDto {
     @Transform(({ value }) => value === true || value === "true" || value === "1")
     @IsBoolean()
     force?: boolean;
+
+    @ApiPropertyOptional({ description: "The app's cleaned artist (used when not recognised)" })
+    @IsOptional()
+    @IsString()
+    @MaxLength(300)
+    artist?: string;
+
+    @ApiPropertyOptional({ description: "The app's cleaned title (used when not recognised)" })
+    @IsOptional()
+    @IsString()
+    @MaxLength(300)
+    title?: string;
 }
 
 class SimilarDto {
@@ -79,11 +93,47 @@ class SimilarDto {
     limit?: number;
 }
 
+class NameLookupItemDto {
+    @ApiProperty({ description: 'Cleaned file name, e.g. "Cannibal Corpse Encased in Concrete"' })
+    @IsString()
+    @MaxLength(300)
+    query!: string;
+
+    @ApiPropertyOptional({ description: "Covers never take the artist from a catalogue" })
+    @IsOptional()
+    @IsBoolean()
+    isCover?: boolean;
+
+    @ApiPropertyOptional({ description: 'The app\'s own artist side of "Left - Right"' })
+    @IsOptional()
+    @IsString()
+    @MaxLength(300)
+    artist?: string;
+
+    @ApiPropertyOptional({ description: 'The app\'s own title side of "Left - Right"' })
+    @IsOptional()
+    @IsString()
+    @MaxLength(300)
+    title?: string;
+}
+
+class NameLookupDto {
+    @ApiProperty({ type: [NameLookupItemDto] })
+    @IsArray()
+    @ArrayMaxSize(100)
+    @ValidateNested({ each: true })
+    @Type(() => NameLookupItemDto)
+    items!: NameLookupItemDto[];
+}
+
 @ApiTags("analysis")
 @ApiBearerAuth()
 @Controller("analysis")
 export class AnalysisController {
-    constructor(private readonly analysisService: AnalysisService) {}
+    constructor(
+        private readonly analysisService: AnalysisService,
+        private readonly nameLookupService: NameLookupService
+    ) {}
 
     @Post("jobs")
     @UseInterceptors(FileInterceptor("file", { limits: { fileSize: MAX_FRAGMENT_BYTES } }))
@@ -114,6 +164,8 @@ export class AnalysisController {
             filename: dto.filename || file.originalname || "track.mp3",
             payload: file.buffer,
             force: dto.force ?? false,
+            hintArtist: dto.artist,
+            hintTitle: dto.title,
         });
     }
 
@@ -154,5 +206,12 @@ export class AnalysisController {
     @ApiOperation({ summary: "Rank the user's tracks by audio similarity to the given track" })
     similar(@Body() dto: SimilarDto) {
         return this.analysisService.similar(dto.fingerprint, dto.candidates, dto.limit ?? 20);
+    }
+
+    @Post("names")
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: "Artist / title for file names the app could not split offline" })
+    async names(@Body() dto: NameLookupDto) {
+        return { results: await this.nameLookupService.lookup(dto.items) };
     }
 }

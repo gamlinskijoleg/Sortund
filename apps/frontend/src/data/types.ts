@@ -66,6 +66,17 @@ export type MusicTrack = {
     contentHash?: string;
     /** "lrclib" — published lyrics; "whisper" — transcript of the analysed fragment only. */
     lyricsSource?: string;
+    /**
+     * Set by the scan when the file name could not be split with confidence; stored in SQLite
+     * only (not in the in-memory library) until the online check answers.
+     */
+    nameLookup?: {
+        query: string;
+        artist?: string;
+        title?: string;
+        fromSeries?: boolean;
+        isCover?: boolean;
+    };
 };
 
 /**

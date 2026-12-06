@@ -32,6 +32,21 @@ export interface TrainResponse {
     weights_b64: string;
 }
 
+export interface NameLookupItem {
+    query: string;
+    isCover?: boolean;
+    /** The app's own split ("Left - Right"); the worker may only confirm or swap it. */
+    artist?: string | null;
+    title?: string | null;
+}
+
+export interface NameLookupAnswer {
+    artist: string | null;
+    title: string | null;
+    /** "ytmusic" | "deezer" | "video" | "agreement" | "confirmed" | null (nothing found). */
+    source: string | null;
+}
+
 export class WorkerError extends Error {
     constructor(
         message: string,
@@ -106,7 +121,13 @@ export class AiWorkerClient {
     analyze(
         payload: Buffer,
         filename: string,
-        options: { modelVersion: string; fingerprint: string; recognition: Recognition | null }
+        options: {
+            modelVersion: string;
+            fingerprint: string;
+            recognition: Recognition | null;
+            /** The app's cleaned artist/title; replaces parsing the file name on the worker. */
+            hint?: { artist: string; title: string } | null;
+        }
     ): Promise<WorkerAnalysisResult> {
         const fields: Record<string, string> = {
             model_version: options.modelVersion,
@@ -114,6 +135,10 @@ export class AiWorkerClient {
             skip_recognition: options.recognition ? "true" : "false",
         };
         if (options.recognition) fields.recognition = JSON.stringify(options.recognition);
+        if (options.hint) {
+            fields.artist_hint = options.hint.artist;
+            fields.title_hint = options.hint.title;
+        }
         return this.request<WorkerAnalysisResult>(
             "/v1/analyze-track",
             { method: "POST", body: this.form(payload, filename, fields), headers: this.headers() },
@@ -150,6 +175,26 @@ export class AiWorkerClient {
             30_000
         );
         this.logger.log(`Uploaded genre model ${version} to the AI worker`);
+    }
+
+    /** Artist / title for file names the app could not split offline (≤ 50 per call). */
+    lookupNames(items: NameLookupItem[]): Promise<{ results: NameLookupAnswer[] }> {
+        return this.request(
+            "/v1/lookup-names",
+            {
+                method: "POST",
+                headers: this.headers({ "Content-Type": "application/json" }),
+                body: JSON.stringify({
+                    items: items.map((i) => ({
+                        query: i.query,
+                        is_cover: i.isCover ?? false,
+                        artist: i.artist ?? null,
+                        title: i.title ?? null,
+                    })),
+                }),
+            },
+            120_000
+        );
     }
 
     train(

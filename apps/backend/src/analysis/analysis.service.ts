@@ -124,7 +124,14 @@ export class AnalysisService {
 
     async enqueue(
         userId: string,
-        params: { trackId: string; filename: string; payload: Buffer; force: boolean }
+        params: {
+            trackId: string;
+            filename: string;
+            payload: Buffer;
+            force: boolean;
+            hintArtist?: string;
+            hintTitle?: string;
+        }
     ): Promise<JobDto> {
         const lower = params.filename.toLowerCase();
         if (!SUPPORTED_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
@@ -157,6 +164,8 @@ export class AnalysisService {
                     filename: params.filename.slice(0, 512),
                     payload: params.payload,
                     force: params.force,
+                    hintArtist: params.hintArtist?.slice(0, 300) || null,
+                    hintTitle: params.hintTitle?.slice(0, 300) || null,
                     status: JobStatus.Queued,
                 })
             );

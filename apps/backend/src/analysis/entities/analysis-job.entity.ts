@@ -39,6 +39,13 @@ export class AnalysisJob {
     @Column({ type: "boolean", default: false })
     force!: boolean;
 
+    /** The app's cleaned artist/title, used when the recording is not recognised. */
+    @Column({ name: "hint_artist", type: "varchar", length: 300, nullable: true })
+    hintArtist!: string | null;
+
+    @Column({ name: "hint_title", type: "varchar", length: 300, nullable: true })
+    hintTitle!: string | null;
+
     @Column({ name: "from_cache", type: "boolean", default: false })
     fromCache!: boolean;
 

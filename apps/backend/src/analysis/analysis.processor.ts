@@ -218,6 +218,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
                 modelVersion,
                 fingerprint: fp.fingerprint,
                 recognition: fp.recognition,
+                hint: job.hintTitle ? { artist: job.hintArtist ?? "", title: job.hintTitle } : null,
             });
         try {
             return await call();

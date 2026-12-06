@@ -86,11 +86,22 @@ export const authApi = {
 };
 
 export const analysisApi = {
-    enqueue: (fragmentUri: string, trackId: string, filename: string, force: boolean) =>
+    /**
+     * `name` is the app's cleaned artist and title: the server uses it when the recording is not
+     * recognised, instead of parsing the raw file name again.
+     */
+    enqueue: (
+        fragmentUri: string,
+        trackId: string,
+        filename: string,
+        force: boolean,
+        name?: { artist: string; title: string }
+    ) =>
         uploadFile<Job>("/analysis/jobs", fragmentUri, {
             trackId,
             filename,
             force: force ? "true" : "false",
+            ...(name?.title ? { title: name.title, artist: name.artist } : {}),
         }),
     // Job ids are server data stored in SQLite: encoded so they can never change the URL.
     jobs: (ids: string[]) =>
@@ -104,6 +115,12 @@ export const analysisApi = {
             method: "POST",
             body: { fingerprint, candidates, limit },
         }),
+    /** Online check of messy file names (≤ 100 per call; answers are cached on the server). */
+    names: (items: { query: string; isCover?: boolean; artist?: string; title?: string }[]) =>
+        api<{ results: { artist: string | null; title: string | null; source: string | null }[] }>(
+            "/analysis/names",
+            { method: "POST", body: { items } }
+        ),
 };
 
 export const correctionsApi = {

@@ -16,6 +16,9 @@ jest.mock("../../src/sync/sync", () => ({
     hasPendingSyncData: jest.fn(() => false),
 }));
 jest.mock("../../src/api/client", () => ({ hasSession: jest.fn(() => true) }));
+jest.mock("../../src/library/name-lookup-runner", () => ({
+    runNameLookups: jest.fn(() => Promise.resolve()),
+}));
 jest.mock("../../src/data/music", () => {
     const listeners: (() => void)[] = [];
     return {

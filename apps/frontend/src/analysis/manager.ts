@@ -88,7 +88,11 @@ async function uploadOne(track: MusicTrack, force: boolean): Promise<UploadOutco
             fragment.uri,
             track.assetId,
             fragment.filename,
-            force
+            force,
+            {
+                artist: track.artist,
+                title: track.title,
+            }
         );
         updateTrack(track.assetId, {
             analysisStatus: job.status === "processing" ? "processing" : "queued",

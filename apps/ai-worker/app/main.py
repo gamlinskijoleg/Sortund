@@ -20,6 +20,8 @@ from app.schemas.analysis import (
     TrainResponse,
     UploadModelRequest,
 )
+from app.schemas.names import NameLookupRequest, NameLookupResponse, NameLookupResult
+from app.services.name_lookup import lookup_names
 from app.services.pipeline import GenreModelMissing, execute_analysis_pipeline, fingerprint_track
 from app.services.theaudiodb import TheAudioDBClient
 
@@ -95,6 +97,8 @@ async def analyze_track(
     fingerprint: Optional[str] = Form(default=None),
     recognition: Optional[str] = Form(default=None, description="Recognition JSON from /v1/fingerprint"),
     skip_recognition: bool = Form(default=False),
+    artist_hint: Optional[str] = Form(default=None, description="The app's cleaned artist"),
+    title_hint: Optional[str] = Form(default=None, description="The app's cleaned title"),
 ) -> AnalyzeResult:
     """Full analysis: metadata, genre, mood, instruments, vocals, language, lyrics, themes, BPM and key."""
     temp_path, filename = await save_upload(file, background_tasks)
@@ -108,12 +112,22 @@ async def analyze_track(
             recognition=parsed_recognition,
             skip_recognition=skip_recognition or parsed_recognition is not None,
             fingerprint=fingerprint,
+            name_hint=(artist_hint or "", title_hint) if title_hint else None,
         )
     except GenreModelMissing as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"genre_model_missing:{e.version}")
     except Exception as e:
         logger.critical(f"Critical pipeline failure: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="An internal error occurred during track analysis.")
+
+
+@app.post("/v1/lookup-names", response_model=NameLookupResponse, dependencies=[Depends(verify_token)])
+async def lookup_track_names(request: NameLookupRequest) -> NameLookupResponse:
+    """Artist / title for file names the app could not split offline (music catalogue search)."""
+    results = await lookup_names([(item.query, item.is_cover, item.artist, item.title) for item in request.items])
+    return NameLookupResponse(
+        results=[NameLookupResult(artist=r.artist, title=r.title, source=r.source) for r in results]
+    )
 
 
 @app.get("/v1/genre-models", response_model=List[ModelInfo], dependencies=[Depends(verify_token)])
