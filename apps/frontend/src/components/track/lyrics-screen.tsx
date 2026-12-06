@@ -37,7 +37,13 @@ function LineText({ text, active, past }: { text: string; active: boolean; past:
 function FollowingLyrics({ lines, player }: { lines: LrcLine[]; player: AudioPlayer }) {
     const { currentTime } = useAudioPlayerStatus(player);
     const active = activeLineIndex(lines, currentTime * 1000);
-    return <SyncedList lines={lines} active={active} onSeek={(ms) => player.seekTo(ms / 1000)} />;
+    return (
+        <SyncedList
+            lines={lines}
+            active={active}
+            onSeek={(ms) => void player.seekTo(ms / 1000).catch(() => undefined)}
+        />
+    );
 }
 
 function SyncedList({

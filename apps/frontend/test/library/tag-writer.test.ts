@@ -27,6 +27,9 @@ jest.mock("expo-file-system", () => {
         create() {
             mockFs.files.set(this.uri, new Uint8Array());
         }
+        delete() {
+            mockFs.files.delete(this.uri);
+        }
     }
     return {
         File,
@@ -39,8 +42,21 @@ jest.mock("expo-file-system", () => {
 });
 jest.mock("expo-sharing", () => ({ shareAsync: jest.fn(() => Promise.resolve()) }));
 
+const mockMediaWrite = {
+    hasWriteAccess: jest.fn(() => false),
+    requestWriteAccess: jest.fn(() => Promise.resolve(true)),
+    writeFromFile: jest.fn((_id: string, uri: string) => {
+        mockFs.files.set(URI, mockFs.files.get(uri)!);
+        return Promise.resolve();
+    }),
+};
+let mockMediaWriteAvailable = false;
+jest.mock("../../src/library/media-write", () => ({
+    getMediaWrite: () => (mockMediaWriteAvailable ? mockMediaWrite : null),
+}));
+
 // eslint-disable-next-line import/first
-import { shareTaggedCopy, writeTagsToFile } from "../../src/library/tag-writer";
+import { ensureWriteAccess, shareTaggedCopy, writeTagsToFile } from "../../src/library/tag-writer";
 // eslint-disable-next-line import/first
 import { shareAsync } from "expo-sharing";
 
@@ -65,6 +81,10 @@ beforeEach(() => {
     mockFs.files.clear();
     mockFs.readOnly.clear();
     mockFs.files.set(URI, AUDIO);
+    mockMediaWriteAvailable = false;
+    jest.clearAllMocks();
+    mockMediaWrite.hasWriteAccess.mockReturnValue(false);
+    mockMediaWrite.requestWriteAccess.mockResolvedValue(true);
 });
 
 describe("writeTagsToFile", () => {
@@ -80,6 +100,31 @@ describe("writeTagsToFile", () => {
     it("does not write a placeholder for a missing artist", async () => {
         await writeTagsToFile(track({ artist: "" }));
         expect(readId3Text(mockFs.files.get(URI)!)).not.toHaveProperty("TPE1");
+    });
+
+    it("rewrites another app's file through MediaStore once the user allows it", async () => {
+        mockFs.readOnly.add(URI);
+        mockMediaWriteAvailable = true;
+
+        expect(await writeTagsToFile(track())).toEqual({ kind: "written" });
+
+        expect(mockMediaWrite.requestWriteAccess).toHaveBeenCalledWith(["1"]);
+        expect(mockMediaWrite.writeFromFile).toHaveBeenCalledWith(
+            "1",
+            "file:///data/app/cache/tagged/My Song.mp3"
+        );
+        expect(readId3Text(mockFs.files.get(URI)!).TIT2).toBe("Song");
+        expect(mockFs.files.has("file:///data/app/cache/tagged/My Song.mp3")).toBe(false);
+    });
+
+    it("leaves the file alone when the user refuses", async () => {
+        mockFs.readOnly.add(URI);
+        mockMediaWriteAvailable = true;
+        mockMediaWrite.requestWriteAccess.mockResolvedValue(false);
+
+        expect(await writeTagsToFile(track())).toEqual({ kind: "denied" });
+        expect(mockMediaWrite.writeFromFile).not.toHaveBeenCalled();
+        expect(mockFs.files.get(URI)).toBe(AUDIO);
     });
 
     it("creates a tagged copy in the cache when the file may not be changed", async () => {
@@ -99,6 +144,21 @@ describe("writeTagsToFile", () => {
             kind: "unsupported",
         });
         expect(await writeTagsToFile(track({ filename: undefined }))).toEqual({ kind: "written" });
+    });
+});
+
+describe("ensureWriteAccess", () => {
+    it("asks only when the app has no access yet", async () => {
+        expect(await ensureWriteAccess(track())).toBe("unavailable");
+
+        mockMediaWriteAvailable = true;
+        mockMediaWrite.hasWriteAccess.mockReturnValue(true);
+        expect(await ensureWriteAccess(track())).toBe("granted");
+        expect(mockMediaWrite.requestWriteAccess).not.toHaveBeenCalled();
+
+        mockMediaWrite.hasWriteAccess.mockReturnValue(false);
+        mockMediaWrite.requestWriteAccess.mockResolvedValue(false);
+        expect(await ensureWriteAccess(track())).toBe("denied");
     });
 });
 

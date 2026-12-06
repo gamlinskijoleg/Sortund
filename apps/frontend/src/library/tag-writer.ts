@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import type { MusicTrack } from "../data/types";
+import { getMediaWrite } from "./media-write";
 import { pathFromUri } from "./music-folder";
 import { trackYear } from "./track-utils";
 import { writeId3 } from "./id3";
@@ -8,19 +9,53 @@ import { writeId3 } from "./id3";
 export type WriteTagsOutcome =
     | { kind: "written" }
     | { kind: "copy"; uri: string }
+    | { kind: "denied" }
     | { kind: "unsupported" };
 
+export type WriteAccess = "granted" | "denied" | "unavailable";
+
+function fileName(track: MusicTrack): string {
+    return track.filename ?? pathFromUri(track.sourceUri).split("/").pop() ?? "track.mp3";
+}
+
+/** Tags can be written into MP3 files only (ID3). */
+export function canWriteTags(track: MusicTrack): boolean {
+    return fileName(track).toLowerCase().endsWith(".mp3");
+}
+
 /**
- * Writes the final metadata into the MP3 file (REQ 42). Android's scoped storage usually forbids
- * modifying files owned by other apps (the write is refused before the file is opened); then a
- * tagged copy is created for the user to share or save (`shareTaggedCopy`).
+ * Makes sure the file may be changed: on Android 11+ the system asks the user once per file
+ * (MediaStore write request). "unavailable" means there is no such dialog (older Android or a
+ * build without the native module); writing then falls back to a tagged copy.
+ */
+export async function ensureWriteAccess(track: MusicTrack): Promise<WriteAccess> {
+    const mediaWrite = getMediaWrite();
+    if (!mediaWrite) return "unavailable";
+    if (mediaWrite.hasWriteAccess(track.assetId)) return "granted";
+    return (await mediaWrite.requestWriteAccess([track.assetId])) ? "granted" : "denied";
+}
+
+function cacheFile(name: string): File {
+    // Only needed for a moment, so it goes to the cache instead of filling app storage.
+    const dir = new Directory(Paths.cache, "tagged");
+    if (!dir.exists) dir.create({ intermediates: true });
+    const file = new File(dir, name);
+    file.create({ overwrite: true });
+    return file;
+}
+
+/**
+ * Writes the final metadata into the MP3 file (REQ 42).
  *
- * The file is rewritten in place rather than replaced by a renamed temporary file: a new file
- * would get a new media-store id, and the track would lose its favourite, edits and playlists.
+ * Files the app may change are rewritten directly. Files of other apps (Android's scoped
+ * storage) are rewritten through MediaStore after the user allows it in the system dialog.
+ * Without that dialog (older Android) a tagged copy is created to share or save instead.
+ *
+ * The file is always rewritten in place rather than replaced by a new file: a new file would
+ * get a new media-store id, and the track would lose its favourite, edits and playlists.
  */
 export async function writeTagsToFile(track: MusicTrack): Promise<WriteTagsOutcome> {
-    const name = track.filename ?? pathFromUri(track.sourceUri).split("/").pop() ?? "track.mp3";
-    if (!name.toLowerCase().endsWith(".mp3")) return { kind: "unsupported" };
+    if (!canWriteTags(track)) return { kind: "unsupported" };
 
     const source = new File(track.sourceUri);
     const tagged = writeId3(await source.bytes(), {
@@ -37,14 +72,25 @@ export async function writeTagsToFile(track: MusicTrack): Promise<WriteTagsOutco
         await source.write(tagged);
         return { kind: "written" };
     } catch {
-        // Only needed until it is shared, so it goes to the cache instead of filling app storage.
-        const dir = new Directory(Paths.cache, "tagged");
-        if (!dir.exists) dir.create({ intermediates: true });
-        const copy = new File(dir, name);
-        copy.create({ overwrite: true });
-        await copy.write(tagged);
-        return { kind: "copy", uri: copy.uri };
+        // Not ours to change directly; see below.
     }
+
+    const temp = cacheFile(fileName(track));
+    await temp.write(tagged);
+
+    const mediaWrite = getMediaWrite();
+    if (mediaWrite) {
+        const access = await ensureWriteAccess(track);
+        if (access === "denied") return { kind: "denied" };
+        await mediaWrite.writeFromFile(track.assetId, temp.uri);
+        try {
+            temp.delete();
+        } catch {
+            // The cache is cleaned by the system anyway.
+        }
+        return { kind: "written" };
+    }
+    return { kind: "copy", uri: temp.uri };
 }
 
 /** Opens the share sheet for a tagged copy created by `writeTagsToFile`. */

@@ -32,6 +32,7 @@ import { usePlayerStore } from "../../store/usePlayerStore";
 import { useT, useValueLabel } from "../../i18n";
 import { useAppTheme } from "../../theme/app-theme";
 import { writeTagsWithFeedback } from "./write-tags";
+import { canWriteTags, ensureWriteAccess } from "../../library/tag-writer";
 
 function Select({
     label,
@@ -239,6 +240,20 @@ export default function TrackEditScreen() {
             </AppScreen>
         );
 
+    // The permission is asked as soon as the switch is turned on, not only at saving.
+    const writable = canWriteTags(track);
+    const toggleWriteFile = async (on: boolean) => {
+        if (!on) {
+            setWriteFile(false);
+            return;
+        }
+        setWriteFile(true);
+        if ((await ensureWriteAccess(track)) === "denied") {
+            setWriteFile(false);
+            Alert.alert(t("edit.writeToFile"), t("track.writeTagsDenied"));
+        }
+    };
+
     const aiTags = [...new Set((track.tagDetails ?? []).map((x) => x.label))];
     const isRemoved = (tag: string) =>
         removedTags.some((r) => r.toLowerCase() === tag.toLowerCase());
@@ -411,10 +426,21 @@ export default function TrackEditScreen() {
                     </Section>
 
                     <View style={styles.fileRow}>
-                        <Text style={{ color: theme.text, fontSize: 15, flex: 1 }}>
-                            {t("edit.writeToFile")}
-                        </Text>
-                        <Toggle value={writeFile} onChange={setWriteFile} />
+                        <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={{ color: theme.text, fontSize: 15 }}>
+                                {t("edit.writeToFile")}
+                            </Text>
+                            {!writable && (
+                                <Text style={{ color: theme.textSubtle, fontSize: 13 }}>
+                                    {t("track.writeTagsMp3Only")}
+                                </Text>
+                            )}
+                        </View>
+                        <Toggle
+                            value={writeFile && writable}
+                            disabled={!writable}
+                            onChange={(on) => void toggleWriteFile(on)}
+                        />
                     </View>
 
                     <AppButton

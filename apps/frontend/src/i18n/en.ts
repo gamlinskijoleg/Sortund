@@ -370,4 +370,6 @@ export const en = {
     "lyrics.short": "Lyrics",
     "lyrics.none": "No lyrics for this track yet.",
     "lyrics.playToFollow": "Play the track to follow the lyrics along with the music.",
+    "track.writeTagsDenied":
+        "Android did not allow changing this file, so the tags were not written. You can allow it next time.",
 };

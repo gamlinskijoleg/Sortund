@@ -628,7 +628,15 @@ export function ListRow({
     );
 }
 
-export function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+export function Toggle({
+    value,
+    onChange,
+    disabled,
+}: {
+    value: boolean;
+    onChange: (v: boolean) => void;
+    disabled?: boolean;
+}) {
     const theme = useAppTheme();
     const x = useSharedValue(value ? 20 : 0);
     useEffect(() => {
@@ -638,10 +646,17 @@ export function Toggle({ value, onChange }: { value: boolean; onChange: (v: bool
     return (
         <Pressable
             accessibilityRole="switch"
-            accessibilityState={{ checked: value }}
+            accessibilityState={{ checked: value, disabled: !!disabled }}
+            disabled={disabled}
             onPress={() => onChange(!value)}
             hitSlop={8}
-            style={[styles.toggle, { backgroundColor: value ? theme.accent : theme.surfaceStrong }]}
+            style={[
+                styles.toggle,
+                {
+                    backgroundColor: value ? theme.accent : theme.surfaceStrong,
+                    opacity: disabled ? 0.4 : 1,
+                },
+            ]}
         >
             <Animated.View
                 style={[

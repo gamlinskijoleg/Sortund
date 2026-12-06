@@ -373,4 +373,6 @@ export const uk: Record<keyof typeof en, string> = {
     "lyrics.short": "Текст",
     "lyrics.none": "Для цього треку тексту поки немає.",
     "lyrics.playToFollow": "Увімкніть трек, щоб текст рухався разом із музикою.",
+    "track.writeTagsDenied":
+        "Android не дозволив змінити цей файл, тому теги не записано. Дозвіл можна дати наступного разу.",
 };
