@@ -366,4 +366,8 @@ export const en = {
     "filters.moreCount": "More filters ({n})",
     "smart.how": "Condition",
     "smart.rangeHint": "A range: fill in “from”, “to” or both.",
+    "lyrics.fullScreen": "Full screen",
+    "lyrics.short": "Lyrics",
+    "lyrics.none": "No lyrics for this track yet.",
+    "lyrics.playToFollow": "Play the track to follow the lyrics along with the music.",
 };

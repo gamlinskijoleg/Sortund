@@ -236,6 +236,7 @@ async def execute_analysis_pipeline(
         language_confidence=language_conf,
         lyrics=lyrics.text,
         lyrics_source=lyrics.source,
+        synced_lyrics=lyrics.synced,
         themes=themes,
         bpm=dsp.bpm,
         key=dsp.key,

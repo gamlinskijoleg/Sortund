@@ -33,6 +33,14 @@ class LyricsResult:
     source: Optional[str]  # "lrclib" | "whisper" | None
     language: Optional[str]  # ISO 639-1 code
     language_confidence: float
+    # LRC text with "[mm:ss.xx]" line timestamps (LRCLIB only) for lyrics that follow playback.
+    synced: Optional[str] = None
+
+
+@dataclass
+class LrclibLyrics:
+    text: str  # "" marks an instrumental track
+    synced: Optional[str] = None
 
 
 def _strip_lrc(text: str) -> str:
@@ -57,17 +65,33 @@ def _same_artist(wanted: str, found: str) -> bool:
     return any(_norm(part) == target for part in _ARTIST_SEPARATORS.split(found or ""))
 
 
-def pick_lyrics(results: Any, artist: str, require_artist: bool) -> Optional[str]:
-    """First usable lyrics in LRCLIB results; "" marks an instrumental track."""
+def _item_lyrics(item: dict) -> Optional[LrclibLyrics]:
+    if item.get("instrumental"):
+        return LrclibLyrics("")
+    synced = (item.get("syncedLyrics") or "").strip() or None
+    if synced and not _LRC_TIMESTAMP_RE.search(synced):
+        synced = None
+    text = item.get("plainLyrics") or (synced and _strip_lrc(synced))
+    if text:
+        return LrclibLyrics(text.strip(), synced)
+    return None
+
+
+def pick_lrclib(results: Any, artist: str, require_artist: bool) -> Optional[LrclibLyrics]:
+    """First usable LRCLIB result: plain text plus the time-synced version when it exists."""
     for item in results or []:
         if require_artist and not _same_artist(artist, item.get("artistName") or ""):
             continue
-        if item.get("instrumental"):
-            return ""
-        text = item.get("plainLyrics") or (item.get("syncedLyrics") and _strip_lrc(item["syncedLyrics"]))
-        if text:
-            return text.strip()
+        found = _item_lyrics(item)
+        if found is not None:
+            return found
     return None
+
+
+def pick_lyrics(results: Any, artist: str, require_artist: bool) -> Optional[str]:
+    """First usable lyrics text in LRCLIB results; "" marks an instrumental track."""
+    found = pick_lrclib(results, artist, require_artist)
+    return found.text if found else None
 
 
 async def _lrclib_search(session: aiohttp.ClientSession, params: dict) -> Any:
@@ -77,7 +101,7 @@ async def _lrclib_search(session: aiohttp.ClientSession, params: dict) -> Any:
         return await response.json()
 
 
-async def fetch_lyrics_lrclib(artist: str, title: str) -> Optional[str]:
+async def fetch_lyrics_lrclib(artist: str, title: str) -> Optional[LrclibLyrics]:
     """Published lyrics from LRCLIB.
 
     The field search needs the title exactly as stored, which fails for songs listed under their
@@ -91,11 +115,11 @@ async def fetch_lyrics_lrclib(artist: str, title: str) -> Optional[str]:
         headers = {"User-Agent": "Sortund/1.0 (music tagging)"}
         async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
             results = await _lrclib_search(session, {"artist_name": artist, "track_name": title})
-            text = pick_lyrics(results, artist, require_artist=False)
-            if text is None:
+            found = pick_lrclib(results, artist, require_artist=False)
+            if found is None:
                 results = await _lrclib_search(session, {"q": f"{artist} {title}"})
-                text = pick_lyrics(results, artist, require_artist=True)
-            return text
+                found = pick_lrclib(results, artist, require_artist=True)
+            return found
     except Exception as e:
         logger.warning(f"LRCLIB lookup failed: {e}")
     return None
@@ -157,16 +181,18 @@ async def get_lyrics(artist: str, title: str, y: np.ndarray, has_vocals: bool) -
     if not has_vocals:
         return LyricsResult(None, None, None, 0.0)
 
-    text = await fetch_lyrics_lrclib(artist, title)
+    found = await fetch_lyrics_lrclib(artist, title)
+    text = found.text if found else None
+    synced = found.synced if found else None
     if text:
         language, confidence = detect_text_language(text)
         if language:
-            return LyricsResult(text, "lrclib", language, confidence)
+            return LyricsResult(text, "lrclib", language, confidence, synced)
 
     transcript, whisper_lang, whisper_conf = await asyncio.to_thread(transcribe_vocals, y)
     if text:
         # Lyrics found, but text language detection failed — rely on Whisper's language only.
-        return LyricsResult(text, "lrclib", whisper_lang, whisper_conf)
+        return LyricsResult(text, "lrclib", whisper_lang, whisper_conf, synced)
     # Whisper's audio-based language identification is far more reliable than text detection on a
     # short, noisy transcript, so it is used as is — but only when it is reasonably confident.
     if whisper_conf < MIN_WHISPER_LANGUAGE_CONFIDENCE:

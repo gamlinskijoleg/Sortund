@@ -29,11 +29,15 @@ async def test_lrclib_lyrics_used_first(mocker):
     mocker.patch(
         "app.services.lyrics.fetch_lyrics_lrclib",
         new_callable=AsyncMock,
-        return_value="I will always love you and I will never leave you alone tonight",
+        return_value=lyrics.LrclibLyrics(
+            "I will always love you and I will never leave you alone tonight",
+            "[00:01.00] I will always love you\n[00:04.00] and I will never leave you alone tonight",
+        ),
     )
     whisper = mocker.patch("app.services.lyrics.transcribe_vocals")
     result = await get_lyrics("A", "T", np.zeros(10, np.float32), has_vocals=True)
     assert result.source == "lrclib" and result.language == "en"
+    assert result.synced.startswith("[00:01.00]")
     whisper.assert_not_called()
 
 
@@ -80,5 +84,14 @@ async def test_free_text_search_used_when_field_search_finds_nothing(mocker):
         new_callable=AsyncMock,
         side_effect=[[], [{"artistName": "Ado", "trackName": "シャルル", "plainLyrics": "full text"}]],
     )
-    assert await lyrics.fetch_lyrics_lrclib("Ado", "Charles") == "full text"
+    found = await lyrics.fetch_lyrics_lrclib("Ado", "Charles")
+    assert found.text == "full text" and found.synced is None
     assert search.await_args_list[1].args[1] == {"q": "Ado Charles"}
+
+
+def test_synced_lyrics_kept_next_to_plain_text():
+    item = {"artistName": "Muse", "plainLyrics": "Far away", "syncedLyrics": "[00:12.30] Far away\n"}
+    found = lyrics.pick_lrclib([item], "Muse", True)
+    assert found.text == "Far away" and found.synced == "[00:12.30] Far away"
+    # Text without timestamps is not a synced version.
+    assert lyrics.pick_lrclib([{"plainLyrics": "x", "syncedLyrics": "x"}], "", False).synced is None

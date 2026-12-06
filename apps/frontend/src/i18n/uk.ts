@@ -369,4 +369,8 @@ export const uk: Record<keyof typeof en, string> = {
     "filters.moreCount": "Більше фільтрів ({n})",
     "smart.how": "Умова",
     "smart.rangeHint": "Діапазон: заповніть «від», «до» або обидва.",
+    "lyrics.fullScreen": "На весь екран",
+    "lyrics.short": "Текст",
+    "lyrics.none": "Для цього треку тексту поки немає.",
+    "lyrics.playToFollow": "Увімкніть трек, щоб текст рухався разом із музикою.",
 };

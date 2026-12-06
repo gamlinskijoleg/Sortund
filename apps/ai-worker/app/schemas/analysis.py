@@ -65,6 +65,8 @@ class AnalyzeResult(BaseModel):
     language_confidence: Optional[float] = None
     lyrics: Optional[str] = None
     lyrics_source: Optional[str] = None
+    # LRC with line timestamps when the published lyrics are time-synced (LRCLIB).
+    synced_lyrics: Optional[str] = None
     themes: List[LabelScore] = Field(default_factory=list)
     bpm: Optional[float] = None
     key: Optional[str] = None

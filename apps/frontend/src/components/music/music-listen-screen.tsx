@@ -475,6 +475,16 @@ export default function MusicListenScreen() {
                         onPress={() => setQueueOpen(true)}
                     />
                     <BottomAction
+                        icon="text-box-outline"
+                        label={t("lyrics.short")}
+                        onPress={() =>
+                            router.push({
+                                pathname: "/lyrics/[assetId]",
+                                params: { assetId: activeTrack.assetId },
+                            })
+                        }
+                    />
+                    <BottomAction
                         icon="waveform"
                         label={t("track.similarShort")}
                         onPress={() =>

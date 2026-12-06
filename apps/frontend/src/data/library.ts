@@ -158,6 +158,7 @@ export function applyAnalysisResult(
         vocal: result.vocal ?? undefined,
         lyrics: result.lyrics ?? undefined,
         lyricsSource: result.lyrics_source ?? undefined,
+        syncedLyrics: result.synced_lyrics ?? undefined,
         tagDetails,
         isAnalyzed: true,
         analysisStatus: "done",

@@ -44,6 +44,8 @@ export type AnalysisResult = {
     language_confidence: number | null;
     lyrics: string | null;
     lyrics_source: string | null;
+    /** LRC with line timestamps; missing in results cached before it was added. */
+    synced_lyrics?: string | null;
     themes: LabelScore[];
     bpm: number | null;
     key: string | null;

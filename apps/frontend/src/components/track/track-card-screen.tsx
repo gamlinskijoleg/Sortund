@@ -477,17 +477,42 @@ export default function TrackCardScreen() {
                             >
                                 {lyrics}
                             </Text>
-                            {lyrics.split("\n").length > 6 && (
+                            <View style={styles.lyricsActions}>
+                                {lyrics.split("\n").length > 6 && (
+                                    <Pressable
+                                        accessibilityRole="button"
+                                        onPress={() => setLyricsOpen(!lyricsOpen)}
+                                        hitSlop={8}
+                                    >
+                                        <Text style={{ color: theme.text, fontWeight: "600" }}>
+                                            {t(
+                                                lyricsOpen ? "track.lyricsLess" : "track.lyricsMore"
+                                            )}
+                                        </Text>
+                                    </Pressable>
+                                )}
+                                <View style={{ flex: 1 }} />
                                 <Pressable
                                     accessibilityRole="button"
-                                    onPress={() => setLyricsOpen(!lyricsOpen)}
+                                    onPress={() =>
+                                        router.push({
+                                            pathname: "/lyrics/[assetId]",
+                                            params: { assetId: track.assetId },
+                                        })
+                                    }
                                     hitSlop={8}
+                                    style={styles.inline}
                                 >
+                                    <MaterialCommunityIcons
+                                        name="arrow-expand"
+                                        size={16}
+                                        color={theme.text}
+                                    />
                                     <Text style={{ color: theme.text, fontWeight: "600" }}>
-                                        {t(lyricsOpen ? "track.lyricsLess" : "track.lyricsMore")}
+                                        {t("lyrics.fullScreen")}
                                     </Text>
                                 </Pressable>
-                            )}
+                            </View>
                         </Card>
                     </Section>
                 )}
@@ -586,4 +611,6 @@ const styles = StyleSheet.create({
     tagRow: { flexDirection: "row", alignItems: "center", gap: 10, height: 28 },
     percent: { width: 38, textAlign: "right", fontSize: 12, fontVariant: ["tabular-nums"] },
     wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    lyricsActions: { flexDirection: "row", alignItems: "center", gap: 12 },
+    inline: { flexDirection: "row", alignItems: "center", gap: 6 },
 });

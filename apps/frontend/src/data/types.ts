@@ -72,7 +72,7 @@ export type MusicTrack = {
  * Fields that can be written to a stored track. The lyrics are stored too, but they are not part of
  * `MusicTrack`: the in-memory library leaves them out (see `getLyrics` in db.ts).
  */
-export type TrackChanges = Partial<MusicTrack> & { lyrics?: string };
+export type TrackChanges = Partial<MusicTrack> & { lyrics?: string; syncedLyrics?: string };
 
 export type SortKey = "title" | "artist" | "year" | "addedAt" | "bpm";
 export type SortDir = "asc" | "desc";

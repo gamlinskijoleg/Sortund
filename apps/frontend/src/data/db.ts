@@ -80,6 +80,8 @@ const MIGRATIONS: string[] = [
     // v5 — a missing artist is stored empty (shown translated) instead of the English placeholder;
     // syncKey() still maps it to the old key, which the server data is keyed by.
     `UPDATE tracks SET artist = NULL WHERE artist = 'Unknown Artist';`,
+    // v6 — time-synced lyrics (LRC from LRCLIB) for the full-screen lyrics view
+    `ALTER TABLE tracks ADD COLUMN syncedLyrics TEXT;`,
 ];
 
 let initialized = false;
@@ -165,6 +167,7 @@ type TrackRow = {
     userUpdatedAt: number | null;
     contentHash: string | null;
     lyricsSource: string | null;
+    syncedLyrics: string | null;
 };
 
 function parseJson<T>(value: string | null): T | undefined {
@@ -224,6 +227,7 @@ const TRACK_COLUMNS = new Set(
         userUpdatedAt: true,
         contentHash: true,
         lyricsSource: true,
+        syncedLyrics: true,
     } satisfies Record<keyof TrackRow, true>)
 );
 
@@ -231,8 +235,10 @@ const TRACK_COLUMNS = new Set(
  * Columns of the in-memory library. The lyrics (kilobytes per analysed track) are only shown in the
  * track card, so they are loaded on demand instead of with every refresh of the whole library.
  */
-type ListRow = Omit<TrackRow, "lyrics">;
-const LIST_COLUMNS = [...TRACK_COLUMNS].filter((c) => c !== "lyrics").join(", ");
+type ListRow = Omit<TrackRow, "lyrics" | "syncedLyrics">;
+const LIST_COLUMNS = [...TRACK_COLUMNS]
+    .filter((c) => c !== "lyrics" && c !== "syncedLyrics")
+    .join(", ");
 
 /** Ids per statement for `IN (...)` lists, well below SQLite's limit on bound parameters. */
 const ID_CHUNK = 500;
@@ -329,6 +335,16 @@ export function getLyrics(track: Pick<MusicTrack, "assetId">): string | undefine
         track.assetId
     );
     return row?.lyrics ?? undefined;
+}
+
+/** Time-synced lyrics (LRC) of a track, read on demand like `getLyrics`. */
+export function getSyncedLyrics(track: Pick<MusicTrack, "assetId">): string | undefined {
+    initDatabase();
+    const row = db.getFirstSync<{ syncedLyrics: string | null }>(
+        "SELECT syncedLyrics FROM tracks WHERE assetId = ?",
+        track.assetId
+    );
+    return row?.syncedLyrics ?? undefined;
 }
 
 /**
