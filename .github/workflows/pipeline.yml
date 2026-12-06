@@ -24,7 +24,7 @@ on:
                 default: all
 
 # PRs: a new push cancels the previous run. main: every commit gets its own run (deploy jobs below
-# have their own queues).
+# share one queue, so two deploys never run on the server at the same time).
 concurrency:
     group: pipeline-${{ github.event.pull_request.number || github.sha }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -291,7 +291,9 @@ jobs:
         needs: [ci, backend-build]
         runs-on: ubuntu-latest
         concurrency:
-            group: deploy-backend
+            # Shared with worker-deploy: both deploy to one server, and one job's `docker image prune`
+            # must not run while the other is still pulling its image.
+            group: deploy-server
             cancel-in-progress: false
         steps:
             - name: Connect to Tailscale
@@ -414,7 +416,7 @@ jobs:
         needs: [ci, worker-build]
         runs-on: ubuntu-latest
         concurrency:
-            group: deploy-ai-worker
+            group: deploy-server
             cancel-in-progress: false
         steps:
             - name: Connect to Tailscale
