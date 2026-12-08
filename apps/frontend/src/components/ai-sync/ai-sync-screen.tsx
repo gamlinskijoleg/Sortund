@@ -3,6 +3,7 @@ import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
     ActivityIndicator,
+    BackHandler,
     FlatList,
     Pressable,
     ScrollView,
@@ -10,7 +11,14 @@ import {
     Text,
     View,
 } from "react-native";
-import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
+import Animated, {
+    Easing,
+    FadeInDown,
+    FadeOutDown,
+    useAnimatedStyle,
+    useSharedValue,
+    withTiming,
+} from "react-native-reanimated";
 import { AppScreen } from "../app-screen";
 import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
 import {
@@ -68,20 +76,42 @@ function StatusIcon({ status }: { status: AnalysisStatus }) {
     );
 }
 
-function Check({ on }: { on: boolean }) {
+const CHECK_SLOT = 34; // check (22) + the row's gap (12)
+
+/**
+ * Selection check that slides in from the left and pushes the row content aside. It is always
+ * mounted so that switching selection mode animates the rows already on screen.
+ */
+function Check({ on, visible }: { on: boolean; visible: boolean }) {
     const theme = useAppTheme();
+    const progress = useSharedValue(visible ? 1 : 0);
+    useEffect(() => {
+        progress.value = withTiming(visible ? 1 : 0, {
+            duration: 220,
+            easing: Easing.out(Easing.cubic),
+        });
+    }, [visible, progress]);
+    const slot = useAnimatedStyle(() => ({ width: progress.value * CHECK_SLOT }));
+    const mark = useAnimatedStyle(() => ({
+        opacity: progress.value,
+        transform: [{ translateX: (progress.value - 1) * CHECK_SLOT }],
+    }));
     return (
-        <View
-            style={[
-                styles.check,
-                {
-                    borderColor: on ? theme.accent : theme.textSubtle,
-                    backgroundColor: on ? theme.accent : "transparent",
-                },
-            ]}
-        >
-            {on && <MaterialCommunityIcons name="check" size={14} color={theme.inverseText} />}
-        </View>
+        // The negative margin cancels the row gap while the slot is collapsed.
+        <Animated.View style={[styles.checkSlot, slot]}>
+            <Animated.View
+                style={[
+                    styles.check,
+                    {
+                        borderColor: on ? theme.accent : theme.textSubtle,
+                        backgroundColor: on ? theme.accent : "transparent",
+                    },
+                    mark,
+                ]}
+            >
+                {on && <MaterialCommunityIcons name="check" size={14} color={theme.inverseText} />}
+            </Animated.View>
+        </Animated.View>
     );
 }
 
@@ -118,6 +148,17 @@ export default function AiAnalyzeScreen() {
         setChromeHidden(selecting);
         return () => setChromeHidden(false);
     }, [selecting, setChromeHidden]);
+
+    // Back (button or gesture) leaves selection mode instead of leaving the screen / the app.
+    useEffect(() => {
+        if (!selecting) return;
+        const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+            setSelecting(false);
+            setSelected(new Set());
+            return true;
+        });
+        return () => sub.remove();
+    }, [selecting]);
 
     useFocusEffect(
         useCallback(() => {
@@ -392,7 +433,10 @@ export default function AiAnalyzeScreen() {
                                 : undefined
                         }
                         leadingSlot={
-                            selecting ? <Check on={selected.has(item.assetId)} /> : undefined
+                            <Check
+                                on={selecting && selected.has(item.assetId)}
+                                visible={selecting}
+                            />
                         }
                         onPress={() => (selecting ? toggle(item.assetId) : openTrack(item.assetId))}
                         onLongPress={() => {
@@ -479,6 +523,7 @@ const styles = StyleSheet.create({
     usageHead: { flexDirection: "row", alignItems: "center", gap: 6 },
     allDone: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8, height: 44 },
     status: { width: 40, alignItems: "center", justifyContent: "center" },
+    checkSlot: { height: 22, marginRight: -12, overflow: "hidden" },
     check: {
         width: 22,
         height: 22,
