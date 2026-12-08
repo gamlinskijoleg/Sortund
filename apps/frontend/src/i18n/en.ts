@@ -241,7 +241,6 @@ export const en = {
     "update.current": "Version {version}",
 
     "player.nowPlaying": "Now playing",
-    "player.empty": "Nothing is playing.",
     "player.shuffle": "Shuffle",
 
     "common.close": "Close",
@@ -278,6 +277,7 @@ export const en = {
     "player.repeatOne": "Repeat track",
     "player.position": "Playback position",
     "player.openHint": "Opens the player",
+    "player.collapse": "Collapse player",
     "library.create": "Create or import",
     "library.recentNone": "Nothing yet",
     "library.playlist": "Playlist",

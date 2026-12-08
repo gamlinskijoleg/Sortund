@@ -42,6 +42,7 @@ import { useT, useValueLabel, type TranslationKey } from "../../i18n";
 import { useAppTheme } from "../../theme/app-theme";
 import { playQueue } from "../../player/play-queue";
 import { useBottomSpace } from "../music/mini-player";
+import { openPlayer } from "../../navigation/routes";
 
 const CATEGORY_TITLES: Partial<Record<TagCategory, TranslationKey>> = {
     genre: "track.genre",
@@ -215,7 +216,7 @@ export default function TrackCardScreen() {
         // A hidden duplicate is not in the library list, so it plays on its own.
         if (index < 0) playQueue([track], 0);
         else playQueue(library, index);
-        router.push({ pathname: "/listen", params: { assetId: track.assetId } });
+        openPlayer();
     };
 
     const fileInfo: [string, string | undefined][] = [

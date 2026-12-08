@@ -50,9 +50,10 @@ wait-bundle)
     sleep 3
     ;;
 metro-restart)
-    pid=$(netstat -ano | grep -E ':8081 .*LISTENING' | awk '{print $NF}' | head -1)
-    [ -n "$pid" ] && taskkill //F //T //PID "$pid" >/dev/null 2>&1
+    # taskkill from Git Bash silently fails on Metro's node.exe; Stop-Process works.
+    powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8081 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id \$_.OwningProcess -Force }"
     sleep 2
+    if netstat -ano | grep -qE ':8081 .*LISTENING'; then echo "port 8081 still busy"; exit 1; fi
     root="$(cd "$(dirname "$0")/../../../.." && pwd)"
     (cd "$root/apps/frontend" && CI=1 nohup npx expo start --dev-client --port 8081 --clear >"$OUT/metro.log" 2>&1 &) >/dev/null 2>&1 </dev/null
     for i in $(seq 1 60); do curl -s -m 3 -o /dev/null http://127.0.0.1:8081/status && break; sleep 2; done

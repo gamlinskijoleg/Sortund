@@ -34,7 +34,7 @@ import { Chip, EmptyState, IconButton, ProfileButton, ScreenTitle } from "../ui/
 import { PlayRow } from "../shared/play-row";
 import { useBottomSpace } from "./mini-player";
 import { playQueue } from "../../player/play-queue";
-import { openTrack } from "../../navigation/routes";
+import { openPlayer, openTrack } from "../../navigation/routes";
 import { useTrackMenu } from "../shared/track-menu";
 
 /** Library browser: search, filters and sorting run locally and work offline (REQ 35–37). */
@@ -208,7 +208,7 @@ export default function MusicHomeScreen() {
                         track={item}
                         onPress={() => {
                             playQueue(visible, index);
-                            router.push({ pathname: "/listen", params: { assetId: item.assetId } });
+                            openPlayer();
                         }}
                         onLongPress={() => openTrack(item.assetId)}
                         onMore={(y) => trackMenu.open(item, y)}

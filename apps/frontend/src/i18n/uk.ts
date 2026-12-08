@@ -243,7 +243,6 @@ export const uk: Record<keyof typeof en, string> = {
     "update.current": "Версія {version}",
 
     "player.nowPlaying": "Зараз грає",
-    "player.empty": "Нічого не відтворюється.",
     "player.shuffle": "Перемішування",
 
     "common.close": "Закрити",
@@ -280,6 +279,7 @@ export const uk: Record<keyof typeof en, string> = {
     "player.repeatOne": "Повтор треку",
     "player.position": "Позиція відтворення",
     "player.openHint": "Відкриває програвач",
+    "player.collapse": "Згорнути програвач",
     "library.create": "Створити або імпортувати",
     "library.recentNone": "Поки нічого",
     "library.playlist": "Плейлист",

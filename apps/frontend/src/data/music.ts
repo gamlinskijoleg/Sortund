@@ -45,10 +45,6 @@ function isSupportedFile(filename: string): boolean {
     );
 }
 
-export function createListenRoute(track: MusicTrack) {
-    return { pathname: "/listen" as const, params: { assetId: track.assetId } };
-}
-
 export function colorFromName(value: string) {
     let hash = 0;
     for (let index = 0; index < value.length; index += 1) {

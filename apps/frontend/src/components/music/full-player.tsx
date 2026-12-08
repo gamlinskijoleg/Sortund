@@ -323,7 +323,11 @@ function QueueSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
     );
 }
 
-export default function MusicListenScreen() {
+/**
+ * Content of the expanded player. It is shown by `PlayerSheet` over whatever screen is open, so
+ * anything that opens another screen collapses the player first (`go`).
+ */
+export function FullPlayer({ onClose }: { onClose: () => void }) {
     const theme = useAppTheme();
     const t = useT();
     const label = useValueLabel();
@@ -338,21 +342,12 @@ export default function MusicListenScreen() {
     const [playlistOpen, setPlaylistOpen] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
 
-    if (!activeTrack || !player) {
-        return (
-            <AppScreen>
-                <View style={{ paddingHorizontal: 8 }}>
-                    <IconButton
-                        icon="chevron-down"
-                        size={28}
-                        label={t("common.back")}
-                        onPress={() => router.back()}
-                    />
-                </View>
-                <EmptyState icon="music-note-off" text={t("player.empty")} />
-            </AppScreen>
-        );
-    }
+    if (!activeTrack || !player) return null;
+
+    const go = (open: () => void) => {
+        onClose();
+        open();
+    };
 
     const artSize = Math.min(width - 48, 380);
     const tags = [
@@ -375,8 +370,8 @@ export default function MusicListenScreen() {
                 <IconButton
                     icon="chevron-down"
                     size={30}
-                    label={t("common.back")}
-                    onPress={() => router.back()}
+                    label={t("player.collapse")}
+                    onPress={onClose}
                 />
                 <View style={{ flex: 1, alignItems: "center" }}>
                     <Text style={{ color: theme.textSubtle, fontSize: 12 }}>
@@ -480,20 +475,24 @@ export default function MusicListenScreen() {
                         icon="text-box-outline"
                         label={t("lyrics.short")}
                         onPress={() =>
-                            router.push({
-                                pathname: "/lyrics/[assetId]",
-                                params: { assetId: activeTrack.assetId },
-                            })
+                            go(() =>
+                                router.push({
+                                    pathname: "/lyrics/[assetId]",
+                                    params: { assetId: activeTrack.assetId },
+                                })
+                            )
                         }
                     />
                     <BottomAction
                         icon="waveform"
                         label={t("track.similarShort")}
                         onPress={() =>
-                            router.push({
-                                pathname: "/similar/[assetId]",
-                                params: { assetId: activeTrack.assetId },
-                            })
+                            go(() =>
+                                router.push({
+                                    pathname: "/similar/[assetId]",
+                                    params: { assetId: activeTrack.assetId },
+                                })
+                            )
                         }
                     />
                     <BottomAction
@@ -504,7 +503,7 @@ export default function MusicListenScreen() {
                     <BottomAction
                         icon="information-outline"
                         label={t("track.about")}
-                        onPress={() => openTrack(activeTrack.assetId)}
+                        onPress={() => go(() => openTrack(activeTrack.assetId))}
                     />
                 </View>
             </View>
@@ -518,10 +517,12 @@ export default function MusicListenScreen() {
                         icon: "pencil-outline",
                         label: t("track.fix"),
                         onPress: () =>
-                            router.push({
-                                pathname: "/track/edit/[assetId]",
-                                params: { assetId: activeTrack.assetId },
-                            }),
+                            go(() =>
+                                router.push({
+                                    pathname: "/track/edit/[assetId]",
+                                    params: { assetId: activeTrack.assetId },
+                                })
+                            ),
                     },
                     {
                         icon: "tag-outline",

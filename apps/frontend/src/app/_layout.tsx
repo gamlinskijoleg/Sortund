@@ -7,6 +7,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { MusicBottomNav } from "../components/music/music-bottom-nav";
 import { MiniPlayer } from "../components/music/mini-player";
+import { PlayerSheet } from "../components/music/player-sheet";
 import { initPlayer } from "../player/music-player";
 import { initDatabase } from "../data/db";
 import { onLibraryScanned, startLibrarySync } from "../data/music";
@@ -68,6 +69,7 @@ export default function RootLayout() {
                 />
                 <MiniPlayer />
                 <MusicBottomNav />
+                <PlayerSheet />
                 <UpdateSheet />
             </SafeAreaProvider>
         </GestureHandlerRootView>

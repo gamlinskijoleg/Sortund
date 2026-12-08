@@ -46,9 +46,13 @@ Everything runs from Git Bash. Scripts live next to this file in `scripts/`; log
   screen's dump — don't trust `tap` then. Pause first (`input keyevent KEYCODE_MEDIA_PAUSE`) or tap
   raw coordinates read off a screenshot (Read shows it scaled: multiply by the factor it reports).
 - Undo state you changed while testing (favourites, playlists, edited tags) before finishing.
-- Metro can keep serving old code for a file (seen after a file was restored with `cp`); a reload
-  doesn't help. If a change doesn't show up, `ui.sh metro-restart` (`--clear`, ~1 min), then re-check.
-  Verify on the device (dump bounds / screenshot); `curl`-ing a bundle URL is not the app's bundle.
+- Metro can keep serving old code (its file watcher missed a change; a reload doesn't help). If a
+  change doesn't show up, `ui.sh metro-restart` (`--clear`, ~1 min). Check that it really
+  restarted: `grep "Port 8081 is unavailable" $OUT/metro.log` means the old Metro is still serving.
+  `taskkill` from Git Bash does not kill Metro's node.exe; the scripts use PowerShell `Stop-Process`.
+  Verify on the device (a changed label in `ui.sh dump`); `curl`-ing a bundle URL is not the app's bundle.
+- To see a drag in progress, hold it with raw touch events and take a screenshot in between:
+  `input motionevent DOWN x y; input motionevent MOVE x y2` → `ui.sh shot` → `input motionevent UP x y2`.
 - `up.sh` started with the old Metro launch line hung its caller until Metro exited; it's fixed, but
   never pipe a command that starts Metro without redirecting the background subshell.
 - Modals (`PopoverMenu`, `Sheet`) appear in the dump as normal nodes; back = `input keyevent 4`.

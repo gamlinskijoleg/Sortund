@@ -1,11 +1,14 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useAudioPlayerStatus, type AudioPlayer } from "expo-audio";
-import { router, usePathname } from "expo-router";
+import { usePathname } from "expo-router";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT } from "../../i18n";
+import { openPlayer } from "../../navigation/routes";
 import { artistLabel } from "../../library/track-utils";
 import { togglePlayback } from "../../player/music-player";
 import { usePlayerStore } from "../../store/usePlayerStore";
@@ -97,6 +100,14 @@ export function MiniPlayer() {
     const player = usePlayerStore((s) => s.playerInstance);
     const visible = useMiniPlayerVisible();
 
+    // Swiping the bar up expands it, like tapping it.
+    const swipeUp = Gesture.Pan()
+        .activeOffsetY(-10)
+        .failOffsetX([-20, 20])
+        .onEnd((e) => {
+            if (e.translationY < -20) scheduleOnRN(openPlayer);
+        });
+
     if (!track || !player || !visible) return null;
 
     return (
@@ -105,33 +116,35 @@ export function MiniPlayer() {
             exiting={FadeOutDown.duration(200)}
             style={[styles.wrap, { bottom: NAV_HEIGHT + insets.bottom + GAP }]}
         >
-            <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${track.title}, ${artistLabel(track, t)}`}
-                accessibilityHint={t("player.openHint")}
-                onPress={() => router.push("/listen")}
-                style={({ pressed }) => [
-                    styles.bar,
-                    {
-                        backgroundColor: theme.elevated,
-                        borderColor: theme.border,
-                        shadowColor: theme.shadow,
-                    },
-                    pressed && { transform: [{ scale: 0.98 }] },
-                ]}
-            >
-                <Cover uri={track.artwork} size={40} />
-                <View style={{ flex: 1 }}>
-                    <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
-                        {track.title}
-                    </Text>
-                    <Text style={[styles.artist, { color: theme.textMuted }]} numberOfLines={1}>
-                        {artistLabel(track, t)}
-                    </Text>
-                </View>
-                <Controls player={player} />
-                <Progress player={player} />
-            </Pressable>
+            <GestureDetector gesture={swipeUp}>
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${track.title}, ${artistLabel(track, t)}`}
+                    accessibilityHint={t("player.openHint")}
+                    onPress={openPlayer}
+                    style={({ pressed }) => [
+                        styles.bar,
+                        {
+                            backgroundColor: theme.elevated,
+                            borderColor: theme.border,
+                            shadowColor: theme.shadow,
+                        },
+                        pressed && { transform: [{ scale: 0.98 }] },
+                    ]}
+                >
+                    <Cover uri={track.artwork} size={40} />
+                    <View style={{ flex: 1 }}>
+                        <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
+                            {track.title}
+                        </Text>
+                        <Text style={[styles.artist, { color: theme.textMuted }]} numberOfLines={1}>
+                            {artistLabel(track, t)}
+                        </Text>
+                    </View>
+                    <Controls player={player} />
+                    <Progress player={player} />
+                </Pressable>
+            </GestureDetector>
         </Animated.View>
     );
 }

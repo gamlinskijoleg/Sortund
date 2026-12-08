@@ -5,7 +5,7 @@ import { AppScreen } from "../app-screen";
 import { TrackListItem } from "../shared/track-list-item";
 import { AppButton, Cover, EmptyState, Notice, TopBar } from "../ui/primitives";
 import { useBottomSpace } from "../music/mini-player";
-import { openTrack } from "../../navigation/routes";
+import { openPlayer, openTrack } from "../../navigation/routes";
 import { playQueue } from "../../player/play-queue";
 import { analysisApi } from "../../api/endpoints";
 import { useT, type TranslationKey } from "../../i18n";
@@ -127,7 +127,7 @@ export default function SimilarScreen() {
                         onPress={() => {
                             // REQ 57: one action builds a queue from the similar tracks
                             playQueue(source ? [source, ...queue] : queue, 0, false);
-                            router.push("/listen");
+                            openPlayer();
                         }}
                     />
                     <Text style={{ color: theme.textSubtle, fontSize: 13 }}>
