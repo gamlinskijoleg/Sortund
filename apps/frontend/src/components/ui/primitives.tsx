@@ -1,10 +1,12 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import React, { useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
+    Keyboard,
     Modal,
+    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -12,6 +14,7 @@ import {
     TextInput,
     useWindowDimensions,
     View,
+    type ScrollViewInstance,
     type StyleProp,
     type TextInputProps,
     type ViewStyle,
@@ -339,6 +342,25 @@ export function Notice({
     );
 }
 
+/** Height of the on-screen keyboard (0 when hidden). */
+function useKeyboardHeight() {
+    const [height, setHeight] = useState(0);
+    useEffect(() => {
+        const ios = Platform.OS === "ios";
+        const show = Keyboard.addListener(ios ? "keyboardWillShow" : "keyboardDidShow", (e) =>
+            setHeight(e.endCoordinates.height)
+        );
+        const hide = Keyboard.addListener(ios ? "keyboardWillHide" : "keyboardDidHide", () =>
+            setHeight(0)
+        );
+        return () => {
+            show.remove();
+            hide.remove();
+        };
+    }, []);
+    return height;
+}
+
 /**
  * Bottom sheet built on the native Modal. Its height follows the screen, not a fixed number.
  * `tall` opens it at a fixed 85 % of the screen: content that expands inside (accordions) then
@@ -368,7 +390,35 @@ export function Sheet({
     const t = useT();
     const insets = useSafeAreaInsets();
     const { height: screenHeight } = useWindowDimensions();
-    const sheetHeight = tall ? Math.round(screenHeight * 0.85) : undefined;
+    const keyboardRaw = useKeyboardHeight();
+    // Android reports the keyboard height without the navigation bar below it; iOS includes it.
+    const keyboard =
+        keyboardRaw && Platform.OS === "android" ? keyboardRaw + insets.bottom : keyboardRaw;
+    const scrollRef = useRef<ScrollViewInstance>(null);
+    // The Modal window is not resized by the keyboard (edge-to-edge), so the sheet lifts its
+    // content with a bottom padding of the keyboard height. Height limits include that padding,
+    // so the content area shrinks to the space left above the keyboard.
+    const maxSheetHeight = screenHeight - insets.top - 12;
+    const sheetHeight = tall
+        ? Math.min(Math.round(screenHeight * 0.85) + keyboard, maxSheetHeight)
+        : undefined;
+
+    // Once the sheet has shrunk, bring the focused field back into view.
+    useEffect(() => {
+        if (!keyboard || !scroll) return;
+        const timer = setTimeout(() => {
+            const input = TextInput.State.currentlyFocusedInput();
+            const content = scrollRef.current?.getInnerViewRef();
+            if (!input || !content) return;
+            input.measureLayout(
+                content,
+                (_x, y) => scrollRef.current?.scrollTo({ y: Math.max(0, y - 48), animated: true }),
+                () => undefined
+            );
+        }, 80);
+        return () => clearTimeout(timer);
+    }, [keyboard, scroll]);
+
     return (
         <Modal
             visible={visible}
@@ -387,9 +437,10 @@ export function Sheet({
                     styles.sheet,
                     {
                         backgroundColor: theme.elevated,
-                        paddingBottom: insets.bottom + 14,
+                        paddingBottom: (keyboard || insets.bottom) + 14,
                         borderColor: theme.border,
                         height: sheetHeight,
+                        maxHeight: maxSheetHeight,
                     },
                 ]}
             >
@@ -405,9 +456,14 @@ export function Sheet({
                 </View>
                 {scroll ? (
                     <ScrollView
+                        ref={scrollRef}
                         showsVerticalScrollIndicator={false}
                         showsHorizontalScrollIndicator={false}
-                        style={tall ? { flex: 1 } : { maxHeight: Math.round(screenHeight * 0.62) }}
+                        style={
+                            tall
+                                ? { flex: 1 }
+                                : { maxHeight: Math.round(screenHeight * 0.62), flexShrink: 1 }
+                        }
                         contentContainerStyle={{ paddingBottom: 8 }}
                         keyboardShouldPersistTaps="handled"
                     >
