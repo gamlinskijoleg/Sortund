@@ -3,11 +3,9 @@
 AudioSet indices refer to the 527 outputs of the AST audio tagger (see ``AUDIO_LABELS`` in constants.py).
 """
 
-from typing import Dict, List, Tuple
-
 # ── Instruments ─────────────────────────────────────────────────────────────
 # Generic umbrella classes are excluded so that only concrete instruments become tags.
-INSTRUMENT_INDICES: Dict[int, str] = {
+INSTRUMENT_INDICES: dict[int, str] = {
     140: "Guitar",
     141: "Electric guitar",
     142: "Bass guitar",
@@ -50,25 +48,27 @@ INSTRUMENT_INDICES: Dict[int, str] = {
 }
 
 # Children that make a parent tag redundant when both are present.
-INSTRUMENT_REDUNDANT_PARENTS: Dict[str, List[str]] = {
+INSTRUMENT_REDUNDANT_PARENTS: dict[str, list[str]] = {
     "Guitar": ["Electric guitar", "Acoustic guitar", "Bass guitar"],
     "Organ": ["Electric piano"],
 }
 
 # ── Vocals ──────────────────────────────────────────────────────────────────
-SINGING_INDICES: List[int] = [27, 28, 32, 33, 34, 35, 254, 255, 266]
+SINGING_INDICES: list[int] = [27, 28, 32, 33, 34, 35, 254, 255, 266]
 RAPPING_INDEX = 36
 MALE_SINGING_INDEX = 32
 FEMALE_SINGING_INDEX = 33
 MALE_SPEECH_INDEX = 1
 FEMALE_SPEECH_INDEX = 2
 SPEECH_INDEX = 0
+# Quiet genres that count as evidence of a calm mood.
+CALM_GENRE_INDICES: tuple[int, ...] = (246, 253, 271)  # Ambient, New-age, Lullaby
 
-VOCAL_LABELS: Tuple[str, ...] = ("male", "female", "rap", "instrumental")
+VOCAL_LABELS: tuple[str, ...] = ("male", "female", "rap", "instrumental")
 
 # ── Mood ────────────────────────────────────────────────────────────────────
 # AudioSet "music mood" classes mapped onto the app's mood vocabulary.
-MOOD_AUDIOSET: Dict[int, str] = {
+MOOD_AUDIOSET: dict[int, str] = {
     276: "happy",
     277: "happy",
     278: "sad",
@@ -80,7 +80,7 @@ MOOD_AUDIOSET: Dict[int, str] = {
 
 # Mean probability of each mood-related AudioSet class over the GTZAN dataset. Raw mood probabilities
 # are tiny (~0.01), so each class is compared with its own average instead of absolute values.
-MOOD_REFERENCE: Dict[int, float] = {
+MOOD_REFERENCE: dict[int, float] = {
     276: 0.01225,
     277: 0.00382,
     278: 0.00596,
@@ -93,10 +93,10 @@ MOOD_REFERENCE: Dict[int, float] = {
     271: 0.00414,
 }
 
-MOOD_LABELS: Tuple[str, ...] = ("energetic", "happy", "calm", "sad", "romantic", "aggressive", "dark")
+MOOD_LABELS: tuple[str, ...] = ("energetic", "happy", "calm", "sad", "romantic", "aggressive", "dark")
 
 # Hypotheses for the zero-shot text model (applied to lyrics when available).
-MOOD_TEXT_HYPOTHESES: Dict[str, str] = {
+MOOD_TEXT_HYPOTHESES: dict[str, str] = {
     "energetic": "energetic and upbeat",
     "happy": "happy and joyful",
     "calm": "calm and relaxing",
@@ -107,7 +107,7 @@ MOOD_TEXT_HYPOTHESES: Dict[str, str] = {
 }
 
 # ── Themes (from lyrics) ────────────────────────────────────────────────────
-THEME_HYPOTHESES: Dict[str, str] = {
+THEME_HYPOTHESES: dict[str, str] = {
     "love": "love and relationships",
     "heartbreak": "heartbreak and breakup",
     "party": "partying and dancing",
@@ -127,7 +127,7 @@ THEME_HYPOTHESES: Dict[str, str] = {
 
 # ── Genres for the zero-shot text prior (by artist and title) ───────────────
 # Keys must match the labels of the trained genre classifier.
-GENRE_TEXT_HYPOTHESES: Dict[str, str] = {
+GENRE_TEXT_HYPOTHESES: dict[str, str] = {
     "blues": "blues",
     "classical": "classical music",
     "country": "country music",
@@ -141,7 +141,7 @@ GENRE_TEXT_HYPOTHESES: Dict[str, str] = {
 }
 
 # Extra genre-like styles the audio tagger can spot that are outside the trained classifier's labels.
-STYLE_AUDIOSET: Dict[int, str] = {
+STYLE_AUDIOSET: dict[int, str] = {
     239: "electronic",
     240: "house",
     241: "techno",
@@ -163,4 +163,4 @@ STYLE_AUDIOSET: Dict[int, str] = {
 }
 
 # ── Musical keys ────────────────────────────────────────────────────────────
-PITCH_CLASSES: Tuple[str, ...] = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+PITCH_CLASSES: tuple[str, ...] = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")

@@ -1,5 +1,7 @@
-import pytest
 from unittest.mock import AsyncMock
+
+import pytest
+
 from app.services.youtube import fetch_and_validate_youtube_metadata
 
 

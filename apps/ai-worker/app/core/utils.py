@@ -1,28 +1,8 @@
-import os
 import re
-from typing import Tuple
+from pathlib import Path
 
 UNDERSCORE_DASH_PATTERN = re.compile(r"_+-_+")
 UNDERSCORE_PATTERN = re.compile(r"_+")
-CLEANUP_PATTERNS = [
-    re.compile(
-        r"\b(?:official\s+video|official\s+audio|офіційне\s+відео|офіційний\s+кліп|lyric\s+video|music\s+video|mv|pv|lyrics)\b",
-        flags=re.IGNORECASE,
-    ),
-    re.compile(
-        r"\b(?:fanmade|fan\s+made|hq|hd|4k|audio|video|clip|кліп|відео)\b",
-        flags=re.IGNORECASE,
-    ),
-    re.compile(
-        r"[\(\[\{][^\)\]\}]*(?:video|audio|clip|кліп|відео|version|remix|edit|prod|soundtrack|lyrics)[^\)\]\}]*[\)\]\}]",
-        flags=re.IGNORECASE,
-    ),
-    re.compile(
-        r"\b(?:пдіписати|підписати|українською|кавер|ukr\s+cover|ua\s+cover)\b",
-        flags=re.IGNORECASE,
-    ),
-]
-WHITESPACE_PATTERN = re.compile(r"\s+")
 COVER_PATTERN = re.compile(
     r"\b(cover|кавер)\b",
     flags=re.IGNORECASE,
@@ -41,9 +21,7 @@ STRIP_START_PATTERN = re.compile(r"^[_\-\–\—\s]+")
 STRIP_END_PATTERN = re.compile(r"[_\-\–\—\s]+$")
 YEAR_PATTERN = re.compile(r"\b(19\d{2}|20\d{2})\b")
 
-
 WHITESPACE_RE = re.compile(r"\s+")
-SEPARATOR_RE = re.compile(r"[\s\-_–—]+")
 TRIM_RE = re.compile(r"^[\s\-_–—\|]+|[\s\-_–—\|]+$")
 
 METADATA_RE = re.compile(
@@ -74,8 +52,8 @@ def clean_trash_name_from_youtube(text: str) -> str:
     text = EMOJI_PATTERN.sub("", text)
 
     # Normalize internal separators early
-    text = re.sub(r"_+-_+", " - ", text)
-    text = re.sub(r"_+", " ", text)
+    text = UNDERSCORE_DASH_PATTERN.sub(" - ", text)
+    text = UNDERSCORE_PATTERN.sub(" ", text)
 
     # Strip metadata
     text = METADATA_RE.sub("", text)
@@ -89,13 +67,13 @@ def clean_trash_name_from_youtube(text: str) -> str:
 
 def is_cover_track(filename: str) -> bool:
     """Checks if the filename implies the track is a cover."""
-    name_without_ext = os.path.splitext(filename)[0]
+    name_without_ext = Path(filename).stem
     return bool(COVER_PATTERN.search(name_without_ext))
 
 
-def parse_filename_fallback(filename: str) -> Tuple[str, str]:
+def parse_filename_fallback(filename: str) -> tuple[str, str]:
     """Local filename parser with enhanced processing for covers and hieroglyphs"""
-    name_without_ext = os.path.splitext(filename)[0]
+    name_without_ext = Path(filename).stem
     name_cleaned = clean_trash_name_from_youtube(name_without_ext)
 
     # 1. Specific processing for covers
@@ -104,7 +82,7 @@ def parse_filename_fallback(filename: str) -> Tuple[str, str]:
         potential_title = cover_match.group(1).strip()
         potential_artist = cover_match.group(2).strip()
         potential_artist = OST_PATTERN.sub("", potential_artist).strip()
-        return ((potential_artist if potential_artist else "Unknown Artist"), potential_title)
+        return ((potential_artist or "Unknown Artist"), potential_title)
 
     # 2. Processing Japanese/round brackets ONLY AT THE VERY BEGINNING of the string (e.g. 【Ado】MIRROR)
     if BRACKET_START_PATTERN.match(name_cleaned):
@@ -132,7 +110,7 @@ def parse_filename_fallback(filename: str) -> Tuple[str, str]:
 
     # 4. If nothing matches - return the name as Title
     name_cleaned = STRIP_END_PATTERN.sub("", name_cleaned).strip()
-    return ("Unknown Artist", (name_cleaned if name_cleaned else "Unknown Title"))
+    return ("Unknown Artist", (name_cleaned or "Unknown Title"))
 
 
 def extract_year_from_filename(filename: str) -> int | None:
@@ -143,44 +121,12 @@ def extract_year_from_filename(filename: str) -> int | None:
     return None
 
 
-def get_epoch_tag_by_year(year: int) -> str:
-    """Determines the epoch (e.g. '80s', 'Early 2000s') by release year."""
-    if year < 1900:
-        return "really really REALLY old"
+_BRACKETED_RE = re.compile(r"\(.*?\)|\[.*?\]")
 
-    human_periods = {
-        0: "Early",
-        1: "Early",
-        2: "Early",
-        3: "Mid",
-        4: "Mid",
-        5: "Mid",
-        6: "Mid",
-        7: "Late",
-        8: "Late",
-        9: "Late",
-    }
 
-    last_digit = year % 10
-    period = human_periods.get(last_digit, "Mid")
+def search_title(title: str) -> str:
+    """Title for catalogue searches: drops "(Live)", "[Remastered]" and a " - suffix".
 
-    if year < 1950:
-        return "Pre-1950s"
-    elif 1950 <= year < 1960:
-        return f"{period} 50s"
-    elif 1960 <= year < 1970:
-        return f"{period} 60s"
-    elif 1970 <= year < 1980:
-        return f"{period} 70s"
-    elif 1980 <= year < 1990:
-        return f"{period} 80s"
-    elif 1990 <= year < 2000:
-        return f"{period} 90s"
-    elif 2000 <= year < 2010:
-        return f"{period} 2000s"
-    elif 2010 <= year < 2020:
-        return f"{period} 2010s"
-    elif 2020 <= year < 2030:
-        return f"{period} 2020s"
-
-    return "Modern Release"
+    Falls back to the original title when nothing is left.
+    """
+    return _BRACKETED_RE.sub("", title).strip().split(" - ")[0].strip() or title

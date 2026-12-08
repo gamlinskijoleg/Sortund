@@ -19,21 +19,54 @@ import asyncio
 import logging
 import re
 import unicodedata
-from dataclasses import dataclass
-from typing import Any, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from http import HTTPStatus
 
 import aiohttp
 
+from app.services.youtube import yt_music_client
+
 logger = logging.getLogger("sortund-ai-pipeline")
 
-Candidate = Tuple[str, str]  # (artist, title)
+Candidate = tuple[str, str]  # (artist, title)
+
+# A multi-word part matches when at least this share of its words occur in the file name.
+MIN_WORD_SHARE = 0.8
+MIN_PARTIAL_MATCH_WORDS = 2
+# Names shorter than this need both catalogues to agree on the artist.
+SHORT_NAME_WORDS = 4
+# A video title "Left - Right" may split the name only when "Left" looks like an artist name.
+MAX_VIDEO_ARTIST_WORDS = 4
+MIN_VIDEO_QUERY_WORDS = 3
+# Single-word names are not worth a video search.
+MIN_VIDEO_SEARCH_WORDS = 2
+CATALOGUE_RESULTS = 3
+MAX_PARALLEL_LOOKUPS = 4
+
+
+@dataclass
+class NameQuery:
+    """A file name to look up, with the app's own split of "Left - Right" when it has one."""
+
+    query: str
+    is_cover: bool = False
+    hint_artist: str | None = None
+    hint_title: str | None = None
+
+
+@dataclass
+class CatalogueAnswers:
+    ytm: Sequence[Candidate] = field(default_factory=list)
+    deezer: Sequence[Candidate] = field(default_factory=list)
+    videos: Sequence[str] = field(default_factory=list)
 
 
 @dataclass
 class LookupResult:
-    artist: Optional[str] = None
-    title: Optional[str] = None
-    source: Optional[str] = None  # "ytmusic" | "deezer" | "agreement" | "video"
+    artist: str | None = None
+    title: str | None = None
+    source: str | None = None  # "ytmusic" | "deezer" | "agreement" | "video"
 
 
 def norm(s: str) -> str:
@@ -62,10 +95,10 @@ def part_in(part: str, query: str) -> bool:
         return True
     words = p.split()
     hits = sum(1 for w in words if f" {w} " in q)
-    return len(words) >= 2 and hits / len(words) >= 0.8
+    return len(words) >= MIN_PARTIAL_MATCH_WORDS and hits / len(words) >= MIN_WORD_SHARE
 
 
-def split_artists(artist: str) -> List[str]:
+def split_artists(artist: str) -> list[str]:
     return [a.strip() for a in re.split(r",|&| feat\.? | x | and ", artist or "") if a.strip()]
 
 
@@ -85,7 +118,7 @@ def matched_artist(candidate_artist: str, query: str) -> str:
     return candidate_artist
 
 
-def remainder(query: str, artist: str) -> Optional[str]:
+def remainder(query: str, artist: str) -> str | None:
     """The file name without the artist's words at its start or end: the title."""
     words = query.split()
     target = key(artist)
@@ -103,8 +136,8 @@ def remainder(query: str, artist: str) -> Optional[str]:
         else:
             return None
     text = " ".join(rest)
-    text = re.sub(r"^(?:[-–—|:]\s*|by\s+)+", "", text, flags=re.I)
-    text = re.sub(r"(?:\s*[-–—|:]|\s+by|\s+feat\.?|\s+ft\.?)+$", "", text, flags=re.I).strip()
+    text = re.sub(r"^(?:[-–—|:]\s*|by\s+)+", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"(?:\s*[-–—|:]|\s+by|\s+feat\.?|\s+ft\.?)+$", "", text, flags=re.IGNORECASE).strip()
     return text or None
 
 
@@ -112,141 +145,137 @@ def _first(artist: str) -> str:
     return (split_artists(artist) or [artist])[0]
 
 
-def resolve(
-    query: str,
-    is_cover: bool,
-    ytm: Sequence[Candidate],
-    deezer: Sequence[Candidate],
-    videos: Sequence[str],
-    hint_artist: Optional[str] = None,
-    hint_title: Optional[str] = None,
-) -> LookupResult:
-    """Decides artist and title for one file name from catalogue answers (pure, testable).
-
-    `hint_artist` / `hint_title` are the app's own split ("Left - Right"); the catalogue may only
-    confirm it or turn it around, never cut it differently.
-    """
-    if is_cover or not query.strip():
-        return LookupResult()
-    candidates = [(c, "ytmusic") for c in ytm] + [(c, "deezer") for c in deezer]
-
-    if hint_artist and hint_title:
-        for (artist, title), source in candidates:
-            if not consistent((artist, title), query):
-                continue
-            main = _first(artist)
-            if part_in(main, hint_artist) and part_in(strip_version(title), hint_title):
-                return LookupResult(source="confirmed")
-            if part_in(main, hint_title) and part_in(strip_version(title), hint_artist):
-                # "I Got You - Bebe Rexha": the file's own spelling, sides swapped.
-                return LookupResult(artist=hint_title, title=hint_artist, source=source)
-        return LookupResult()
-
-    # 1. A glued name: a song whose artist and title both appear in it, in different words.
-    #    Short names ("Happy! Sorry!!") need both services to agree on the artist.
-    agreed = {key(_first(a)) for a, t in ytm if consistent((a, t), query)} & {
-        key(_first(a)) for a, t in deezer if consistent((a, t), query)
-    }
+def _confirm_hint(name: NameQuery, candidates: list[tuple[Candidate, str]]) -> LookupResult:
+    """The app's own split may only be confirmed or turned around, never cut differently."""
+    hint_artist, hint_title = name.hint_artist or "", name.hint_title or ""
     for (artist, title), source in candidates:
-        if not consistent((artist, title), query):
+        if not consistent((artist, title), name.query):
             continue
-        if len(query.split()) < 4 and key(_first(artist)) not in agreed:
+        main = _first(artist)
+        if part_in(main, hint_artist) and part_in(strip_version(title), hint_title):
+            return LookupResult(source="confirmed")
+        if part_in(main, hint_title) and part_in(strip_version(title), hint_artist):
+            # "I Got You - Bebe Rexha": the file's own spelling, sides swapped.
+            return LookupResult(artist=hint_title, title=hint_artist, source=source)
+    return LookupResult()
+
+
+def _split_glued(query: str, answers: CatalogueAnswers, candidates: list[tuple[Candidate, str]]) -> LookupResult | None:
+    """A glued name: a song whose artist and title both appear in it, in different words.
+
+    Short names ("Happy! Sorry!!") need both services to agree on the artist.
+    """
+    agreed = {key(_first(a)) for a, t in answers.ytm if consistent((a, t), query)} & {
+        key(_first(a)) for a, t in answers.deezer if consistent((a, t), query)
+    }
+    is_short = len(query.split()) < SHORT_NAME_WORDS
+    for (artist, title), source in candidates:
+        if not consistent((artist, title), query) or (is_short and key(_first(artist)) not in agreed):
             continue
         found_artist = matched_artist(artist, query)
         rest = remainder(query, found_artist)
         if rest and part_in(strip_version(title), rest):
             return LookupResult(artist=found_artist, title=rest, source=source)
+    return None
 
-    # 2. Video titles show where the dash belongs: "Андрій Миколайчук - Піду втоплюся".
+
+_VIDEO_SPLIT_RE = re.compile(r"^(.+?)\s+[-–—]\s+(.+)$")
+_TRAILING_BRACKETS_RE = re.compile(r"\s*[\(\[].*$")
+
+
+def _split_by_video(query: str, videos: Sequence[str]) -> LookupResult | None:
+    """Video titles show where the dash belongs: "Андрій Миколайчук - Піду втоплюся"."""
+    if len(query.split()) < MIN_VIDEO_QUERY_WORDS:
+        return None
     qkey = key(query)
     for video in videos:
-        m = re.match(r"^(.+?)\s+[-–—]\s+(.+)$", video or "")
+        m = _VIDEO_SPLIT_RE.match(video or "")
         if not m:
             continue
-        left, right = m.group(1).strip(), re.sub(r"\s*[\(\[].*$", "", m.group(2)).strip()
-        if (
-            key(left)
-            and key(right)
-            and key(left) + key(right) == qkey
-            and len(left.split()) <= 4
-            and len(query.split()) >= 3
-        ):
+        left, right = m.group(1).strip(), _TRAILING_BRACKETS_RE.sub("", m.group(2)).strip()
+        if key(left) and key(right) and key(left) + key(right) == qkey and len(left.split()) <= MAX_VIDEO_ARTIST_WORDS:
             return LookupResult(artist=left, title=right, source="video")
+    return None
 
-    # 3. A bare title ("Тетяна"): both services must agree and the title must match exactly.
-    #    The app accepts this only for long titles or artists already in the library.
-    if ytm and deezer:
-        a1, t1 = ytm[0]
-        a2, t2 = deezer[0]
-        q = key(query)
-        if key(_first(a1)) == key(_first(a2)) and key(strip_version(t1)) == q and key(strip_version(t2)) == q:
-            return LookupResult(artist=_first(a1), source="agreement")
-    return LookupResult()
+
+def _artist_for_bare_title(query: str, answers: CatalogueAnswers) -> LookupResult | None:
+    """A bare title ("Тетяна"): both services must agree and the title must match exactly.
+
+    The app accepts this only for long titles or artists already in the library.
+    """
+    if not answers.ytm or not answers.deezer:
+        return None
+    (a1, t1), (a2, t2) = answers.ytm[0], answers.deezer[0]
+    q = key(query)
+    if key(_first(a1)) == key(_first(a2)) and key(strip_version(t1)) == q and key(strip_version(t2)) == q:
+        return LookupResult(artist=_first(a1), source="agreement")
+    return None
+
+
+def resolve(name: NameQuery, answers: CatalogueAnswers) -> LookupResult:
+    """Decides artist and title for one file name from catalogue answers (pure, testable)."""
+    if name.is_cover or not name.query.strip():
+        return LookupResult()
+    candidates = [(c, "ytmusic") for c in answers.ytm] + [(c, "deezer") for c in answers.deezer]
+    if name.hint_artist and name.hint_title:
+        return _confirm_hint(name, candidates)
+    return (
+        _split_glued(name.query, answers, candidates)
+        or _split_by_video(name.query, answers.videos)
+        or _artist_for_bare_title(name.query, answers)
+        or LookupResult()
+    )
 
 
 # ── Network ──────────────────────────────────────────────────────────────────
-
-_ytm: Any = None
-
-
-def _ytmusic() -> Any:
-    global _ytm
-    if _ytm is None:
-        from ytmusicapi import YTMusic
-
-        _ytm = YTMusic()
-    return _ytm
 
 
 def _artists(item: dict) -> str:
     return ", ".join(a.get("name", "") for a in item.get("artists") or [] if a.get("name"))
 
 
-async def search_ytmusic(query: str, kind: str) -> List[Any]:
+async def search_ytmusic(query: str, kind: str) -> list[dict]:
     try:
-        results = await asyncio.to_thread(_ytmusic().search, query, filter=kind, limit=3)
-        return list(results or [])[:3]
-    except Exception as e:  # noqa: BLE001 - a failed lookup only means "not found"
-        logger.warning(f"YouTube Music lookup failed: {e}")
+        results = await asyncio.to_thread(yt_music_client.search, query, filter=kind, limit=CATALOGUE_RESULTS)
+    except Exception as e:  # noqa: BLE001 — ytmusicapi raises bare Exception subclasses; a failure means "not found"
+        logger.warning("YouTube Music lookup failed: %s", e)
         return []
+    return list(results or [])[:CATALOGUE_RESULTS]
 
 
-async def search_deezer(session: aiohttp.ClientSession, query: str) -> List[Candidate]:
+async def search_deezer(session: aiohttp.ClientSession, query: str) -> list[Candidate]:
+    params = {"q": query, "limit": str(CATALOGUE_RESULTS)}
     try:
-        async with session.get("https://api.deezer.com/search", params={"q": query, "limit": 3}) as response:
-            if response.status != 200:
+        async with session.get("https://api.deezer.com/search", params=params) as response:
+            if response.status != HTTPStatus.OK:
                 return []
             data = await response.json()
-            return [(d["artist"]["name"], d["title"]) for d in (data.get("data") or [])[:3]]
-    except Exception as e:  # noqa: BLE001
-        logger.warning(f"Deezer lookup failed: {e}")
+        return [(d["artist"]["name"], d["title"]) for d in (data.get("data") or [])[:CATALOGUE_RESULTS]]
+    except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, AttributeError) as e:
+        logger.warning("Deezer lookup failed: %s", e)
         return []
 
 
-Item = Tuple[str, bool, Optional[str], Optional[str]]  # query, is_cover, hint artist, hint title
-
-
-async def lookup_name(session: aiohttp.ClientSession, item: Item) -> LookupResult:
-    query, is_cover, hint_artist, hint_title = item
-    if is_cover:
+async def lookup_name(session: aiohttp.ClientSession, name: NameQuery) -> LookupResult:
+    if name.is_cover:
         return LookupResult()
-    songs, deezer = await asyncio.gather(search_ytmusic(query, "songs"), search_deezer(session, query))
-    ytm = [(_artists(s), s.get("title") or "") for s in songs]
-    result = resolve(query, is_cover, ytm, deezer, [], hint_artist, hint_title)
-    if result.source is None and not hint_artist and len(query.split()) >= 2:
-        videos = [v.get("title") or "" for v in await search_ytmusic(query, "videos")]
-        result = resolve(query, is_cover, ytm, deezer, videos)
+    songs, deezer = await asyncio.gather(search_ytmusic(name.query, "songs"), search_deezer(session, name.query))
+    answers = CatalogueAnswers(ytm=[(_artists(s), s.get("title") or "") for s in songs], deezer=deezer)
+    result = resolve(name, answers)
+    if result.source is None and not name.hint_artist and len(name.query.split()) >= MIN_VIDEO_SEARCH_WORDS:
+        answers.videos = [v.get("title") or "" for v in await search_ytmusic(name.query, "videos")]
+        result = resolve(NameQuery(name.query, name.is_cover), answers)
     return result
 
 
-async def lookup_names(items: Sequence[Item]) -> List[LookupResult]:
+async def lookup_names(names: Sequence[NameQuery]) -> list[LookupResult]:
     """Looks up several names; at most a few requests run at once (catalogue rate limits)."""
-    semaphore = asyncio.Semaphore(4)
+    semaphore = asyncio.Semaphore(MAX_PARALLEL_LOOKUPS)
     timeout = aiohttp.ClientTimeout(total=10)
     async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "Sortund/1.0"}) as session:
 
-        async def one(item: Item) -> LookupResult:
+        async def one(name: NameQuery) -> LookupResult:
             async with semaphore:
-                return await lookup_name(session, item)
+                return await lookup_name(session, name)
 
-        return list(await asyncio.gather(*(one(i) for i in items)))
+        return list(await asyncio.gather(*(one(n) for n in names)))

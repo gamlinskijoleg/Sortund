@@ -12,35 +12,59 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass
-from typing import Any, Optional, Tuple
+from http import HTTPStatus
+from typing import TYPE_CHECKING
 
 import aiohttp
 import numpy as np
+from langdetect import DetectorFactory, LangDetectException, detect_langs
 
 from app.core.settings import settings
 
+if TYPE_CHECKING:
+    from faster_whisper import WhisperModel
+
 logger = logging.getLogger("sortund-ai-pipeline")
 
+# LRCLIB search response: a JSON array of track records.
+LrclibResults = list[dict]
+
 MIN_WHISPER_LANGUAGE_CONFIDENCE = 0.7
+# Shorter texts give unreliable language detection.
+MIN_TEXT_FOR_LANGUAGE = 20
+# Whisper segment filters — it hallucinates on instrumental parts.
+MAX_NO_SPEECH_PROB = 0.6
+MIN_AVG_LOGPROB = -1.0
+MAX_COMPRESSION_RATIO = 2.4
 _LRC_TIMESTAMP_RE = re.compile(r"\[\d+:\d+(?:\.\d+)?\]")
-_whisper_model: Any = None
-_whisper_failed = False
+
+# Deterministic langdetect results.
+DetectorFactory.seed = 0
+
+
+@dataclass
+class _WhisperState:
+    model: WhisperModel | None = None
+    failed: bool = False
+
+
+_whisper = _WhisperState()
 
 
 @dataclass
 class LyricsResult:
-    text: Optional[str]
-    source: Optional[str]  # "lrclib" | "whisper" | None
-    language: Optional[str]  # ISO 639-1 code
+    text: str | None
+    source: str | None  # "lrclib" | "whisper" | None
+    language: str | None  # ISO 639-1 code
     language_confidence: float
     # LRC text with "[mm:ss.xx]" line timestamps (LRCLIB only) for lyrics that follow playback.
-    synced: Optional[str] = None
+    synced: str | None = None
 
 
 @dataclass
 class LrclibLyrics:
     text: str  # "" marks an instrumental track
-    synced: Optional[str] = None
+    synced: str | None = None
 
 
 def _strip_lrc(text: str) -> str:
@@ -65,7 +89,7 @@ def _same_artist(wanted: str, found: str) -> bool:
     return any(_norm(part) == target for part in _ARTIST_SEPARATORS.split(found or ""))
 
 
-def _item_lyrics(item: dict) -> Optional[LrclibLyrics]:
+def _item_lyrics(item: dict) -> LrclibLyrics | None:
     if item.get("instrumental"):
         return LrclibLyrics("")
     synced = (item.get("syncedLyrics") or "").strip() or None
@@ -77,7 +101,7 @@ def _item_lyrics(item: dict) -> Optional[LrclibLyrics]:
     return None
 
 
-def pick_lrclib(results: Any, artist: str, require_artist: bool) -> Optional[LrclibLyrics]:
+def pick_lrclib(results: LrclibResults | None, artist: str, *, require_artist: bool) -> LrclibLyrics | None:
     """First usable LRCLIB result: plain text plus the time-synced version when it exists."""
     for item in results or []:
         if require_artist and not _same_artist(artist, item.get("artistName") or ""):
@@ -88,20 +112,15 @@ def pick_lrclib(results: Any, artist: str, require_artist: bool) -> Optional[Lrc
     return None
 
 
-def pick_lyrics(results: Any, artist: str, require_artist: bool) -> Optional[str]:
-    """First usable lyrics text in LRCLIB results; "" marks an instrumental track."""
-    found = pick_lrclib(results, artist, require_artist)
-    return found.text if found else None
-
-
-async def _lrclib_search(session: aiohttp.ClientSession, params: dict) -> Any:
+async def _lrclib_search(session: aiohttp.ClientSession, params: dict[str, str]) -> LrclibResults | None:
     async with session.get(f"{settings.LRCLIB_URL}/search", params=params) as response:
-        if response.status != 200:
+        if response.status != HTTPStatus.OK:
             return None
-        return await response.json()
+        data = await response.json()
+    return data if isinstance(data, list) else None
 
 
-async def fetch_lyrics_lrclib(artist: str, title: str) -> Optional[LrclibLyrics]:
+async def fetch_lyrics_lrclib(artist: str, title: str) -> LrclibLyrics | None:
     """Published lyrics from LRCLIB.
 
     The field search needs the title exactly as stored, which fails for songs listed under their
@@ -119,40 +138,37 @@ async def fetch_lyrics_lrclib(artist: str, title: str) -> Optional[LrclibLyrics]
             if found is None:
                 results = await _lrclib_search(session, {"q": f"{artist} {title}"})
                 found = pick_lrclib(results, artist, require_artist=True)
-            return found
-    except Exception as e:
-        logger.warning(f"LRCLIB lookup failed: {e}")
-    return None
+    except (aiohttp.ClientError, TimeoutError, ValueError) as e:
+        logger.warning("LRCLIB lookup failed: %s", e)
+        return None
+    return found
 
 
-def detect_text_language(text: str) -> Tuple[Optional[str], float]:
-    if not text or len(text) < 20:
+def detect_text_language(text: str) -> tuple[str | None, float]:
+    if not text or len(text) < MIN_TEXT_FOR_LANGUAGE:
         return None, 0.0
     try:
-        from langdetect import DetectorFactory, detect_langs
-
-        DetectorFactory.seed = 0
         best = detect_langs(text)[0]
-        return best.lang, round(float(best.prob), 3)
-    except Exception:
+    except LangDetectException:
         return None, 0.0
+    return best.lang, round(float(best.prob), 3)
 
 
-def _get_whisper() -> Any:
-    global _whisper_model, _whisper_failed
-    if _whisper_model is None and not _whisper_failed and settings.ENABLE_WHISPER:
+def _get_whisper() -> WhisperModel | None:
+    if _whisper.model is None and not _whisper.failed and settings.ENABLE_WHISPER:
         try:
-            from faster_whisper import WhisperModel
+            # faster-whisper pulls in CTranslate2; loaded on first use, not at worker start-up.
+            from faster_whisper import WhisperModel  # noqa: PLC0415
 
-            _whisper_model = WhisperModel(settings.WHISPER_MODEL, device="cpu", compute_type="int8")
-            logger.info(f"Whisper model '{settings.WHISPER_MODEL}' loaded.")
-        except Exception as e:
-            _whisper_failed = True
-            logger.error(f"Whisper unavailable: {e}")
-    return _whisper_model
+            _whisper.model = WhisperModel(settings.WHISPER_MODEL, device="cpu", compute_type="int8")
+            logger.info("Whisper model %r loaded.", settings.WHISPER_MODEL)
+        except Exception:
+            _whisper.failed = True
+            logger.exception("Whisper unavailable")
+    return _whisper.model
 
 
-def transcribe_vocals(y: np.ndarray) -> Tuple[Optional[str], Optional[str], float]:
+def transcribe_vocals(y: np.ndarray) -> tuple[str | None, str | None, float]:
     """Transcribes the fragment with Whisper. Returns (text, language, language_probability)."""
     model = _get_whisper()
     if model is None or y.size == 0:
@@ -162,22 +178,24 @@ def transcribe_vocals(y: np.ndarray) -> Tuple[Optional[str], Optional[str], floa
             y.astype(np.float32),
             beam_size=1,
             condition_on_previous_text=False,
-            no_speech_threshold=0.6,
+            no_speech_threshold=MAX_NO_SPEECH_PROB,
         )
         lines = [
             s.text.strip()
             for s in segments
-            # Drop low-confidence / repetitive segments — Whisper hallucinates on instrumental parts.
-            if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0 and s.compression_ratio < 2.4 and s.text.strip()
+            # Drop low-confidence / repetitive segments.
+            if s.no_speech_prob < MAX_NO_SPEECH_PROB
+            and s.avg_logprob > MIN_AVG_LOGPROB
+            and s.compression_ratio < MAX_COMPRESSION_RATIO
+            and s.text.strip()
         ]
-        text = "\n".join(lines) or None
-        return text, info.language, round(float(info.language_probability), 3)
-    except Exception as e:
-        logger.warning(f"Whisper transcription failed: {e}")
+    except Exception:
+        logger.exception("Whisper transcription failed")
         return None, None, 0.0
+    return "\n".join(lines) or None, info.language, round(float(info.language_probability), 3)
 
 
-async def get_lyrics(artist: str, title: str, y: np.ndarray, has_vocals: bool) -> LyricsResult:
+async def get_lyrics(artist: str, title: str, y: np.ndarray, *, has_vocals: bool) -> LyricsResult:
     if not has_vocals:
         return LyricsResult(None, None, None, 0.0)
 

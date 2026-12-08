@@ -1,15 +1,18 @@
-import numpy as np
-import pytest
 from unittest.mock import AsyncMock
 
-from app.ml.features import FEATURE_SIZE, NUM_AUDIOSET_CLASSES, DspSummary, NUM_DSP_FEATURES
+import numpy as np
+import pytest
+
+from app.ml.features import FEATURE_SIZE, NUM_AUDIOSET_CLASSES, NUM_DSP_FEATURES, DspSummary
 from app.ml.genre_model import BASE_DATASET_FILE, GenreModelRegistry
 from app.schemas.analysis import Recognition, YTMetadata
 from app.services import pipeline
 from app.services.lyrics import LyricsResult
 from app.services.pipeline import (
-    GenreModelMissing,
+    AnalysisOptions,
+    GenreModelMissingError,
     execute_analysis_pipeline,
+    get_base_metadata,
     parse_youtube_extra_info,
     resolve_year,
 )
@@ -84,7 +87,9 @@ async def test_pipeline_with_recognition(registry, audio, mocker):
     shazam = mocker.patch("app.services.pipeline.recognize_via_shazam_local", new_callable=AsyncMock)
 
     recognition = Recognition(artist="Artist", title="Title", artwork="http://art", isrc="X", shazam_key="42")
-    result = await execute_analysis_pipeline("t.mp3", "file.mp3", recognition=recognition, skip_recognition=True)
+    result = await execute_analysis_pipeline(
+        "t.mp3", "file.mp3", AnalysisOptions(recognition=recognition, skip_recognition=True)
+    )
 
     shazam.assert_not_called()
     assert result.fingerprint == "shz:42"
@@ -95,12 +100,14 @@ async def test_pipeline_with_recognition(registry, audio, mocker):
     assert result.vocal == "rap"
     assert result.language == "en"
     assert [t.label for t in result.themes] == ["freedom"]
-    assert result.bpm == 95.0 and result.key == "A minor"
+    assert result.bpm == 95.0
+    assert result.key == "A minor"
     assert {i.label for i in result.instruments} == {"Drum kit"}
     categories = {t.category for t in result.tags}
     assert {"genre", "vocal", "language", "theme", "instrument", "mood"} <= categories
     assert all(t.confidence >= 0 for t in result.tags)
-    assert len(result.embedding) == FEATURE_SIZE and len(result.features) == FEATURE_SIZE
+    assert len(result.embedding) == FEATURE_SIZE
+    assert len(result.features) == FEATURE_SIZE
 
 
 @pytest.mark.asyncio
@@ -133,8 +140,8 @@ async def test_pipeline_filename_fallback_instrumental(registry, mocker):
 
 @pytest.mark.asyncio
 async def test_pipeline_missing_model(registry):
-    with pytest.raises(GenreModelMissing):
-        await execute_analysis_pipeline("t.mp3", "a.mp3", model_version="v404")
+    with pytest.raises(GenreModelMissingError):
+        await execute_analysis_pipeline("t.mp3", "a.mp3", AnalysisOptions(model_version="v404"))
 
 
 @pytest.mark.asyncio
@@ -146,9 +153,6 @@ async def test_covers_are_not_sent_to_shazam(mocker):
 
 @pytest.mark.asyncio
 async def test_unrecognised_track_uses_the_apps_cleaned_name(mocker):
-    from app.schemas.analysis import YTMetadata
-    from app.services.pipeline import get_base_metadata
-
     yt = mocker.patch(
         "app.services.pipeline.fetch_and_validate_youtube_metadata",
         new_callable=AsyncMock,

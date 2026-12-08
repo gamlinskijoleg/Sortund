@@ -1,8 +1,6 @@
 """Class names of the AST audio tagger (AudioSet ontology, 527 classes), indexed by output position."""
 
-from typing import Dict
-
-AUDIO_LABELS: Dict[str, str] = {
+AUDIO_LABELS: dict[str, str] = {
     "0": "Speech",
     "1": "Male speech, man speaking",
     "2": "Female speech, woman speaking",

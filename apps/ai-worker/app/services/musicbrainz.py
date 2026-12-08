@@ -1,131 +1,73 @@
-import logging
 import asyncio
+import logging
+from collections.abc import Callable
+from http import HTTPStatus
+
 import musicbrainzngs
-import re
-from typing import Optional
+
+from app.core.utils import search_title
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
 # MusicBrainz requires a useragent to be set
-musicbrainzngs.set_useragent(
-    "SortundAIPipeline",
-    "1.5.0",
-    "sortund@example.com",
-)
+musicbrainzngs.set_useragent("SortundAIPipeline", "1.5.0", "sortund@example.com")
+
+MAX_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 2
 
 
-async def fetch_release_year_from_musicbrainz_by_isrc(isrc: str) -> Optional[int]:
+def _is_not_found(error: musicbrainzngs.MusicBrainzError) -> bool:
+    return getattr(getattr(error, "cause", None), "code", None) == HTTPStatus.NOT_FOUND
+
+
+async def _query(call: Callable[[], dict], what: str) -> dict | None:
+    """Runs a blocking MusicBrainz call, retrying transient errors; None when it keeps failing or 404s."""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            return await asyncio.to_thread(call)
+        except musicbrainzngs.MusicBrainzError as e:
+            if _is_not_found(e):
+                return None
+            if attempt == MAX_ATTEMPTS:
+                logger.warning("MusicBrainz %s failed after %d attempts: %s", what, MAX_ATTEMPTS, e)
+                return None
+            logger.warning("MusicBrainz %s error (attempt %d/%d): %s", what, attempt, MAX_ATTEMPTS, e)
+            await asyncio.sleep(RETRY_DELAY_SECONDS)
+    return None
+
+
+def _earliest_year(recordings: list[dict]) -> int | None:
+    """Oldest release year across all releases of the recordings — the original release."""
+    years = []
+    for recording in recordings:
+        for release in recording.get("release-list", []):
+            year = (release.get("date") or "").split("-")[0]
+            if year.isdigit():
+                years.append(int(year))
+    return min(years, default=None)
+
+
+async def fetch_release_year_from_musicbrainz_by_isrc(isrc: str) -> int | None:
     """Searches for track release year by ISRC code via MusicBrainz API."""
     if not isrc:
         return None
-
-    try:
-        max_retries = 3
-        result = None
-        for attempt in range(max_retries):
-            try:
-                result = await asyncio.to_thread(
-                    musicbrainzngs.get_recordings_by_isrc,
-                    isrc,
-                    includes=["releases"],
-                )
-                break
-            except musicbrainzngs.ResponseError as e:
-                try:
-                    if hasattr(e, "cause") and hasattr(e.cause, "code") and e.cause.code == 404:
-                        return None
-                except Exception:
-                    pass
-                if attempt < max_retries - 1:
-                    await asyncio.sleep(2)
-                else:
-                    logger.warning(f"️Final MusicBrainz ISRC failure after {max_retries} attempts: {e}")
-                    return None
-            except Exception as e:
-                if attempt < max_retries - 1:
-                    await asyncio.sleep(2)
-                else:
-                    logger.warning(f"️Final MusicBrainz ISRC failure after {max_retries} attempts: {e}")
-                    return None
-
-        if not result or "isrc" not in result or "recording-list" not in result["isrc"]:
-            return None
-
-        recordings = result["isrc"]["recording-list"]
-        best_year = None
-
-        for recording in recordings:
-            releases = recording.get("release-list", [])
-            for release in releases:
-                date = release.get("date")
-                if date:
-                    try:
-                        year = int(date.split("-")[0])
-                        if best_year is None or year < best_year:
-                            best_year = year
-                    except ValueError:
-                        continue
-        return best_year
-    except Exception as e:
-        logger.warning(f"️MusicBrainz (ISRC) subsystem failure: {e}")
-        return None
+    result = await _query(
+        lambda: musicbrainzngs.get_recordings_by_isrc(isrc, includes=["releases"]),
+        "ISRC lookup",
+    )
+    recordings = ((result or {}).get("isrc") or {}).get("recording-list")
+    return _earliest_year(recordings) if recordings else None
 
 
-async def fetch_release_year_from_musicbrainz(artist: str, title: str) -> Optional[int]:
+async def fetch_release_year_from_musicbrainz(artist: str, title: str) -> int | None:
     """Searches for track release year using MusicBrainz API."""
     if artist == "Unknown Artist":
         return None
 
-    # Clean the title: remove anything in parentheses or brackets, and extra spaces
-    clean_title = re.sub(
-        r"\(.*?\)|\[.*?\]",
-        "",
-        title,
-    ).strip()
-    clean_title = clean_title.split(" - ")[0].strip()
-
-    # If cleaning removes everything, fallback to original
-    if not clean_title:
-        clean_title = title
-
-    try:
-        # We do a lucene search for recordings matching artist and title
-        query = f'artist:"{artist}" AND recording:"{clean_title}"'
-
-        max_retries = 3
-        result = None
-
-        for attempt in range(max_retries):
-            try:
-                result = await asyncio.to_thread(musicbrainzngs.search_recordings, query=query, limit=50)
-                break
-            except Exception as e:
-                if attempt < max_retries - 1:
-                    logger.warning(f"️MusicBrainz error (attempt {attempt+1}/{max_retries}): {e}. Retrying in 2s...")
-                    await asyncio.sleep(2)
-                else:
-                    logger.warning(f"️Final MusicBrainz failure after {max_retries} attempts: {e}")
-                    return None
-
-        recordings = result.get("recording-list", [])
-        best_year = None
-
-        for recording in recordings:
-            releases = recording.get("release-list", [])
-            for release in releases:
-                date = release.get("date")
-                if date:
-                    try:
-                        year = int(date.split("-")[0])
-                        # Find the oldest (original) release year
-                        if best_year is None or year < best_year:
-                            best_year = year
-                    except ValueError:
-                        continue
-
-        if best_year:
-            logger.info(f"MusicBrainz found release year {best_year} for {artist} - {clean_title}")
-        return best_year
-    except Exception as e:
-        logger.warning(f"️MusicBrainz subsystem failure: {e}")
-        return None
+    clean_title = search_title(title)
+    query = f'artist:"{artist}" AND recording:"{clean_title}"'
+    result = await _query(lambda: musicbrainzngs.search_recordings(query=query, limit=50), "search")
+    best_year = _earliest_year((result or {}).get("recording-list", []))
+    if best_year:
+        logger.info("MusicBrainz found release year %s for %s - %s", best_year, artist, clean_title)
+    return best_year

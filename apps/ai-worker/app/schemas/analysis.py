@@ -1,14 +1,13 @@
-from typing import Dict, List, Optional
-
+from fastapi import UploadFile
 from pydantic import BaseModel, Field
 
 
 class YTMetadata(BaseModel):
-    extra_info: List[str] = Field(default_factory=list)
+    extra_info: list[str] = Field(default_factory=list)
     source: str
     title: str
     artist: str
-    year: Optional[int] = None
+    year: int | None = None
 
 
 class Recognition(BaseModel):
@@ -16,14 +15,14 @@ class Recognition(BaseModel):
 
     artist: str
     title: str
-    artwork: Optional[str] = None
-    isrc: Optional[str] = None
-    shazam_key: Optional[str] = None
+    artwork: str | None = None
+    isrc: str | None = None
+    shazam_key: str | None = None
 
 
 class FingerprintResult(BaseModel):
     fingerprint: str
-    recognition: Optional[Recognition] = None
+    recognition: Recognition | None = None
 
 
 class LabelScore(BaseModel):
@@ -42,65 +41,93 @@ class AnalyzeResult(BaseModel):
     model_version: str
 
     # Metadata
-    title: Optional[str] = None
-    artist: Optional[str] = None
-    album: Optional[str] = None
-    artwork: Optional[str] = None
-    year: Optional[int] = None
-    date: Optional[str] = None
+    title: str | None = None
+    artist: str | None = None
+    album: str | None = None
+    artwork: str | None = None
+    year: int | None = None
+    date: str | None = None
     metadata_source: str
-    year_source: Optional[str] = None
+    year_source: str | None = None
 
     # Classification
-    genre: Optional[str] = None
-    genre_confidence: Optional[float] = None
-    genre_scores: Dict[str, float] = Field(default_factory=dict)
-    mood: Optional[str] = None
-    mood_confidence: Optional[float] = None
-    moods: List[LabelScore] = Field(default_factory=list)
-    instruments: List[LabelScore] = Field(default_factory=list)
-    vocal: Optional[str] = None
-    vocal_confidence: Optional[float] = None
-    language: Optional[str] = None
-    language_confidence: Optional[float] = None
-    lyrics: Optional[str] = None
-    lyrics_source: Optional[str] = None
+    genre: str | None = None
+    genre_confidence: float | None = None
+    genre_scores: dict[str, float] = Field(default_factory=dict)
+    mood: str | None = None
+    mood_confidence: float | None = None
+    moods: list[LabelScore] = Field(default_factory=list)
+    instruments: list[LabelScore] = Field(default_factory=list)
+    vocal: str | None = None
+    vocal_confidence: float | None = None
+    language: str | None = None
+    language_confidence: float | None = None
+    lyrics: str | None = None
+    lyrics_source: str | None = None
     # LRC with line timestamps when the published lyrics are time-synced (LRCLIB).
-    synced_lyrics: Optional[str] = None
-    themes: List[LabelScore] = Field(default_factory=list)
-    bpm: Optional[float] = None
-    key: Optional[str] = None
-    key_confidence: Optional[float] = None
-    tags: List[Tag] = Field(default_factory=list)
+    synced_lyrics: str | None = None
+    themes: list[LabelScore] = Field(default_factory=list)
+    bpm: float | None = None
+    key: str | None = None
+    key_confidence: float | None = None
+    tags: list[Tag] = Field(default_factory=list)
 
     # Vectors
-    embedding: List[float] = Field(default_factory=list)
-    features: List[float] = Field(default_factory=list)
+    embedding: list[float] = Field(default_factory=list)
+    features: list[float] = Field(default_factory=list)
 
     processing_ms: int = 0
 
 
 class TrainSample(BaseModel):
-    features: List[float]
+    features: list[float]
     label: str
 
 
 class TrainRequest(BaseModel):
     version: str
-    samples: List[TrainSample] = Field(default_factory=list)
+    samples: list[TrainSample] = Field(default_factory=list)
 
 
 class TrainResponse(BaseModel):
     version: str
-    metrics: Dict
+    metrics: dict
     weights_b64: str
 
 
 class UploadModelRequest(BaseModel):
     weights_b64: str
-    metrics: Optional[Dict] = None
+    metrics: dict | None = None
 
 
 class ModelInfo(BaseModel):
     version: str
-    metrics: Optional[Dict] = None
+    metrics: dict | None = None
+
+
+class AnalyzeForm(BaseModel):
+    """Multipart form of /v1/analyze-track: the audio file plus optional hints."""
+
+    file: UploadFile
+    model_version: str | None = None
+    fingerprint: str | None = None
+    recognition: str | None = Field(default=None, description="Recognition JSON from /v1/fingerprint")
+    skip_recognition: bool = False
+    artist_hint: str | None = Field(default=None, description="The app's cleaned artist")
+    title_hint: str | None = Field(default=None, description="The app's cleaned title")
+
+
+class ModelExport(BaseModel):
+    version: str
+    metrics: dict | None = None
+    weights_b64: str
+
+
+class ModelStored(BaseModel):
+    version: str
+    status: str
+
+
+class Health(BaseModel):
+    status: str
+    message: str

@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
 
 import librosa
 import numpy as np
@@ -23,6 +22,8 @@ from app.core.taxonomy import PITCH_CLASSES
 logger = logging.getLogger("sortund-ai-pipeline")
 
 SAMPLE_RATE = 16000
+# Peak amplitude below which audio is treated as silence (no meaningful features).
+SILENCE_PEAK = 1e-4
 MAX_ANALYSIS_SECONDS = 30.0
 AST_WINDOW_SECONDS = 10.24
 AST_MAX_FRAMES = 1024
@@ -49,10 +50,15 @@ _MAJOR_PROFILE = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39,
 _MINOR_PROFILE = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
 
 
+class FeatureSizeError(RuntimeError):
+    def __init__(self, actual: int, expected: int) -> None:
+        super().__init__(f"DSP feature vector has {actual} values, expected {expected}")
+
+
 @dataclass
 class DspSummary:
-    bpm: Optional[float]
-    key: Optional[str]
+    bpm: float | None
+    key: str | None
     key_confidence: float
     rms_mean: float
     vector: np.ndarray
@@ -89,7 +95,7 @@ def ast_input_from_waveform(waveform: np.ndarray) -> np.ndarray:
     return fbank.astype(np.float32)
 
 
-def split_ast_windows(y: np.ndarray, max_windows: int = 3) -> List[np.ndarray]:
+def split_ast_windows(y: np.ndarray, max_windows: int = 3) -> list[np.ndarray]:
     """Splits audio into up to ``max_windows`` non-overlapping 10.24 s windows (at least one)."""
     window = int(AST_WINDOW_SECONDS * SAMPLE_RATE)
     windows = [y[start : start + window] for start in range(0, max(len(y), 1), window)]
@@ -98,7 +104,7 @@ def split_ast_windows(y: np.ndarray, max_windows: int = 3) -> List[np.ndarray]:
     return windows[:max_windows] or [y]
 
 
-def estimate_key(chroma_mean: np.ndarray) -> Tuple[Optional[str], float]:
+def estimate_key(chroma_mean: np.ndarray) -> tuple[str | None, float]:
     """Estimates the musical key with the Krumhansl–Schmuckler algorithm."""
     if not np.any(chroma_mean > 0):
         return None, 0.0
@@ -118,7 +124,7 @@ def estimate_key(chroma_mean: np.ndarray) -> Tuple[Optional[str], float]:
 
 def compute_dsp(y: np.ndarray, sr: int = SAMPLE_RATE) -> DspSummary:
     """Computes tempo, key and a fixed-size vector of DSP descriptors."""
-    if y.size < sr // 2 or float(np.max(np.abs(y))) < 1e-4:
+    if y.size < sr // 2 or float(np.max(np.abs(y))) < SILENCE_PEAK:
         return DspSummary(None, None, 0.0, 0.0, np.zeros(NUM_DSP_FEATURES, dtype=np.float32))
 
     mfcc = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=20)
@@ -151,7 +157,8 @@ def compute_dsp(y: np.ndarray, sr: int = SAMPLE_RATE) -> DspSummary:
             [bpm / 100.0],
         ]
     ).astype(np.float32)
-    assert vector.shape[0] == NUM_DSP_FEATURES, vector.shape
+    if vector.shape[0] != NUM_DSP_FEATURES:
+        raise FeatureSizeError(vector.shape[0], NUM_DSP_FEATURES)
 
     return DspSummary(
         bpm=round(bpm, 1) if bpm > 0 else None,

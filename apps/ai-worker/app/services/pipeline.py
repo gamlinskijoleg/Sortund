@@ -4,7 +4,6 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
-from typing import Optional, Tuple
 
 import numpy as np
 
@@ -15,6 +14,7 @@ from app.ml.features import DspSummary, build_feature_vector, compute_dsp, embed
 from app.ml.genre_model import registry
 from app.ml.models import audioset_probabilities, clean_text_for_zero_shot, zero_shot, zero_shot_single_label
 from app.ml.tagging import (
+    Detections,
     audio_mood_scores,
     build_tags,
     combine_scores,
@@ -40,25 +40,36 @@ GENRE_MIN_CONFIDENCE = 0.2
 UNKNOWN_ARTIST = "Unknown Artist"
 
 
-class GenreModelMissing(Exception):
+class GenreModelMissingError(Exception):
     """The requested genre model version is not present on this worker."""
 
-    def __init__(self, version: str):
+    def __init__(self, version: str) -> None:
         super().__init__(version)
         self.version = version
+
+
+@dataclass
+class AnalysisOptions:
+    model_version: str | None = None
+    # Recognition from an earlier /v1/fingerprint call, so Shazam is not asked twice.
+    recognition: Recognition | None = None
+    skip_recognition: bool = False
+    fingerprint: str | None = None
+    # The app's cleaned (artist, title) for tracks Shazam does not know.
+    name_hint: tuple[str, str] | None = None
 
 
 @dataclass
 class BaseMetadata:
     artist: str
     title: str
-    album: Optional[str]
-    artwork: Optional[str]
-    isrc: Optional[str]
+    album: str | None
+    artwork: str | None
+    isrc: str | None
     source: str
 
 
-def parse_youtube_extra_info(yt_extra_info: list) -> Tuple[Optional[str], list]:
+def parse_youtube_extra_info(yt_extra_info: list) -> tuple[str | None, list]:
     """Extracts album name and additional tags from YouTube metadata."""
     album_name = None
     extra_tags = []
@@ -70,7 +81,7 @@ def parse_youtube_extra_info(yt_extra_info: list) -> Tuple[Optional[str], list]:
     return album_name, extra_tags
 
 
-async def recognize(temp_file_path: str, original_filename: str) -> Optional[Recognition]:
+async def recognize(temp_file_path: str, original_filename: str) -> Recognition | None:
     if is_cover_track(original_filename):
         # Covers are recognised as the original recording, which would give wrong metadata.
         return None
@@ -78,9 +89,9 @@ async def recognize(temp_file_path: str, original_filename: str) -> Optional[Rec
 
 
 async def get_base_metadata(
-    recognition: Optional[Recognition],
+    recognition: Recognition | None,
     original_filename: str,
-    name_hint: Optional[Tuple[str, str]] = None,
+    name_hint: tuple[str, str] | None = None,
 ) -> BaseMetadata:
     """Artist / title from the acoustic fingerprint; otherwise the app's cleaned name.
 
@@ -107,9 +118,7 @@ async def get_base_metadata(
     return BaseMetadata(yt.artist, yt.title, album, None, None, source)
 
 
-async def resolve_year(
-    artist: str, title: str, isrc: Optional[str], filename: str
-) -> Tuple[Optional[int], Optional[str]]:
+async def resolve_year(artist: str, title: str, isrc: str | None, filename: str) -> tuple[int | None, str | None]:
     """Year of first release: MusicBrainz by ISRC, then MusicBrainz + TheAudioDB by name, then file name."""
     if isrc:
         year = await fetch_release_year_from_musicbrainz_by_isrc(isrc)
@@ -129,11 +138,9 @@ async def resolve_year(
     return (year, "File name") if year else (None, None)
 
 
-def classify_genre(
-    features: np.ndarray, artist: str, title: str, model_version: str
-) -> Tuple[Optional[LabelScore], dict]:
+def classify_genre(features: np.ndarray, artist: str, title: str, model_version: str) -> tuple[LabelScore | None, dict]:
     if not registry.has(model_version):
-        raise GenreModelMissing(model_version)
+        raise GenreModelMissingError(model_version)
     audio_scores = registry.get(model_version).predict(features)
 
     text_scores = {}
@@ -150,7 +157,7 @@ def classify_genre(
     return LabelScore(label=best, confidence=round(scores[best], 3)), rounded
 
 
-def _analyse_audio(y: np.ndarray) -> Tuple[np.ndarray, DspSummary]:
+def _analyse_audio(y: np.ndarray) -> tuple[np.ndarray, DspSummary]:
     return audioset_probabilities(y), compute_dsp(y)
 
 
@@ -161,26 +168,22 @@ async def fingerprint_track(temp_file_path: str, original_filename: str) -> Fing
 
 
 async def execute_analysis_pipeline(
-    temp_file_path: str,
-    original_filename: str,
-    model_version: Optional[str] = None,
-    recognition: Optional[Recognition] = None,
-    skip_recognition: bool = False,
-    fingerprint: Optional[str] = None,
-    name_hint: Optional[Tuple[str, str]] = None,
+    temp_file_path: str, original_filename: str, options: AnalysisOptions | None = None
 ) -> AnalyzeResult:
     started = time.perf_counter()
-    model_version = model_version or settings.DEFAULT_GENRE_MODEL_VERSION
+    options = options or AnalysisOptions()
+    model_version = options.model_version or settings.DEFAULT_GENRE_MODEL_VERSION
     if not registry.has(model_version):
-        raise GenreModelMissing(model_version)
+        raise GenreModelMissingError(model_version)
 
     y = await asyncio.to_thread(load_audio, temp_file_path)
     audio_task = asyncio.create_task(asyncio.to_thread(_analyse_audio, y))
 
-    if recognition is None and not skip_recognition:
+    recognition = options.recognition
+    if recognition is None and not options.skip_recognition:
         recognition = await recognize(temp_file_path, original_filename)
 
-    meta = await get_base_metadata(recognition, original_filename, name_hint)
+    meta = await get_base_metadata(recognition, original_filename, options.name_hint)
     year_task = asyncio.create_task(resolve_year(meta.artist, meta.title, meta.isrc, original_filename))
 
     probs, dsp = await audio_task
@@ -191,7 +194,7 @@ async def execute_analysis_pipeline(
     styles = detect_styles(probs)
     vocal_label, vocal_conf, has_vocals = detect_vocal(probs)
 
-    lyrics = await get_lyrics(meta.artist, meta.title, y, has_vocals)
+    lyrics = await get_lyrics(meta.artist, meta.title, y, has_vocals=has_vocals)
 
     mood_scores = audio_mood_scores(probs, dsp.bpm, dsp.rms_mean)
     themes = []
@@ -215,17 +218,19 @@ async def execute_analysis_pipeline(
 
     language_tag = LabelScore(label=language, confidence=language_conf) if language and language_conf else None
     tags = build_tags(
-        genre=genre,
-        styles=styles,
-        moods=moods,
-        instruments=instruments,
-        vocal=LabelScore(label=vocal_label, confidence=vocal_conf),
-        language=language_tag,
-        themes=themes,
+        Detections(
+            genre=genre,
+            styles=styles,
+            moods=moods,
+            instruments=instruments,
+            vocal=LabelScore(label=vocal_label, confidence=vocal_conf),
+            language=language_tag,
+            themes=themes,
+        )
     )
 
     result = AnalyzeResult(
-        fingerprint=fingerprint or fingerprint_for(recognition, y),
+        fingerprint=options.fingerprint or fingerprint_for(recognition, y),
         model_version=model_version,
         title=meta.title,
         artist=meta.artist,
@@ -259,7 +264,15 @@ async def execute_analysis_pipeline(
         processing_ms=int((time.perf_counter() - started) * 1000),
     )
     logger.info(
-        f"Analysis complete: {result.artist} - {result.title} | genre={result.genre} mood={result.mood} "
-        f"vocal={result.vocal} lang={result.language} bpm={result.bpm} key={result.key} in {result.processing_ms} ms"
+        "Analysis complete: %s - %s | genre=%s mood=%s vocal=%s lang=%s bpm=%s key=%s in %d ms",
+        result.artist,
+        result.title,
+        result.genre,
+        result.mood,
+        result.vocal,
+        result.language,
+        result.bpm,
+        result.key,
+        result.processing_ms,
     )
     return result

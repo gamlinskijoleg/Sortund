@@ -1,14 +1,17 @@
 import logging
-import asyncio
+from http import HTTPStatus
+
 import aiohttp
-import re
-from typing import Optional
+
+from app.core.utils import search_title
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
+API_URL = "https://www.theaudiodb.com/api/v1/json/2"
+
 
 class TheAudioDBClient:
-    session: Optional[aiohttp.ClientSession] = None
+    session: aiohttp.ClientSession | None = None
 
     @classmethod
     def get_session(cls) -> aiohttp.ClientSession:
@@ -17,70 +20,41 @@ class TheAudioDBClient:
         return cls.session
 
     @classmethod
-    async def close(cls):
+    async def close(cls) -> None:
         if cls.session:
             await cls.session.close()
+            cls.session = None
 
 
-async def fetch_release_year_from_theaudiodb(artist: str, title: str) -> Optional[int]:
-    """Searches for track release year using TheAudioDB API."""
+async def _get_list(session: aiohttp.ClientSession, endpoint: str, params: dict[str, str], key: str) -> list[dict]:
+    """The ``key`` array of a TheAudioDB response; empty when the request fails or nothing is found."""
+    async with session.get(f"{API_URL}/{endpoint}", params=params) as response:
+        if response.status != HTTPStatus.OK:
+            return []
+        data = await response.json()
+    items = data.get(key) if isinstance(data, dict) else None
+    return items if isinstance(items, list) else []
+
+
+async def fetch_release_year_from_theaudiodb(artist: str, title: str) -> int | None:
+    """Searches for track release year using TheAudioDB API: track search → its album → album year."""
     if artist == "Unknown Artist":
         return None
 
-    # Clean the title: remove anything in parentheses or brackets, and extra spaces
-    clean_title = re.sub(r"\(.*?\)|\[.*?\]", "", title).strip()
-    clean_title = clean_title.split(" - ")[0].strip()
-
-    if not clean_title:
-        clean_title = title
-
+    clean_title = search_title(title)
+    session = TheAudioDBClient.get_session()
     try:
-        session = TheAudioDBClient.get_session()
-
-        # 1. Search for the track
-        search_url = f"https://www.theaudiodb.com/api/v1/json/2/searchtrack.php?s={artist}&t={clean_title}"
-        async with session.get(search_url) as track_res:
-            if track_res.status != 200:
-                return None
-
-            track_data = await track_res.json()
-            tracks = track_data.get("track")
-
-            if not tracks:
-                return None
-
-            # Look for the first track that has an album id
-            id_album = None
-            for track in tracks:
-                if track.get("idAlbum"):
-                    id_album = track["idAlbum"]
-                    break
-
-            if not id_album:
-                return None
-
-        # 2. Fetch the album details to get the year
-        album_url = f"https://www.theaudiodb.com/api/v1/json/2/album.php?m={id_album}"
-        async with session.get(album_url) as album_res:
-            if album_res.status != 200:
-                return None
-
-            album_data = await album_res.json()
-            albums = album_data.get("album")
-
-            if not albums:
-                return None
-
-            year_str = albums[0].get("intYearReleased")
-            if year_str and year_str != "0":
-                try:
-                    year = int(year_str)
-                    logger.info(f"TheAudioDB found release year {year} for {artist} - {clean_title}")
-                    return year
-                except ValueError:
-                    pass
-
+        tracks = await _get_list(session, "searchtrack.php", {"s": artist, "t": clean_title}, "track")
+        id_album = next((track["idAlbum"] for track in tracks if track.get("idAlbum")), None)
+        if not id_album:
+            return None
+        albums = await _get_list(session, "album.php", {"m": str(id_album)}, "album")
+    except (aiohttp.ClientError, TimeoutError, ValueError) as e:
+        logger.warning("TheAudioDB lookup failed: %s", e)
         return None
-    except Exception as e:
-        logger.warning(f"️TheAudioDB subsystem failure: {e}")
+
+    year = str((albums[0] if albums else {}).get("intYearReleased") or "")
+    if not year.isdigit() or year == "0":
         return None
+    logger.info("TheAudioDB found release year %s for %s - %s", year, artist, clean_title)
+    return int(year)

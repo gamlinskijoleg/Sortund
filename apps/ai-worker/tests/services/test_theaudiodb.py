@@ -1,7 +1,6 @@
 import pytest
-import aiohttp
-from unittest.mock import AsyncMock
-from app.services.theaudiodb import fetch_release_year_from_theaudiodb, TheAudioDBClient
+
+from app.services.theaudiodb import fetch_release_year_from_theaudiodb
 
 
 class MockResponse:
@@ -25,16 +24,17 @@ def mock_session():
         def __init__(self):
             self.responses = []
             self.urls_called = []
+            self.params_sent = []
 
         def set_responses(self, responses):
             self.responses = responses
 
-        def get(self, url):
+        def get(self, url, params=None):
             self.urls_called.append(url)
+            self.params_sent.append(params)
             return self.responses.pop(0)
 
-    session = MockSession()
-    return session
+    return MockSession()
 
 
 @pytest.mark.asyncio
@@ -80,3 +80,23 @@ async def test_fetch_release_year_from_theaudiodb_no_track(mocker, mock_session)
 
     year = await fetch_release_year_from_theaudiodb("Artist", "Title")
     assert year is None
+
+
+@pytest.mark.asyncio
+async def test_names_are_sent_as_query_params_not_spliced_into_url(mocker, mock_session):
+    mocker.patch("app.services.theaudiodb.TheAudioDBClient.get_session", return_value=mock_session)
+    mock_session.set_responses(
+        [
+            MockResponse(200, {"track": [{"idAlbum": 7}]}),
+            MockResponse(200, {"album": [{"intYearReleased": "1970"}]}),
+        ]
+    )
+
+    year = await fetch_release_year_from_theaudiodb("Simon & Garfunkel", "Bridge Over Troubled Water (Live)")
+
+    assert year == 1970
+    assert all("?" not in url for url in mock_session.urls_called)
+    assert mock_session.params_sent == [
+        {"s": "Simon & Garfunkel", "t": "Bridge Over Troubled Water"},
+        {"m": "7"},
+    ]

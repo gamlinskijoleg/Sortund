@@ -1,6 +1,7 @@
+from unittest.mock import AsyncMock
+
 import numpy as np
 import pytest
-from unittest.mock import AsyncMock
 
 from app.services import lyrics
 from app.services.lyrics import _strip_lrc, detect_text_language, get_lyrics
@@ -12,7 +13,8 @@ def test_strip_lrc_timestamps():
 
 def test_detect_text_language():
     lang, conf = detect_text_language("Ти моя любов, і я завжди буду поруч з тобою в цьому місті")
-    assert lang == "uk" and conf > 0.5
+    assert lang == "uk"
+    assert conf > 0.5
     assert detect_text_language("short") == (None, 0.0)
 
 
@@ -20,7 +22,8 @@ def test_detect_text_language():
 async def test_no_vocals_skips_everything(mocker):
     lrclib = mocker.patch("app.services.lyrics.fetch_lyrics_lrclib", new_callable=AsyncMock)
     result = await get_lyrics("A", "T", np.zeros(10, np.float32), has_vocals=False)
-    assert result.text is None and result.language is None
+    assert result.text is None
+    assert result.language is None
     lrclib.assert_not_called()
 
 
@@ -36,7 +39,8 @@ async def test_lrclib_lyrics_used_first(mocker):
     )
     whisper = mocker.patch("app.services.lyrics.transcribe_vocals")
     result = await get_lyrics("A", "T", np.zeros(10, np.float32), has_vocals=True)
-    assert result.source == "lrclib" and result.language == "en"
+    assert result.source == "lrclib"
+    assert result.language == "en"
     assert result.synced.startswith("[00:01.00]")
     whisper.assert_not_called()
 
@@ -64,17 +68,19 @@ def test_pick_lyrics_requires_same_artist_in_free_text_results():
         {"artistName": "Adorable Band", "trackName": "x", "plainLyrics": "other"},
         {"artistName": "Ado", "trackName": "シャルル", "plainLyrics": "line 1\nline 2"},
     ]
-    assert lyrics.pick_lyrics(results, "Ado", require_artist=True) == "line 1\nline 2"
-    assert lyrics.pick_lyrics(results, "Ado", require_artist=False) == "cover"
-    assert lyrics.pick_lyrics(results, "Nobody", require_artist=True) is None
+    assert lyrics.pick_lrclib(results, "Ado", require_artist=True).text == "line 1\nline 2"
+    assert lyrics.pick_lrclib(results, "Ado", require_artist=False).text == "cover"
+    assert lyrics.pick_lrclib(results, "Nobody", require_artist=True) is None
 
 
 def test_pick_lyrics_accepts_credited_artists_and_instrumentals():
-    assert lyrics.pick_lyrics([{"artistName": "Ado, Vaundy", "plainLyrics": "t"}], "ado", True) == "t"
-    assert lyrics.pick_lyrics([{"artistName": "Ado feat. X", "plainLyrics": "t"}], "Ado", True) == "t"
-    assert lyrics.pick_lyrics([{"artistName": "Ado", "instrumental": True}], "Ado", True) == ""
-    synced = [{"artistName": "Ado", "syncedLyrics": "[00:01.00] a\n[00:02.00] b"}]
-    assert lyrics.pick_lyrics(synced, "Ado", True) == "a\nb"
+    def text(results: list[dict]) -> str:
+        return lyrics.pick_lrclib(results, "Ado", require_artist=True).text
+
+    assert text([{"artistName": "Ado, Vaundy", "plainLyrics": "t"}]) == "t"
+    assert text([{"artistName": "Ado feat. X", "plainLyrics": "t"}]) == "t"
+    assert text([{"artistName": "Ado", "instrumental": True}]) == ""
+    assert text([{"artistName": "Ado", "syncedLyrics": "[00:01.00] a\n[00:02.00] b"}]) == "a\nb"
 
 
 @pytest.mark.asyncio
@@ -85,13 +91,15 @@ async def test_free_text_search_used_when_field_search_finds_nothing(mocker):
         side_effect=[[], [{"artistName": "Ado", "trackName": "シャルル", "plainLyrics": "full text"}]],
     )
     found = await lyrics.fetch_lyrics_lrclib("Ado", "Charles")
-    assert found.text == "full text" and found.synced is None
+    assert found.text == "full text"
+    assert found.synced is None
     assert search.await_args_list[1].args[1] == {"q": "Ado Charles"}
 
 
 def test_synced_lyrics_kept_next_to_plain_text():
     item = {"artistName": "Muse", "plainLyrics": "Far away", "syncedLyrics": "[00:12.30] Far away\n"}
-    found = lyrics.pick_lrclib([item], "Muse", True)
-    assert found.text == "Far away" and found.synced == "[00:12.30] Far away"
+    found = lyrics.pick_lrclib([item], "Muse", require_artist=True)
+    assert found.text == "Far away"
+    assert found.synced == "[00:12.30] Far away"
     # Text without timestamps is not a synced version.
-    assert lyrics.pick_lrclib([{"plainLyrics": "x", "syncedLyrics": "x"}], "", False).synced is None
+    assert lyrics.pick_lrclib([{"plainLyrics": "x", "syncedLyrics": "x"}], "", require_artist=False).synced is None

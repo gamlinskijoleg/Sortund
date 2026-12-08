@@ -1,10 +1,8 @@
-import pytest
 from app.core.utils import (
     clean_trash_name_from_youtube,
+    extract_year_from_filename,
     is_cover_track,
     parse_filename_fallback,
-    extract_year_from_filename,
-    get_epoch_tag_by_year,
 )
 
 
@@ -19,10 +17,10 @@ def test_clean_youtube_trash():
 
 
 def test_is_cover_track():
-    assert is_cover_track("Song Name (cover).mp3") == True
-    assert is_cover_track("Song Name ukr cover.mp3") == True
-    assert is_cover_track("Song Name кавер.mp3") == True
-    assert is_cover_track("Original Song.mp3") == False
+    assert is_cover_track("Song Name (cover).mp3")
+    assert is_cover_track("Song Name ukr cover.mp3")
+    assert is_cover_track("Song Name кавер.mp3")
+    assert not is_cover_track("Original Song.mp3")
 
 
 def test_parse_filename_fallback():
@@ -84,17 +82,3 @@ def test_extract_year_from_filename():
     assert extract_year_from_filename("Song 1999.mp3") == 1999
     assert extract_year_from_filename("Song (2023).mp3") == 2023
     assert extract_year_from_filename("No year here.mp3") is None
-
-
-def test_get_epoch_tag_by_year():
-    assert get_epoch_tag_by_year(1899) == "really really REALLY old"
-    assert get_epoch_tag_by_year(1945) == "Pre-1950s"
-    assert get_epoch_tag_by_year(1950) == "Early 50s"
-    assert get_epoch_tag_by_year(1965) == "Mid 60s"
-    assert get_epoch_tag_by_year(1979) == "Late 70s"
-    assert get_epoch_tag_by_year(1983) == "Mid 80s"
-    assert get_epoch_tag_by_year(1991) == "Early 90s"
-    assert get_epoch_tag_by_year(2005) == "Mid 2000s"
-    assert get_epoch_tag_by_year(2018) == "Late 2010s"
-    assert get_epoch_tag_by_year(2022) == "Early 2020s"
-    assert get_epoch_tag_by_year(2035) == "Modern Release"

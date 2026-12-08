@@ -1,23 +1,25 @@
-import numpy as np
-import pytest
 from unittest.mock import AsyncMock
 
+import numpy as np
+import pytest
+
+from app.main import app, cleanup_temp_file, lifespan
 from app.ml.features import FEATURE_SIZE
 from app.ml.genre_model import BASE_DATASET_FILE, GenreModelRegistry
 from app.schemas.analysis import AnalyzeResult, FingerprintResult, Recognition
-from app.services.pipeline import GenreModelMissing
+from app.services.pipeline import GenreModelMissingError
 
 
 def _result(**overrides) -> AnalyzeResult:
-    data = dict(
-        fingerprint="shz:1",
-        model_version="v1",
-        title="Test Title",
-        artist="Test Artist",
-        metadata_source="Shazam (acoustic fingerprint)",
-        genre="rock",
-        genre_confidence=0.8,
-    )
+    data = {
+        "fingerprint": "shz:1",
+        "model_version": "v1",
+        "title": "Test Title",
+        "artist": "Test Artist",
+        "metadata_source": "Shazam (acoustic fingerprint)",
+        "genre": "rock",
+        "genre_confidence": 0.8,
+    }
     data.update(overrides)
     return AnalyzeResult(**data)
 
@@ -48,11 +50,11 @@ def test_analyze_track_success(client, sample_audio_content, mocker):
     data = response.json()
     assert data["title"] == "Test Title"
     assert data["metadata_source"].startswith("Shazam")
-    kwargs = mock_pipeline.call_args.kwargs
-    assert kwargs["model_version"] == "v2"
-    assert kwargs["fingerprint"] == "shz:1"
-    assert kwargs["recognition"] is None
-    assert kwargs["skip_recognition"] is False
+    options = mock_pipeline.call_args.args[2]
+    assert options.model_version == "v2"
+    assert options.fingerprint == "shz:1"
+    assert options.recognition is None
+    assert options.skip_recognition is False
 
 
 def test_analyze_track_reuses_recognition(client, sample_audio_content, mocker):
@@ -67,13 +69,13 @@ def test_analyze_track_reuses_recognition(client, sample_audio_content, mocker):
     )
 
     assert response.status_code == 200
-    kwargs = mock_pipeline.call_args.kwargs
-    assert kwargs["recognition"].artist == "A"
-    assert kwargs["skip_recognition"] is True
+    options = mock_pipeline.call_args.args[2]
+    assert options.recognition.artist == "A"
+    assert options.skip_recognition is True
 
 
 def test_analyze_track_missing_genre_model(client, sample_audio_content, mocker):
-    mocker.patch("app.main.execute_analysis_pipeline", new_callable=AsyncMock, side_effect=GenreModelMissing("v9"))
+    mocker.patch("app.main.execute_analysis_pipeline", new_callable=AsyncMock, side_effect=GenreModelMissingError("v9"))
     response = client.post("/v1/analyze-track", files={"file": ("a.mp3", sample_audio_content, "audio/mpeg")})
     assert response.status_code == 409
     assert response.json()["detail"] == "genre_model_missing:v9"
@@ -150,26 +152,16 @@ def test_genre_model_rejects_bad_version_name(client, tmp_registry):
 
 
 @pytest.mark.asyncio
-async def test_startup_event(mocker):
+async def test_lifespan_loads_models_and_closes_clients(mocker):
     mock_load = mocker.patch("app.main.load_onnx_models")
-    from app.main import startup_event
-
-    await startup_event()
-    mock_load.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_shutdown_event(mocker):
     mock_close = mocker.patch("app.main.TheAudioDBClient.close", new_callable=AsyncMock)
-    from app.main import shutdown_event
 
-    await shutdown_event()
+    async with lifespan(app):
+        mock_load.assert_called_once()
+        mock_close.assert_not_called()
     mock_close.assert_called_once()
 
 
 def test_cleanup_temp_file_exception(mocker):
-    from app.main import cleanup_temp_file
-
-    mocker.patch("os.path.exists", return_value=True)
-    mocker.patch("os.remove", side_effect=Exception("Mock permission denied"))
+    mocker.patch("pathlib.Path.unlink", side_effect=PermissionError("Mock permission denied"))
     cleanup_temp_file("some_dummy_path.mp3")

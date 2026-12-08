@@ -15,8 +15,9 @@ from app.ml.features import (
     estimate_key,
     split_ast_windows,
 )
-from app.ml.genre_model import GenreModel, evaluate, split_indices, train_model
+from app.ml.genre_model import GenreModel, LabeledFeatures, evaluate, split_indices, train_model
 from app.ml.tagging import (
+    Detections,
     audio_mood_scores,
     build_tags,
     combine_scores,
@@ -25,9 +26,8 @@ from app.ml.tagging import (
     detect_vocal,
     ranked,
 )
-from app.schemas.analysis import LabelScore
+from app.schemas.analysis import LabelScore, Recognition
 from app.services.fingerprint import fingerprint_for, local_fingerprint
-from app.schemas.analysis import Recognition
 
 
 def probs_with(**values):
@@ -80,13 +80,15 @@ def test_combine_and_rank():
 
 def test_build_tags_applies_threshold():
     tags = build_tags(
-        genre=LabelScore(label="rock", confidence=0.9),
-        styles=[],
-        moods=[LabelScore(label="sad", confidence=0.05)],
-        instruments=[LabelScore(label="Piano", confidence=0.5)],
-        vocal=LabelScore(label="male", confidence=0.2),
-        language=None,
-        themes=[LabelScore(label="love", confidence=0.6)],
+        Detections(
+            genre=LabelScore(label="rock", confidence=0.9),
+            styles=[],
+            moods=[LabelScore(label="sad", confidence=0.05)],
+            instruments=[LabelScore(label="Piano", confidence=0.5)],
+            vocal=LabelScore(label="male", confidence=0.2),
+            language=None,
+            themes=[LabelScore(label="love", confidence=0.6)],
+        ),
         threshold=0.35,
     )
     labels = {t.label: t.category for t in tags}
@@ -106,7 +108,8 @@ def test_ast_input_shape_and_windows():
 def test_estimate_key_recognises_c_major_profile():
     profile = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
     key, conf = estimate_key(profile)
-    assert key == "C major" and conf > 0
+    assert key == "C major"
+    assert conf > 0
     key_a_minor, _ = estimate_key(
         np.roll(np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]), 9)
     )
@@ -121,12 +124,15 @@ def test_compute_dsp_tempo_of_click_track():
         y[start : start + 200] = np.hanning(200) * 0.8
     dsp = compute_dsp(y)
     assert dsp.vector.shape[0] + NUM_AUDIOSET_CLASSES == FEATURE_SIZE
-    assert dsp.bpm is not None and abs(dsp.bpm - 120) < 6
+    assert dsp.bpm is not None
+    assert abs(dsp.bpm - 120) < 6
 
 
 def test_compute_dsp_silence():
     dsp = compute_dsp(np.zeros(SAMPLE_RATE * 2, dtype=np.float32))
-    assert dsp.bpm is None and dsp.key is None and not dsp.vector.any()
+    assert dsp.bpm is None
+    assert dsp.key is None
+    assert not dsp.vector.any()
 
 
 def test_embedding_is_normalised():
@@ -148,14 +154,15 @@ def test_split_is_deterministic_and_stratified():
     _, labels = _dataset()
     train1, test1 = split_indices(labels)
     train2, test2 = split_indices(labels)
-    assert (train1 == train2).all() and (test1 == test2).all()
+    assert (train1 == train2).all()
+    assert (test1 == test2).all()
     assert sum(labels[i] == "a" for i in test1) == sum(labels[i] == "b" for i in test1) == 8
     assert not set(train1) & set(test1)
 
 
 def test_train_evaluate_and_serialise():
     x, labels = _dataset()
-    model, metrics = train_model("vt", x, labels, regularization=1.0)
+    model, metrics = train_model("vt", LabeledFeatures(x, labels), regularization=1.0)
     assert metrics["accuracy"] > 0.9
     assert set(metrics["f1_per_genre"]) == {"a", "b"}
     assert np.asarray(metrics["confusion_matrix"]).sum() == metrics["test_samples"]
@@ -167,13 +174,15 @@ def test_train_evaluate_and_serialise():
 
 def test_corrections_with_unknown_labels_are_ignored():
     x, labels = _dataset()
-    _, metrics = train_model("vt", x, labels, extra_features=x[:2], extra_labels=["a", "unknown"], regularization=1.0)
+    _, metrics = train_model(
+        "vt", LabeledFeatures(x, labels), LabeledFeatures(x[:2], ["a", "unknown"]), regularization=1.0
+    )
     assert metrics["corrections_used"] == 1
 
 
 def test_evaluate_ignores_unknown_labels():
     x, labels = _dataset()
-    model, _ = train_model("vt", x, labels, regularization=1.0)
+    model, _ = train_model("vt", LabeledFeatures(x, labels), regularization=1.0)
     assert evaluate(model, x[:2], ["a", "zzz"])["test_samples"] == 1
 
 

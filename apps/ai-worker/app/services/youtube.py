@@ -1,12 +1,17 @@
 import asyncio
-import logging
 import difflib
+import logging
+
 from ytmusicapi import YTMusic
-from typing import List, Optional
+
 from app.schemas.analysis import YTMetadata
 
 logger = logging.getLogger("sortund-ai-pipeline")
 yt_music_client = YTMusic()
+
+# A short filename-only query is replaced by the YouTube hit only when the titles almost match.
+SHORT_QUERY_LENGTH = 5
+SHORT_QUERY_MIN_SIMILARITY = 0.9
 
 
 async def fetch_and_validate_youtube_metadata(
@@ -38,7 +43,7 @@ async def fetch_and_validate_youtube_metadata(
 
         if is_cover_or_local:
             search_query = original_filename.rsplit(".", 1)[0].replace("_", " ")
-            logger.info(f"Searching YouTube Music specifically for cover/local track: '{search_query}'")
+            logger.info("Searching YouTube Music specifically for cover/local track: %r", search_query)
             yt_search = await asyncio.to_thread(yt_music_client.search, search_query)
         else:
             search_query = f"{artist} - {title}" if artist != "Unknown Artist" else title
@@ -52,29 +57,19 @@ async def fetch_and_validate_youtube_metadata(
             similarity = difflib.SequenceMatcher(None, title.lower(), found_title.lower()).ratio()
 
             if source_analysis == "Filename Local Parser" and artist == "Unknown Artist":
-                if len(title) <= 5 and similarity < 0.9:
-                    logger.info(f"️Query too short ({title}), low match. YouTube result ignored.")
+                if len(title) <= SHORT_QUERY_LENGTH and similarity < SHORT_QUERY_MIN_SIMILARITY:
+                    logger.info("Query too short (%s), low match. YouTube result ignored.", title)
                 else:
-                    logger.info(f"Auto-replacing with YouTube Music metadata for '{title}'")
+                    logger.info("Auto-replacing with YouTube Music metadata for %r", title)
                     enrichment.title = found_title
                     enrichment.artist = found_artist
                     enrichment.source = "YouTube Music Search Engine"
 
-            album_name = (
-                top_hit.get(
-                    "album",
-                    {},
-                ).get(
-                    "name",
-                    "",
-                )
-                if top_hit.get("album")
-                else ""
-            )
+            album_name = (top_hit.get("album") or {}).get("name", "")
             if album_name:
                 enrichment.extra_info.append(f"Album: {album_name}")
 
-    except Exception as e:
-        logger.warning(f"️Failed to enrich metadata from YouTube: {e}")
+    except Exception as e:  # noqa: BLE001 — enrichment is optional; any YouTube failure keeps local metadata
+        logger.warning("Failed to enrich metadata from YouTube: %s", e)
 
     return enrichment

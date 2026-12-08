@@ -1,62 +1,67 @@
-from app.services.name_lookup import remainder, resolve
+from app.services.name_lookup import CatalogueAnswers as Answers, NameQuery, remainder, resolve
 
 
 def test_glued_name_is_split_by_a_matching_song():
     result = resolve(
-        "Cannibal Corpse Encased in Concrete",
-        False,
-        [("Cannibal Corpse", "Encased in Concrete")],
-        [],
-        [],
+        NameQuery("Cannibal Corpse Encased in Concrete"),
+        Answers(ytm=[("Cannibal Corpse", "Encased in Concrete")]),
     )
     assert (result.artist, result.title, result.source) == ("Cannibal Corpse", "Encased in Concrete", "ytmusic")
 
 
 def test_reversed_order_is_fixed_and_the_title_comes_from_the_file():
-    result = resolve("I Got You - Bebe Rexha", False, [("Bebe Rexha", "I Got You (Remix)")], [], [])
+    result = resolve(NameQuery("I Got You - Bebe Rexha"), Answers(ytm=[("Bebe Rexha", "I Got You (Remix)")]))
     assert (result.artist, result.title) == ("Bebe Rexha", "I Got You")
 
 
 def test_transliterated_catalogue_titles_are_not_used():
     result = resolve(
-        "Жадан і Собаки - Рогань", False, [("Жадан і Собаки", "Rohan")], [("Жадан і Собаки", "Рогань")], []
+        NameQuery("Жадан і Собаки - Рогань"),
+        Answers(ytm=[("Жадан і Собаки", "Rohan")], deezer=[("Жадан і Собаки", "Рогань")]),
     )
     assert (result.artist, result.title, result.source) == ("Жадан і Собаки", "Рогань", "deezer")
 
 
 def test_unrelated_results_are_ignored():
     result = resolve(
-        "One Way Or Another - BlondieMusicOfficial", False, [("Queen", "Another One Bites The Dust")], [], []
+        NameQuery("One Way Or Another - BlondieMusicOfficial"),
+        Answers(ytm=[("Queen", "Another One Bites The Dust")]),
     )
     assert result.artist is None
 
 
 def test_video_titles_find_the_split_point():
     result = resolve(
-        "Андрій Миколайчук Піду втоплюся",
-        False,
-        [("ЗАЛІСКО", "Піду втоплюся (feat. ХАС)")],
-        [],
-        ["Андрій Миколайчук - Піду втоплюся", "other"],
+        NameQuery("Андрій Миколайчук Піду втоплюся"),
+        Answers(
+            ytm=[("ЗАЛІСКО", "Піду втоплюся (feat. ХАС)")],
+            videos=["Андрій Миколайчук - Піду втоплюся", "other"],
+        ),
     )
     assert (result.artist, result.title, result.source) == ("Андрій Миколайчук", "Піду втоплюся", "video")
 
 
 def test_bare_title_needs_both_services_to_agree():
     agree = resolve(
-        "Доки Сили Маш", False, [("Rohata Zhaba", "Доки Сили Маш")], [("Rohata Zhaba", "Доки Сили Маш")], []
+        NameQuery("Доки Сили Маш"),
+        Answers(ytm=[("Rohata Zhaba", "Доки Сили Маш")], deezer=[("Rohata Zhaba", "Доки Сили Маш")]),
     )
     assert (agree.artist, agree.title) == ("Rohata Zhaba", None)
     disagree = resolve(
-        "Тіні Забутих Предків", False, [("Alina Pash", "Тіні Забутих Предків")], [("Мур", "Тіні Забутих Предків")], []
+        NameQuery("Тіні Забутих Предків"),
+        Answers(ytm=[("Alina Pash", "Тіні Забутих Предків")], deezer=[("Мур", "Тіні Забутих Предків")]),
     )
     assert disagree.artist is None
-    wrong_title = resolve("Just a Crush", False, [("Jennifer Paige", "Crush")], [("Jennifer Paige", "Crush")], [])
+    wrong_title = resolve(
+        NameQuery("Just a Crush"),
+        Answers(ytm=[("Jennifer Paige", "Crush")], deezer=[("Jennifer Paige", "Crush")]),
+    )
     assert wrong_title.artist is None
 
 
 def test_covers_never_take_the_catalogue_artist():
-    assert resolve("Gangnam Style", True, [("PSY", "Gangnam Style")], [("PSY", "Gangnam Style")], []).artist is None
+    answers = Answers(ytm=[("PSY", "Gangnam Style")], deezer=[("PSY", "Gangnam Style")])
+    assert resolve(NameQuery("Gangnam Style", is_cover=True), answers).artist is None
 
 
 def test_remainder():
@@ -69,30 +74,24 @@ def test_remainder():
 
 def test_the_apps_split_is_only_confirmed_or_swapped():
     confirmed = resolve(
-        "Eurythmics, Annie Lennox, Dave Stewart - Sweet Dreams",
-        False,
-        [("Eurythmics", "Sweet Dreams (Are Made of This)")],
-        [],
-        [],
-        hint_artist="Eurythmics, Annie Lennox, Dave Stewart",
-        hint_title="Sweet Dreams",
+        NameQuery(
+            "Eurythmics, Annie Lennox, Dave Stewart - Sweet Dreams",
+            hint_artist="Eurythmics, Annie Lennox, Dave Stewart",
+            hint_title="Sweet Dreams",
+        ),
+        Answers(ytm=[("Eurythmics", "Sweet Dreams (Are Made of This)")]),
     )
     assert (confirmed.artist, confirmed.source) == (None, "confirmed")
     swapped = resolve(
-        "I Got You - Bebe Rexha",
-        False,
-        [("Bebe Rexha", "I Got You")],
-        [],
-        [],
-        hint_artist="I Got You",
-        hint_title="Bebe Rexha",
+        NameQuery("I Got You - Bebe Rexha", hint_artist="I Got You", hint_title="Bebe Rexha"),
+        Answers(ytm=[("Bebe Rexha", "I Got You")]),
     )
     assert (swapped.artist, swapped.title) == ("Bebe Rexha", "I Got You")
 
 
 def test_artist_and_title_must_not_overlap():
-    assert resolve("Happy! Sorry!!", False, [("Happy", "Happy! Sorry!!")], [], []).artist is None
+    assert resolve(NameQuery("Happy! Sorry!!"), Answers(ytm=[("Happy", "Happy! Sorry!!")])).artist is None
 
 
 def test_short_names_are_not_split_by_video_titles():
-    assert resolve("Happy! Sorry!!", False, [], [], ["Happy - Sorry!!"]).artist is None
+    assert resolve(NameQuery("Happy! Sorry!!"), Answers(videos=["Happy - Sorry!!"])).artist is None

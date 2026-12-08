@@ -1,8 +1,10 @@
-import pytest
 from unittest.mock import AsyncMock
+
+import pytest
+
 from app.services.musicbrainz import (
-    fetch_release_year_from_musicbrainz_by_isrc,
     fetch_release_year_from_musicbrainz,
+    fetch_release_year_from_musicbrainz_by_isrc,
 )
 
 

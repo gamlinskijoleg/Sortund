@@ -10,62 +10,55 @@ The source folder must contain one sub-folder per genre with audio files inside
 from __future__ import annotations
 
 import argparse
-import os
-import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from typing import List, Optional, Tuple
+from pathlib import Path
 
 import numpy as np
+import onnxruntime as ort
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+from app.ml.features import ast_input_from_waveform, build_feature_vector, compute_dsp, load_audio, split_ast_windows
 
 AUDIO_EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".au")
+PROGRESS_EVERY = 50
 
-_session = None
+# One ONNX session per worker process, created by the pool initializer.
+_worker_sessions: dict[str, ort.InferenceSession] = {}
 
 
 def _init_worker(model_path: str) -> None:
-    global _session
-    import onnxruntime as ort
-
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 2
     opts.inter_op_num_threads = 1
-    _session = ort.InferenceSession(model_path, sess_options=opts, providers=["CPUExecutionProvider"])
+    _worker_sessions["audio"] = ort.InferenceSession(model_path, sess_options=opts, providers=["CPUExecutionProvider"])
 
 
-def _extract(path: str) -> Optional[np.ndarray]:
-    from app.ml.features import ast_input_from_waveform, build_feature_vector, compute_dsp, load_audio
-    from app.ml.features import split_ast_windows
-
+def _extract(path: Path) -> np.ndarray | None:
     try:
-        y = load_audio(path)
+        y = load_audio(str(path))
         windows = np.stack([ast_input_from_waveform(w) for w in split_ast_windows(y)])
-        logits = _session.run(None, {"input_values": windows})[0]
+        logits = _worker_sessions["audio"].run(None, {"input_values": windows})[0]
         probs = (1 / (1 + np.exp(-logits))).mean(axis=0)
         return build_feature_vector(probs, compute_dsp(y))
-    except Exception as e:  # corrupted files exist in GTZAN (e.g. jazz.00054)
+    except Exception as e:  # noqa: BLE001 — corrupted files exist in GTZAN (e.g. jazz.00054); skip and go on
         print(f"skip {path}: {e}", flush=True)
         return None
 
 
-def collect_files(source: str) -> List[Tuple[str, str]]:
-    items = []
-    for genre in sorted(os.listdir(source)):
-        folder = os.path.join(source, genre)
-        if not os.path.isdir(folder):
-            continue
-        for name in sorted(os.listdir(folder)):
-            if name.lower().endswith(AUDIO_EXTENSIONS):
-                items.append((os.path.join(folder, name), genre))
-    return items
+def collect_files(source: Path) -> list[tuple[Path, str]]:
+    return [
+        (file, genre_dir.name)
+        for genre_dir in sorted(source.iterdir())
+        if genre_dir.is_dir()
+        for file in sorted(genre_dir.iterdir())
+        if file.name.lower().endswith(AUDIO_EXTENSIONS)
+    ]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--source", default="data/genres")
-    parser.add_argument("--out", default="app/ml/genre_models/base_dataset.npz")
+    parser.add_argument("--source", type=Path, default=Path("data/genres"))
+    parser.add_argument("--out", type=Path, default=Path("app/ml/genre_models/base_dataset.npz"))
     parser.add_argument("--model", default="app/ml/model/audio_tagger/model.onnx")
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
@@ -83,12 +76,12 @@ def main() -> None:
             if vector is not None:
                 features.append(vector)
                 labels.append(genre)
-                names.append(os.path.basename(path))
-            if done % 50 == 0:
+                names.append(path.name)
+            if done % PROGRESS_EVERY == 0:
                 print(f"{done}/{len(files)} in {time.time() - started:.0f}s", flush=True)
 
     order = np.argsort(names)
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         args.out,
         features=np.asarray(features, dtype=np.float32)[order],

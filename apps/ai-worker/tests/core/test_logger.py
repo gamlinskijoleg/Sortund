@@ -1,7 +1,7 @@
-import pytest
+import io
 import logging
-import sys
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
+
 from app.core.logger import setup_logging
 
 
@@ -17,14 +17,14 @@ def test_setup_logging_success():
     assert logger.level == logging.INFO
 
 
-def test_setup_logging_exception_handling():
+def test_setup_logging_reconfigures_real_stdout_to_utf8():
     logger = logging.getLogger("sortund-ai-pipeline")
     logger.handlers = []
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
 
-    # Mock sys.stdout.fileno to raise an Exception, triggering lines 22-23
-    with patch("sys.stdout.fileno", side_effect=Exception("Mock Exception")):
+    with patch("sys.stdout", stdout):
         setup_logging()
 
-    # Assert handlers were still added despite exception
-    assert len(logger.handlers) > 0
-    assert logger.level == logging.INFO
+    assert stdout.encoding == "utf-8"
+    assert len(logger.handlers) == 1
+    logger.handlers = []

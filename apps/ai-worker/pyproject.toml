@@ -32,11 +32,12 @@ dev = [
     "pytest-cov>=4.1.0",
     "pytest-mock>=3.11.1",
     "httpx>=0.24.1",
+    "ruff>=0.17.6",
 ]
 
 [tool.black]
 line-length = 120
-target-version = ['py310']
+target-version = ['py311']
 include = '\.pyi?$'
 extend-exclude = '''
 /(
@@ -45,6 +46,49 @@ extend-exclude = '''
   | \.git
 )/
 '''
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["data", "app/ml/model"]
+
+[tool.ruff.lint]
+# Everything on; only rules that clash with black or make no sense here are switched off.
+select = ["ALL"]
+ignore = [
+    "COM812",  # trailing commas are black's job
+    "ISC001",  # conflicts with the formatter
+    "D",       # docstrings on every function/module — noise for this codebase
+    "CPY001",  # no copyright headers
+    "RUF001",  # Cyrillic / typographic characters in strings are intentional (UA titles, dashes)
+    "RUF002",
+    "RUF003",
+    "TC",      # FastAPI/pydantic read annotations at runtime; TYPE_CHECKING-only imports break them
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",    # assert is how pytest works
+    "PLR2004", # literal expected values in assertions
+    "ANN",     # fixtures and test functions need no annotations
+    "ARG",     # unused fixture arguments are used for their side effects
+    "SLF001",  # tests poke at private members
+    "INP001",  # tests are not a package
+    "FBT",     # True/False positional args in calls under test
+    "PLC2701", # tests import private names
+    "S105",    # fake tokens/passwords in fixtures
+    "S106",
+]
+"scripts/**" = [
+    "T201",    # CLI scripts print to the console
+    "INP001",  # scripts are run directly, not imported
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+combine-as-imports = true
+force-sort-within-sections = false
+split-on-trailing-comma = true
 
 [tool.uv]
 package = false
