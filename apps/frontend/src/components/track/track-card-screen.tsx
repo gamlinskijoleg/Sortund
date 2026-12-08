@@ -230,18 +230,11 @@ export default function TrackCardScreen() {
                 <TopBar
                     right={
                         <>
-                            <Pressable
-                                accessibilityRole="button"
+                            <IconButton
+                                icon="pencil-outline"
+                                label={t("track.edit")}
                                 onPress={edit}
-                                hitSlop={8}
-                                style={styles.textBtn}
-                            >
-                                <Text
-                                    style={{ color: theme.text, fontSize: 16, fontWeight: "600" }}
-                                >
-                                    {t("track.edit")}
-                                </Text>
-                            </Pressable>
+                            />
                             <IconButton
                                 icon="dots-horizontal"
                                 label={t("track.more")}
@@ -572,7 +565,6 @@ export default function TrackCardScreen() {
 }
 
 const styles = StyleSheet.create({
-    textBtn: { height: 44, justifyContent: "center", paddingHorizontal: 10 },
     hero: { alignItems: "center", paddingTop: 4, paddingBottom: 20 },
     heroCover: {
         elevation: 14,

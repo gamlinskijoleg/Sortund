@@ -169,24 +169,12 @@ export default function PlaylistScreen() {
                     right={
                         <>
                             {!playlist.isSmart && tracks.length > 0 && (
-                                <Pressable
-                                    accessibilityRole="button"
+                                <IconButton
+                                    icon={editing ? "check" : "playlist-edit"}
+                                    label={t(editing ? "common.done" : "playlist.edit")}
+                                    active={editing}
                                     onPress={() => setEditing(!editing)}
-                                    style={[
-                                        styles.editBtn,
-                                        { backgroundColor: editing ? theme.accent : "transparent" },
-                                    ]}
-                                >
-                                    <Text
-                                        style={{
-                                            color: editing ? theme.inverseText : theme.text,
-                                            fontWeight: "600",
-                                            fontSize: 15,
-                                        }}
-                                    >
-                                        {t(editing ? "common.done" : "playlist.edit")}
-                                    </Text>
-                                </Pressable>
+                                />
                             )}
                             <IconButton
                                 icon="dots-horizontal"
@@ -315,5 +303,4 @@ const styles = StyleSheet.create({
     },
     kicker: { fontSize: 12, letterSpacing: 0.6, textTransform: "uppercase" },
     title: { fontSize: 26, fontWeight: "800", letterSpacing: -0.5, marginTop: 4 },
-    editBtn: { height: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: "center" },
 });

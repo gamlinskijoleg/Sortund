@@ -103,6 +103,8 @@ export const TrackListItem = React.memo(
                 accessibilityLabel={label.join(", ")}
                 style={({ pressed }) => [
                     styles.row,
+                    // The "⋮" button brings its own inset; without it the duration needs the margin.
+                    { paddingRight: onMore ? 8 : 16 },
                     { backgroundColor: pressed || selected ? theme.surface : "transparent" },
                 ]}
             >
@@ -155,7 +157,6 @@ const styles = StyleSheet.create({
         alignItems: "center",
         height: TRACK_ROW_HEIGHT,
         paddingLeft: 16,
-        paddingRight: 8,
         gap: 12,
     },
     coverOverlay: {

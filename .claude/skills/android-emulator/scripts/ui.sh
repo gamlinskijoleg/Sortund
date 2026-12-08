@@ -5,6 +5,7 @@
 #   ui.sh shot <name>          screenshot -> $OUT/<name>.png (prints the path; open it with Read)
 #   ui.sh reload               (re)open the dev client on Metro (localhost:8081) — reloads the JS
 #   ui.sh wait-bundle          wait until Metro logs a fresh "Bundled"/"failed" line
+#   ui.sh metro-restart        restart Metro with --clear (stale code after reload), then reload
 # Raw input: "$ADB" -s emulator-5554 shell input tap X Y | input text abc | input keyevent 4 (back)
 set -u
 ADB="$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe"
@@ -39,14 +40,24 @@ reload)
     "$ADB" -s $DEV shell "am force-stop $APP; am start -n $APP/com.sortund.MainActivity -a android.intent.action.VIEW -d 'exp+sortund://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081'" | tail -1
     ;;
 wait-bundle)
-    before=$(grep -cE "Bundled|Bundling failed" "$OUT/metro.log" 2>/dev/null || echo 0)
+    before=$(grep -cE "Bundled|Bundling failed" "$OUT/metro.log" 2>/dev/null)
     for i in $(seq 1 90); do
-        now=$(grep -cE "Bundled|Bundling failed" "$OUT/metro.log" 2>/dev/null || echo 0)
-        [ "$now" -gt "$before" ] && break
+        now=$(grep -cE "Bundled|Bundling failed" "$OUT/metro.log" 2>/dev/null)
+        [ "${now:-0}" -gt "${before:-0}" ] && break
         sleep 2
     done
     grep -E "Bundled|Bundling failed|ERROR" "$OUT/metro.log" | tail -2
     sleep 3
     ;;
-*) sed -n '2,9p' "$0" ;;
+metro-restart)
+    pid=$(netstat -ano | grep -E ':8081 .*LISTENING' | awk '{print $NF}' | head -1)
+    [ -n "$pid" ] && taskkill //F //T //PID "$pid" >/dev/null 2>&1
+    sleep 2
+    root="$(cd "$(dirname "$0")/../../../.." && pwd)"
+    (cd "$root/apps/frontend" && CI=1 nohup npx expo start --dev-client --port 8081 --clear >"$OUT/metro.log" 2>&1 &) >/dev/null 2>&1 </dev/null
+    for i in $(seq 1 60); do curl -s -m 3 -o /dev/null http://127.0.0.1:8081/status && break; sleep 2; done
+    "$0" reload >/dev/null
+    "$0" wait-bundle
+    ;;
+*) sed -n '2,10p' "$0" ;;
 esac
