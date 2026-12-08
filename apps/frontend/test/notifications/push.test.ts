@@ -20,18 +20,17 @@ jest.mock("expo-notifications", () => ({
     AndroidImportance: { DEFAULT: 3 },
 }));
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const Notifications = require("expo-notifications") as {
+const Notifications = jest.requireMock<{
     getPermissionsAsync: jest.Mock;
     requestPermissionsAsync: jest.Mock;
     getExpoPushTokenAsync: jest.Mock;
-};
-const { authApi } = require("../../src/api/endpoints") as {
+}>("expo-notifications");
+const { authApi } = jest.requireMock<{
     authApi: { setPushToken: jest.Mock };
-};
-const { registerForPushNotifications } =
-    require("../../src/notifications/push") as typeof import("../../src/notifications/push");
-/* eslint-enable @typescript-eslint/no-require-imports */
+}>("../../src/api/endpoints");
+const { registerForPushNotifications } = jest.requireActual<
+    typeof import("../../src/notifications/push")
+>("../../src/notifications/push");
 
 describe("registerForPushNotifications", () => {
     beforeEach(() => {

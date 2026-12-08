@@ -39,7 +39,7 @@ async function fetchLatestRelease(): Promise<ReleaseInfo | null> {
     });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`GitHub responded ${response.status}`);
-    return parseRelease((await response.json()) as Parameters<typeof parseRelease>[0]);
+    return parseRelease(await response.json());
 }
 
 /**

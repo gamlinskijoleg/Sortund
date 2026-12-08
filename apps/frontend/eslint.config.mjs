@@ -18,7 +18,7 @@ const dedupedExpoConfig = expoConfig.map((entry) => {
 
 export default [
     // Ignore auto-generated and build-output directories
-    { ignores: ["coverage/**", ".expo/**"] },
+    { ignores: ["coverage/**", ".expo/**", "expo-env.d.ts"] },
     ...baseConfig,
     ...dedupedExpoConfig,
     // Expo config plugins are plain CommonJS run by Node at prebuild time, outside
@@ -30,5 +30,11 @@ export default [
             ...tsConfigs.disableTypeChecked.rules,
             "@typescript-eslint/no-require-imports": "off",
         },
+    },
+    // TypeScript already checks imported names; eslint-plugin-import's copy of that check misreads
+    // re-exported enums (e.g. Notifications.AndroidImportance) and is recommended off for TS.
+    {
+        files: ["**/*.ts", "**/*.tsx"],
+        rules: { "import/namespace": "off", "import/named": "off" },
     },
 ];

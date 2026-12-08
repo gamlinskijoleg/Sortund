@@ -2,7 +2,7 @@
  * Session lifecycle of useAuthStore: what happens on logout, on session expiry and on an
  * offline / server-error start.
  */
-import { AppState } from "react-native";
+import { AppState, type AppStateStatus } from "react-native";
 
 jest.mock("@/utils/logger", () => ({
     log: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -56,11 +56,8 @@ jest.mock("../../src/api/endpoints", () => ({
     },
 }));
 
-const appStateListeners: ((state: string) => void)[] = [];
-jest.spyOn(AppState, "addEventListener").mockImplementation(((
-    _type: string,
-    listener: (state: string) => void
-) => {
+const appStateListeners: ((state: AppStateStatus) => void)[] = [];
+jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
     appStateListeners.push(listener);
     return {
         remove: () => {
@@ -68,25 +65,24 @@ jest.spyOn(AppState, "addEventListener").mockImplementation(((
             if (i >= 0) appStateListeners.splice(i, 1);
         },
     };
-}) as unknown as typeof AppState.addEventListener);
+});
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const client = require("../../src/api/client") as {
+const client = jest.requireMock<{
     ApiError: new (m: string, s: number) => Error;
     NetworkError: new (m: string) => Error;
     __state: { handler: (() => void) | null; tokens: boolean };
     saveTokens: jest.Mock;
-};
-const { authApi } = require("../../src/api/endpoints") as {
+}>("../../src/api/client");
+const { authApi } = jest.requireMock<{
     authApi: { me: jest.Mock; login: jest.Mock; logoutAll: jest.Mock };
-};
-const auth =
-    require("../../src/store/useAuthStore") as typeof import("../../src/store/useAuthStore");
-/* eslint-enable @typescript-eslint/no-require-imports */
+}>("../../src/api/endpoints");
+const auth = jest.requireActual<typeof import("../../src/store/useAuthStore")>(
+    "../../src/store/useAuthStore"
+);
 
 const user = { id: "u1", email: "a@b.cd" };
 
-function setAppState(state: string) {
+function setAppState(state: AppStateStatus) {
     for (const l of [...appStateListeners]) l(state);
 }
 

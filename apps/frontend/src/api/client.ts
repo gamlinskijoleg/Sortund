@@ -1,5 +1,8 @@
 import * as SecureStore from "expo-secure-store";
 import { File, UploadType } from "expo-file-system";
+import { z } from "zod";
+
+import { isRecord } from "../utils/guards";
 
 const ACCESS_KEY = "sortund.accessToken";
 const REFRESH_KEY = "sortund.refreshToken";
@@ -19,8 +22,16 @@ export class ApiError extends Error {
     }
 
     get code(): string | undefined {
-        const b = this.body as { code?: unknown } | null;
-        return typeof b?.code === "string" ? b.code : undefined;
+        return isRecord(this.body) && typeof this.body.code === "string"
+            ? this.body.code
+            : undefined;
+    }
+}
+
+/** The server answered with a success status, but the body does not have the expected shape. */
+export class InvalidResponseError extends ApiError {
+    constructor(path: string, status: number, body: unknown, issues: string) {
+        super(`Unexpected response from ${path}: ${issues}`, status, body);
     }
 }
 
@@ -33,12 +44,8 @@ export function apiBaseUrl(): string {
     return url.replace(/\/$/, "");
 }
 
-export type TokenPair = { accessToken: string; refreshToken: string };
-
-function isTokenPair(value: unknown): value is TokenPair {
-    const v = value as Partial<TokenPair> | null;
-    return typeof v?.accessToken === "string" && typeof v.refreshToken === "string";
-}
+export const tokenPairSchema = z.object({ accessToken: z.string(), refreshToken: z.string() });
+export type TokenPair = z.infer<typeof tokenPairSchema>;
 
 let accessToken: string | null = null;
 let refreshToken: string | null = null;
@@ -110,7 +117,7 @@ async function withTimeout<T>(
 function parseBody(text: string): unknown {
     if (!text) return null;
     try {
-        return JSON.parse(text) as unknown;
+        return JSON.parse(text);
     } catch {
         return text;
     }
@@ -129,7 +136,7 @@ function request(path: string, init: RequestInit, timeoutMs: number): Promise<Ht
 const isOk = (status: number) => status >= 200 && status < 300;
 
 function errorMessage(body: unknown, status: number): string {
-    const message = (body as { message?: unknown } | null)?.message;
+    const message = isRecord(body) ? body.message : undefined;
     if (Array.isArray(message)) return message.join(", ");
     if (typeof message === "string") return message;
     return `HTTP ${status}`;
@@ -158,8 +165,9 @@ export function refreshTokens(): Promise<boolean> {
             );
             // Signed out or in as someone else while the request was on the way: keep that state.
             if (refreshToken !== used) return !!refreshToken;
-            if (isOk(res.status) && isTokenPair(res.body)) {
-                await saveTokens(res.body);
+            const pair = tokenPairSchema.safeParse(res.body);
+            if (isOk(res.status) && pair.success) {
+                await saveTokens(pair.data);
                 return true;
             }
             if (res.status === 401 || res.status === 403) {
@@ -191,10 +199,21 @@ async function withAuthRetry<T extends HttpResult>(
     return res;
 }
 
-export async function api<T>(
+/** The successful response body, checked against `schema`. */
+function parseResponse<S extends z.ZodType>(path: string, schema: S, res: HttpResult): z.output<S> {
+    if (!isOk(res.status)) throw toApiError(res);
+    const parsed = schema.safeParse(res.body);
+    if (!parsed.success) {
+        throw new InvalidResponseError(path, res.status, res.body, z.prettifyError(parsed.error));
+    }
+    return parsed.data;
+}
+
+export async function api<S extends z.ZodType>(
     path: string,
+    schema: S,
     options: { method?: string; body?: unknown; auth?: boolean; timeoutMs?: number } = {}
-): Promise<T> {
+): Promise<z.output<S>> {
     const { method = "GET", body, auth = true, timeoutMs = REQUEST_TIMEOUT_MS } = options;
     const res = await withAuthRetry(auth, (token) => {
         const headers: Record<string, string> = { Accept: "application/json" };
@@ -203,16 +222,16 @@ export async function api<T>(
         const payload = body === undefined ? undefined : JSON.stringify(body);
         return request(path, { method, headers, body: payload }, timeoutMs);
     });
-    if (!isOk(res.status)) throw toApiError(res);
-    return res.body as T;
+    return parseResponse(path, schema, res);
 }
 
 /** Multipart upload of a local file with extra form fields (used for analysis fragments). */
-export async function uploadFile<T>(
+export async function uploadFile<S extends z.ZodType>(
     path: string,
+    schema: S,
     fileUri: string,
     fields: Record<string, string>
-): Promise<T> {
+): Promise<z.output<S>> {
     const file = new File(fileUri);
     const res = await withAuthRetry(true, (token) =>
         withTimeout(UPLOAD_TIMEOUT_MS, async (signal) => {
@@ -227,6 +246,5 @@ export async function uploadFile<T>(
             return { status: result.status, body: parseBody(result.body) };
         })
     );
-    if (!isOk(res.status)) throw toApiError(res);
-    return res.body as T;
+    return parseResponse(path, schema, res);
 }

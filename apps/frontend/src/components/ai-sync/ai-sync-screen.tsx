@@ -40,6 +40,7 @@ import {
     visibleFilters,
     type AnalysisFilter,
     type UsageDismissal,
+    usageDismissalSchema,
 } from "../../analysis/screen-state";
 import { registerForPushNotifications } from "../../notifications/push";
 import { kvGet, kvSet } from "../../data/db";
@@ -63,7 +64,7 @@ function StatusIcon({ status }: { status: AnalysisStatus }) {
     const theme = useAppTheme();
     const t = useT();
     if (status === "none") return null;
-    const label = t(`ai.status.${status}` as TranslationKey);
+    const label = t(`ai.status.${status}`);
     const color = status === "done" ? theme.textSubtle : theme.text;
     return (
         <View style={styles.status} accessible accessibilityLabel={label}>
@@ -118,7 +119,8 @@ function Check({ on, visible }: { on: boolean; visible: boolean }) {
 function readDismissal(): UsageDismissal | null {
     try {
         const raw = kvGet(USAGE_DISMISSAL_KEY);
-        return raw ? (JSON.parse(raw) as UsageDismissal) : null;
+        const parsed = raw ? usageDismissalSchema.safeParse(JSON.parse(raw)) : null;
+        return parsed?.success ? parsed.data : null;
     } catch {
         return null;
     }

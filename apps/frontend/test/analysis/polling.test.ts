@@ -1,5 +1,5 @@
 /** Job-status polling in analysis/manager.ts (REQ 15). */
-import { AppState } from "react-native";
+import { AppState, type AppStateStatus } from "react-native";
 
 jest.mock("@/utils/logger", () => ({
     log: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -40,11 +40,8 @@ jest.mock("../../src/data/library", () => ({ applyAnalysisResult: jest.fn() }));
 jest.mock("../../src/data/music", () => ({ refreshTracks: jest.fn() }));
 jest.mock("../../src/analysis/fragment-io", () => ({ createFragment: jest.fn() }));
 
-const appStateListeners: ((state: string) => void)[] = [];
-jest.spyOn(AppState, "addEventListener").mockImplementation(((
-    _type: string,
-    listener: (state: string) => void
-) => {
+const appStateListeners: ((state: AppStateStatus) => void)[] = [];
+jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
     appStateListeners.push(listener);
     return {
         remove: () => {
@@ -52,27 +49,26 @@ jest.spyOn(AppState, "addEventListener").mockImplementation(((
             if (i >= 0) appStateListeners.splice(i, 1);
         },
     };
-}) as unknown as typeof AppState.addEventListener);
+});
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const client = require("../../src/api/client") as {
+const client = jest.requireMock<{
     ApiError: new (m: string, s: number) => Error;
     NetworkError: new (m: string) => Error;
     __state: { session: boolean };
-};
-const { analysisApi } = require("../../src/api/endpoints") as {
+}>("../../src/api/client");
+const { analysisApi } = jest.requireMock<{
     analysisApi: { jobs: jest.Mock; usage: jest.Mock; model: jest.Mock };
-};
-const db = require("../../src/data/db") as { getTracksByStatus: jest.Mock };
-const manager =
-    require("../../src/analysis/manager") as typeof import("../../src/analysis/manager");
-/* eslint-enable @typescript-eslint/no-require-imports */
+}>("../../src/api/endpoints");
+const db = jest.requireMock<{ getTracksByStatus: jest.Mock }>("../../src/data/db");
+const manager = jest.requireActual<typeof import("../../src/analysis/manager")>(
+    "../../src/analysis/manager"
+);
 
 const pendingTrack = { assetId: "a1", analysisJobId: "j1", analysisStatus: "queued" };
 /** The server still knows the job and it is not finished. */
 const pendingJob = { id: "j1", trackId: "a1", status: "queued" };
 
-function setAppState(state: string) {
+function setAppState(state: AppStateStatus) {
     for (const l of [...appStateListeners]) l(state);
 }
 

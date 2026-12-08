@@ -144,7 +144,7 @@ describe("cleanTagArtist", () => {
  * digits only), because apostrophes and slashes are often lost in file names.
  */
 describe("golden library", () => {
-    const rows = golden as GoldenRow[];
+    const rows: GoldenRow[] = golden;
     const results = rows.map((row) => {
         const got = parseTrackName({
             filename: row.file,

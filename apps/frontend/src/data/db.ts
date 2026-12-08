@@ -1,17 +1,24 @@
 import { log } from "@/utils/logger";
 import { openDatabaseSync, type SQLiteBindValue } from "expo-sqlite";
-import type {
-    AnalysisStatus,
-    EditableField,
-    MusicTrack,
-    Playlist,
-    SmartRules,
-    SortDir,
-    SortKey,
-    TagDetail,
-    TrackChanges,
+import {
+    ANALYSIS_STATUSES,
+    SORT_DIRS,
+    SORT_KEYS,
+    type AnalysisStatus,
+    type MusicTrack,
+    type Playlist,
+    type TrackChanges,
 } from "./types";
+import {
+    editableFieldsSchema,
+    nameLookupSchema,
+    parseJson,
+    smartRulesSchema,
+    stringListSchema,
+    tagDetailsSchema,
+} from "./schemas";
 import { effectiveTags } from "../library/track-utils";
+import { isOneOf } from "../utils/guards";
 
 const db = openDatabaseSync("music_player.db");
 
@@ -173,15 +180,6 @@ type TrackRow = {
     nameLookup: string | null;
 };
 
-function parseJson<T>(value: string | null): T | undefined {
-    if (!value) return undefined;
-    try {
-        return JSON.parse(value) as T;
-    } catch {
-        return undefined;
-    }
-}
-
 const opt = <T>(v: T | null): T | undefined => (v === null ? undefined : v);
 
 /**
@@ -269,7 +267,7 @@ function rowToTrack(r: ListRow): MusicTrack {
         date: opt(r.date),
         rating: r.rating ? Number(r.rating) : undefined,
         analysis_source: opt(r.analysis_source),
-        tags: parseJson<string[]>(r.tags),
+        tags: parseJson(r.tags, stringListSchema),
         isAnalyzed: !!r.isAnalyzed,
         color: r.color,
         modificationTime: opt(r.modificationTime),
@@ -280,17 +278,17 @@ function rowToTrack(r: ListRow): MusicTrack {
         musicalKey: opt(r.musicalKey),
         mood: opt(r.mood),
         language: opt(r.language),
-        themes: parseJson<string[]>(r.themes),
-        instruments: parseJson<string[]>(r.instruments),
+        themes: parseJson(r.themes, stringListSchema),
+        instruments: parseJson(r.instruments, stringListSchema),
         vocal: opt(r.vocal),
-        tagDetails: parseJson<TagDetail[]>(r.tagDetails),
-        analysisStatus: (r.analysisStatus as AnalysisStatus | null) ?? "none",
+        tagDetails: parseJson(r.tagDetails, tagDetailsSchema),
+        analysisStatus: isOneOf(ANALYSIS_STATUSES, r.analysisStatus) ? r.analysisStatus : "none",
         analysisJobId: opt(r.analysisJobId),
         analysisError: opt(r.analysisError),
         modelVersion: opt(r.modelVersion),
-        userEdited: parseJson<EditableField[]>(r.userEdited),
-        userTags: parseJson<string[]>(r.userTags),
-        removedTags: parseJson<string[]>(r.removedTags),
+        userEdited: parseJson(r.userEdited, editableFieldsSchema),
+        userTags: parseJson(r.userTags, stringListSchema),
+        removedTags: parseJson(r.removedTags, stringListSchema),
         isFavourite: !!r.isFavourite,
         userUpdatedAt: opt(r.userUpdatedAt),
         contentHash: opt(r.contentHash),
@@ -363,7 +361,7 @@ export function getPendingNameLookups(limit = 200): PendingNameLookup[] {
             limit
         )
         .flatMap((r) => {
-            const lookup = parseJson<PendingNameLookup["lookup"]>(r.nameLookup);
+            const lookup = parseJson(r.nameLookup, nameLookupSchema);
             return lookup
                 ? [{ assetId: r.assetId, title: r.title ?? "", artist: r.artist ?? "", lookup }]
                 : [];
@@ -527,9 +525,13 @@ export function updateTrack(assetId: string, changes: TrackChanges) {
         );
         if (!stored) return;
         next.tags = effectiveTags(
-            "tagDetails" in changes ? changes.tagDetails : parseJson(stored.tagDetails),
-            "userTags" in changes ? changes.userTags : parseJson(stored.userTags),
-            "removedTags" in changes ? changes.removedTags : parseJson(stored.removedTags)
+            "tagDetails" in changes
+                ? changes.tagDetails
+                : parseJson(stored.tagDetails, tagDetailsSchema),
+            "userTags" in changes ? changes.userTags : parseJson(stored.userTags, stringListSchema),
+            "removedTags" in changes
+                ? changes.removedTags
+                : parseJson(stored.removedTags, stringListSchema)
         );
     }
 
@@ -542,8 +544,9 @@ export function updateTrack(assetId: string, changes: TrackChanges) {
         if (value === undefined || value === null) values.push(null);
         else if (JSON_COLUMNS.has(key)) values.push(JSON.stringify(value));
         else if (BOOL_COLUMNS.has(key)) values.push(value ? 1 : 0);
-        else if (key === "rating") values.push(`${value as number}`);
-        else values.push(value as SQLiteBindValue);
+        else if (key === "rating" && typeof value === "number") values.push(String(value));
+        else if (typeof value === "string" || typeof value === "number") values.push(value);
+        else values.push(JSON.stringify(value));
     }
     values.push(assetId);
     db.runSync(`UPDATE tracks SET ${sets.join(", ")} WHERE assetId = ?`, ...values);
@@ -592,9 +595,9 @@ export function getPlaylists(includeDeleted = false): Playlist[] {
         id: r.id,
         name: r.name,
         isSmart: !!r.isSmart,
-        rules: parseJson<SmartRules>(r.rules),
-        sortBy: (r.sortBy as SortKey | null) ?? undefined,
-        sortDir: (r.sortDir as SortDir | null) ?? undefined,
+        rules: parseJson(r.rules, smartRulesSchema),
+        sortBy: isOneOf(SORT_KEYS, r.sortBy) ? r.sortBy : undefined,
+        sortDir: isOneOf(SORT_DIRS, r.sortDir) ? r.sortDir : undefined,
         limitCount: r.limitCount ?? undefined,
         trackIds: byPlaylist.get(r.id) ?? [],
         createdAt: r.createdAt,

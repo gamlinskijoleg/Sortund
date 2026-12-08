@@ -27,7 +27,7 @@ jest.mock("../../src/data/music", () => {
     };
 });
 jest.mock("../../src/store/useAuthStore", () => {
-    const hooks = { in: [] as (() => void)[], out: [] as (() => void)[] };
+    const hooks: { in: (() => void)[]; out: (() => void)[] } = { in: [], out: [] };
     return {
         __hooks: hooks,
         onSignedIn: (h: () => void) => hooks.in.push(h),
@@ -35,27 +35,26 @@ jest.mock("../../src/store/useAuthStore", () => {
     };
 });
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const { __hooks } = require("../../src/store/useAuthStore") as {
+const { __hooks } = jest.requireMock<{
     __hooks: { in: (() => void)[]; out: (() => void)[] };
-};
-const manager = require("../../src/analysis/manager") as {
+}>("../../src/store/useAuthStore");
+const manager = jest.requireMock<{
     startPolling: jest.Mock;
     stopPolling: jest.Mock;
-};
-const sync = require("../../src/sync/sync") as {
+}>("../../src/analysis/manager");
+const sync = jest.requireMock<{
     syncNow: jest.Mock;
     resetSyncState: jest.Mock;
     hasPendingSyncData: jest.Mock;
-};
-const client = require("../../src/api/client") as { hasSession: jest.Mock };
-const { __scanned } = require("../../src/data/music") as { __scanned: (() => void)[] };
-const push = require("../../src/notifications/push") as {
+}>("../../src/sync/sync");
+const client = jest.requireMock<{ hasSession: jest.Mock }>("../../src/api/client");
+const { __scanned } = jest.requireMock<{ __scanned: (() => void)[] }>("../../src/data/music");
+const push = jest.requireMock<{
     registerForPushNotifications: jest.Mock;
-};
-const { registerSessionHooks } =
-    require("../../src/session/session-hooks") as typeof import("../../src/session/session-hooks");
-/* eslint-enable @typescript-eslint/no-require-imports */
+}>("../../src/notifications/push");
+const { registerSessionHooks } = jest.requireActual<
+    typeof import("../../src/session/session-hooks")
+>("../../src/session/session-hooks");
 
 describe("registerSessionHooks", () => {
     it("registers once", () => {

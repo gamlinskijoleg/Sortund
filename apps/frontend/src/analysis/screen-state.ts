@@ -1,4 +1,5 @@
 /** Pure decisions behind the AI screen: which filter tab is shown and when the limit card appears. */
+import { z } from "zod";
 
 export type AnalysisFilter = "all" | "none" | "pending" | "failed" | "done";
 export type FilterCounts = Record<AnalysisFilter, number>;
@@ -25,7 +26,8 @@ export function visibleFilters(counts: FilterCounts): AnalysisFilter[] {
 }
 
 export type UsageInfo = { used: number; limit: number; remaining: number; periodStart: string };
-export type UsageDismissal = { period: string; critical: boolean };
+export const usageDismissalSchema = z.object({ period: z.string(), critical: z.boolean() });
+export type UsageDismissal = z.infer<typeof usageDismissalSchema>;
 
 const WARN_USED_SHARE = 0.8;
 const CRITICAL_LEFT_SHARE = 0.05;

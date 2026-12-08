@@ -1,4 +1,5 @@
 /** Pure helpers for the in-app updater (no React Native imports, unit-tested). */
+import { z } from "zod";
 
 export type ReleaseInfo = {
     versionCode: number;
@@ -9,19 +10,26 @@ export type ReleaseInfo = {
     publishedAt: string;
 };
 
-type GithubRelease = {
-    tag_name?: string;
-    body?: string | null;
-    published_at?: string;
-    draft?: boolean;
-    prerelease?: boolean;
-    assets?: { name: string; browser_download_url: string; size: number }[];
-};
+/** The fields of a GitHub "latest release" answer the updater uses. */
+const githubReleaseSchema = z.object({
+    tag_name: z.string().optional(),
+    body: z.string().nullish(),
+    published_at: z.string().nullish(),
+    draft: z.boolean().optional(),
+    prerelease: z.boolean().optional(),
+    assets: z
+        .array(z.object({ name: z.string(), browser_download_url: z.string(), size: z.number() }))
+        .optional(),
+});
 
 /** CI tags releases as `android-v1.0.<versionCode>` (versionCode = workflow run number + 100). */
 const TAG_RE = /^android-v(\d+)\.(\d+)\.(\d+)$/;
 
-export function parseRelease(release: GithubRelease): ReleaseInfo | null {
+/** The APK release described by a GitHub API answer; null when it is not an installable release. */
+export function parseRelease(json: unknown): ReleaseInfo | null {
+    const parsed = githubReleaseSchema.safeParse(json);
+    if (!parsed.success) return null;
+    const release = parsed.data;
     if (!release.tag_name || release.draft || release.prerelease) return null;
     const match = TAG_RE.exec(release.tag_name);
     if (!match) return null;

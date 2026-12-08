@@ -7,13 +7,13 @@ const mockFs = {
 };
 
 jest.mock("expo-file-system", () => {
-    const pathOf = (parent: unknown, name?: string) => {
-        const base = typeof parent === "string" ? parent : (parent as { uri: string }).uri;
+    const pathOf = (parent: string | { uri: string }, name?: string) => {
+        const base = typeof parent === "string" ? parent : parent.uri;
         return name ? `${base.replace(/\/$/, "")}/${name}` : base;
     };
     class File {
         uri: string;
-        constructor(parent: unknown, name?: string) {
+        constructor(parent: string | { uri: string }, name?: string) {
             this.uri = pathOf(parent, name);
         }
         bytes() {
@@ -33,10 +33,12 @@ jest.mock("expo-file-system", () => {
     }
     return {
         File,
-        Directory: jest.fn().mockImplementation((parent: unknown, name?: string) => ({
-            uri: pathOf(parent, name),
-            exists: true,
-        })),
+        Directory: jest
+            .fn()
+            .mockImplementation((parent: string | { uri: string }, name?: string) => ({
+                uri: pathOf(parent, name),
+                exists: true,
+            })),
         Paths: { cache: { uri: "file:///data/app/cache/" } },
     };
 });

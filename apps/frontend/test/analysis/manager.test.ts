@@ -20,7 +20,10 @@ jest.mock("../../src/api/client", () => {
             this.body = body;
         }
         get code() {
-            return (this.body as { code?: string } | null)?.code;
+            const body = this.body;
+            return typeof body === "object" && body !== null && "code" in body
+                ? body.code
+                : undefined;
         }
     }
     class NetworkError extends Error {}
@@ -92,26 +95,25 @@ jest.mock("../../src/analysis/fragment-io", () => {
 
 jest.spyOn(AppState, "addEventListener").mockImplementation(() => ({ remove: jest.fn() }));
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const client = require("../../src/api/client") as {
+const client = jest.requireMock<{
     ApiError: new (m: string, s: number, b?: unknown) => Error;
     NetworkError: new (m: string) => Error;
     __state: { session: boolean };
-};
-const { analysisApi } = require("../../src/api/endpoints") as {
+}>("../../src/api/client");
+const { analysisApi } = jest.requireMock<{
     analysisApi: { enqueue: jest.Mock; jobs: jest.Mock; retry: jest.Mock };
-};
-const { createFragment } = require("../../src/analysis/fragment-io") as {
+}>("../../src/api/endpoints");
+const { createFragment } = jest.requireMock<{
     createFragment: jest.Mock;
-};
-const { applyAnalysisResult } = require("../../src/data/library") as {
-    applyAnalysisResult: jest.Mock;
-};
-const { File } = require("expo-file-system") as { File: { downloadFileAsync: jest.Mock } };
-const { translate } = require("../../src/i18n") as typeof import("../../src/i18n");
-const manager =
-    require("../../src/analysis/manager") as typeof import("../../src/analysis/manager");
-/* eslint-enable @typescript-eslint/no-require-imports */
+}>("../../src/analysis/fragment-io");
+const { applyAnalysisResult } = jest.requireMock<{
+    applyAnalysisResult: jest.Mock<void, [MusicTrack, ...unknown[]]>;
+}>("../../src/data/library");
+const { File } = jest.requireMock<{ File: { downloadFileAsync: jest.Mock } }>("expo-file-system");
+const { translate } = jest.requireActual<typeof import("../../src/i18n")>("../../src/i18n");
+const manager = jest.requireActual<typeof import("../../src/analysis/manager")>(
+    "../../src/analysis/manager"
+);
 
 function track(id: string, extra: Partial<MusicTrack> = {}): MusicTrack {
     const t: MusicTrack = {
@@ -225,10 +227,9 @@ describe("analyzeTracks", () => {
 
     it("marks a track whose file cannot be cut as failed with a translated reason", async () => {
         const a = track("a");
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { FragmentError } = require("../../src/analysis/fragment-io") as {
+        const { FragmentError } = jest.requireMock<{
             FragmentError: new (reason: string) => Error;
-        };
+        }>("../../src/analysis/fragment-io");
         createFragment.mockImplementationOnce(() => {
             throw new FragmentError("unsupported");
         });
@@ -362,7 +363,7 @@ describe("job polling", () => {
         download.resolve({ uri: "file:///art.jpg" });
         await jest.advanceTimersByTimeAsync(0);
         expect(applyAnalysisResult).toHaveBeenCalledTimes(1);
-        const [applied] = applyAnalysisResult.mock.calls[0] as [MusicTrack];
+        const [applied] = applyAnalysisResult.mock.calls[0] ?? [];
         expect(applied).toMatchObject({ userEdited: ["title"] });
     });
 });

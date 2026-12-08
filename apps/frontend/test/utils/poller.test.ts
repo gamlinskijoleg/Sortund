@@ -1,12 +1,9 @@
 /** The repeat/backoff/background state machine shared by job polling and the sign-in retry. */
-import { AppState } from "react-native";
+import { AppState, type AppStateStatus } from "react-native";
 import { createPoller, type PollOutcome } from "../../src/utils/poller";
 
-const appStateListeners: ((state: string) => void)[] = [];
-jest.spyOn(AppState, "addEventListener").mockImplementation(((
-    _type: string,
-    listener: (state: string) => void
-) => {
+const appStateListeners: ((state: AppStateStatus) => void)[] = [];
+jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
     appStateListeners.push(listener);
     return {
         remove: () => {
@@ -14,9 +11,9 @@ jest.spyOn(AppState, "addEventListener").mockImplementation(((
             if (i >= 0) appStateListeners.splice(i, 1);
         },
     };
-}) as unknown as typeof AppState.addEventListener);
+});
 
-function setAppState(state: string) {
+function setAppState(state: AppStateStatus) {
     for (const l of [...appStateListeners]) l(state);
 }
 
@@ -151,15 +148,17 @@ describe("createPoller", () => {
 
     it("start is idempotent and does not run while starting in the background", async () => {
         // The React Native Jest preset replaces currentState with a mock; set it for this test.
-        const appState = AppState as unknown as { currentState: unknown };
-        const original = appState.currentState;
-        appState.currentState = "background";
+        const original = Object.getOwnPropertyDescriptor(AppState, "currentState");
+        Object.defineProperty(AppState, "currentState", {
+            value: "background",
+            configurable: true,
+        });
         const poller = make();
         poller.start();
         poller.start();
         await jest.advanceTimersByTimeAsync(10_000);
         expect(tick).not.toHaveBeenCalled();
-        appState.currentState = original;
+        if (original) Object.defineProperty(AppState, "currentState", original);
         setAppState("active");
         await jest.advanceTimersByTimeAsync(50);
         expect(tick).toHaveBeenCalledTimes(1);

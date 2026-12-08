@@ -28,6 +28,7 @@ import { useUnsavedChangesPrompt } from "../shared/unsaved-changes";
 import { saveTrackEdits } from "../../data/library";
 import { trackYear } from "../../library/track-utils";
 import { GENRES, MOODS } from "../../library/taxonomy";
+import { isOneOf } from "../../utils/guards";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useT, useValueLabel } from "../../i18n";
 import { useAppTheme } from "../../theme/app-theme";
@@ -268,10 +269,7 @@ export default function TrackEditScreen() {
     };
 
     const genreOptions = [
-        ...new Set<string>([
-            ...GENRES,
-            ...(genre && !(GENRES as readonly string[]).includes(genre) ? [genre] : []),
-        ]),
+        ...new Set<string>([...GENRES, ...(genre && !isOneOf(GENRES, genre) ? [genre] : [])]),
     ].map((g) => ({ value: g, label: label(g) }));
 
     return (

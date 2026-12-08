@@ -13,12 +13,14 @@ import {
     updatePlaybackState,
     type MediaControlEvent,
 } from "expo-media-control";
-import { Image, type ImageSourcePropType } from "react-native";
+import { Image } from "react-native";
+import appIcon from "../../assets/icon.png";
 import type { MusicTrack } from "../data/types";
 import { t } from "../i18n";
 import { artistLabel } from "../library/track-utils";
 import { usePlayerStore } from "../store/usePlayerStore";
 import { log } from "@/utils/logger";
+import { isRecord } from "../utils/guards";
 import { onPlaybackStatus, restartSession } from "./listening-tracker";
 
 /** How often the player reports progress (progress bars, listening history). */
@@ -27,9 +29,7 @@ const STATUS_INTERVAL_MS = 250;
 const SEEK_TOLERANCE_S = 1;
 
 /** Notification cover for tracks without one. */
-const fallbackArtworkUri = Image.resolveAssetSource(
-    require("../../assets/icon.png") as ImageSourcePropType
-)?.uri;
+const fallbackArtworkUri = Image.resolveAssetSource(appIcon)?.uri;
 
 let sessionConfigured = false;
 
@@ -157,7 +157,8 @@ function onMediaCommand(event: MediaControlEvent) {
             player?.pause();
             break;
         case Command.SEEK: {
-            const position = (event.data as { position?: unknown } | undefined)?.position;
+            const data: unknown = event.data;
+            const position = isRecord(data) ? data.position : undefined;
             if (player && typeof position === "number") {
                 player.seekTo(position).catch((error) => log.warn("Player: seek failed", error));
             }

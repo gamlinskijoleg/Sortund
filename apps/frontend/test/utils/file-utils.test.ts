@@ -4,13 +4,18 @@ import {
     saveArtworkFromBase64,
 } from "@/utils/file-utils";
 import { log } from "@/utils/logger";
-import { Directory, File } from "expo-file-system";
 
-const mockFs = { existing: new Set<string>(), failMove: false };
+const mockFs: {
+    existing: Set<string>;
+    failMove: boolean;
+    failWrite: boolean;
+    files: { writeSync: jest.Mock }[];
+    dirs: { create: jest.Mock }[];
+} = { existing: new Set(), failMove: false, failWrite: false, files: [], dirs: [] };
 
 jest.mock("expo-file-system", () => {
-    const pathOf = (parent: unknown, name?: string) => {
-        const base = typeof parent === "string" ? parent : (parent as { uri: string }).uri;
+    const pathOf = (parent: string | { uri: string }, name?: string) => {
+        const base = typeof parent === "string" ? parent : parent.uri;
         return name ? `${base.replace(/\/$/, "")}/${name}` : base;
     };
     return {
@@ -18,21 +23,26 @@ jest.mock("expo-file-system", () => {
             cache: { uri: "file:///data/app/cache" },
             document: { uri: "file:///data/app/files/" },
         },
-        Directory: jest.fn().mockImplementation((parent: unknown, name?: string) => ({
-            uri: pathOf(parent, name),
-            exists: false,
-            create: jest.fn(),
-        })),
-        File: jest.fn().mockImplementation((parent: unknown, name?: string) => {
+        Directory: jest
+            .fn()
+            .mockImplementation((parent: string | { uri: string }, name?: string) => {
+                const dir = { uri: pathOf(parent, name), exists: false, create: jest.fn() };
+                mockFs.dirs.push(dir);
+                return dir;
+            }),
+        File: jest.fn().mockImplementation((parent: string | { uri: string }, name?: string) => {
             const file = {
                 uri: pathOf(parent, name),
                 exists: mockFs.existing.has(pathOf(parent, name)),
-                writeSync: jest.fn(),
+                writeSync: jest.fn(() => {
+                    if (mockFs.failWrite) throw new Error("Write failed");
+                }),
                 moveSync: jest.fn((dir: { uri: string }) => {
                     if (mockFs.failMove) throw new Error("move failed");
                     file.uri = pathOf(dir, file.uri.split("/").pop());
                 }),
             };
+            mockFs.files.push(file);
             return file;
         }),
     };
@@ -48,6 +58,9 @@ describe("file-utils", () => {
         jest.clearAllMocks();
         mockFs.existing.clear();
         mockFs.failMove = false;
+        mockFs.failWrite = false;
+        mockFs.files = [];
+        mockFs.dirs = [];
     });
 
     describe("saveArtworkFromBase64", () => {
@@ -55,28 +68,21 @@ describe("file-utils", () => {
             const result = saveArtworkFromBase64(PNG, "test-asset-123");
 
             expect(result).toBe("file:///data/app/files/artwork/cover_test-asset-123.jpg");
-            const file = (File as unknown as jest.Mock).mock.results[0]!.value as {
-                writeSync: jest.Mock;
-            };
-            expect(file.writeSync).toHaveBeenCalledWith(expect.stringMatching(/^iVBOR/), {
-                encoding: "base64",
-            });
+            expect(mockFs.files[0]?.writeSync).toHaveBeenCalledWith(
+                expect.stringMatching(/^iVBOR/),
+                {
+                    encoding: "base64",
+                }
+            );
         });
 
         it("creates the artwork directory with its parents", () => {
             saveArtworkFromBase64(PNG, "x");
-            const dir = (Directory as unknown as jest.Mock).mock.results[0]!.value as {
-                create: jest.Mock;
-            };
-            expect(dir.create).toHaveBeenCalledWith({ intermediates: true });
+            expect(mockFs.dirs[0]?.create).toHaveBeenCalledWith({ intermediates: true });
         });
 
         it("logs a warning and returns null if an error occurs", () => {
-            (File as unknown as jest.Mock).mockImplementationOnce(() => ({
-                writeSync: () => {
-                    throw new Error("Write failed");
-                },
-            }));
+            mockFs.failWrite = true;
 
             expect(saveArtworkFromBase64("data:image/png;base64,invalid")).toBeNull();
             expect(log.warn).toHaveBeenCalledWith(

@@ -2,15 +2,17 @@ import { create } from "zustand";
 import { syncApi, type SyncItem, type SyncPlaylist } from "../api/endpoints";
 import { getCachedTracks, getPlaylists, kvGet, kvSet, savePlaylist, updateTrack } from "../data/db";
 import { refreshLibrary } from "../data/music";
-import type {
-    EditableField,
-    MusicTrack,
-    Playlist,
-    SmartRules,
-    SortDir,
-    SortKey,
+import {
+    SORT_DIRS,
+    SORT_KEYS,
+    type EditableField,
+    type MusicTrack,
+    type Playlist,
+    type TrackChanges,
 } from "../data/types";
+import { smartRulesSchema } from "../data/schemas";
 import { syncKey } from "../library/track-utils";
+import { isOneOf, isRecord, typedKeys } from "../utils/guards";
 import { mergePlaylistKeys } from "./merge";
 import { usePlaylistStore } from "../store/usePlaylistStore";
 
@@ -56,29 +58,25 @@ export function buildItem(track: MusicTrack): SyncItem | null {
     return { key: syncKey(track), data, updatedAt: track.userUpdatedAt || 1 };
 }
 
-const EDITABLE_FIELDS: readonly EditableField[] = [
-    "title",
-    "artist",
-    "album",
-    "year",
-    "genre",
-    "mood",
-];
+/** Editable fields that hold text; `year` is the only numeric one. */
+const TEXT_FIELDS = ["title", "artist", "album", "genre", "mood"] as const;
 
 const strings = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 
 export function applyItem(track: MusicTrack, item: SyncItem) {
-    const data = item.data as ItemData;
-    // Server data is not trusted to name columns: only user-editable fields are applied.
-    const edits: NonNullable<ItemData["edits"]> = {};
-    for (const field of EDITABLE_FIELDS) {
-        const value = data.edits?.[field];
-        if (typeof value === "string" || typeof value === "number") edits[field] = value;
+    const data = item.data;
+    // Server data is not trusted to name columns: only user-editable fields of the right type are applied.
+    const remote = isRecord(data.edits) ? data.edits : {};
+    const edits: Pick<TrackChanges, EditableField> = {};
+    for (const field of TEXT_FIELDS) {
+        const value = remote[field];
+        if (typeof value === "string") edits[field] = value;
     }
-    const fields = Object.keys(edits) as EditableField[];
+    if (typeof remote.year === "number") edits.year = remote.year;
+    const fields = typedKeys(edits);
     updateTrack(track.assetId, {
-        ...(edits as Partial<MusicTrack>),
+        ...edits,
         ...(edits.year ? { date: String(edits.year) } : {}),
         userEdited: [...new Set([...(track.userEdited ?? []), ...fields])],
         userTags: strings(data.userTags),
@@ -88,19 +86,16 @@ export function applyItem(track: MusicTrack, item: SyncItem) {
     });
 }
 
-const SORT_KEYS: readonly SortKey[] = ["title", "artist", "year", "addedAt", "bpm"];
-const SORT_DIRS: readonly SortDir[] = ["asc", "desc"];
-
 /** Fields of a remote playlist; malformed values are dropped (server data is not trusted). */
 function readPlaylist(data: Record<string, unknown>) {
-    const rules = data.rules as SmartRules | null | undefined;
+    const rules = smartRulesSchema.safeParse(data.rules);
     const { sortBy, sortDir, limitCount, name } = data;
     return {
         name: typeof name === "string" && name.trim() ? name : "Playlist",
         isSmart: data.isSmart === true,
-        rules: Array.isArray(rules?.groups) ? rules : undefined,
-        sortBy: SORT_KEYS.includes(sortBy as SortKey) ? (sortBy as SortKey) : undefined,
-        sortDir: SORT_DIRS.find((d) => d === sortDir),
+        rules: rules.success ? rules.data : undefined,
+        sortBy: isOneOf(SORT_KEYS, sortBy) ? sortBy : undefined,
+        sortDir: isOneOf(SORT_DIRS, sortDir) ? sortDir : undefined,
         limitCount: typeof limitCount === "number" && limitCount > 0 ? limitCount : undefined,
         tracks: strings(data.tracks),
     };

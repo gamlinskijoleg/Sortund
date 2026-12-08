@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { randomUUID } from "expo-crypto";
 import { getPlaylists, markPlaylistDeleted, savePlaylist } from "../data/db";
 import type { Playlist, SmartRules, SortDir, SortKey } from "../data/types";
+import { typedKeys } from "../utils/guards";
 
 interface PlaylistState {
     playlists: Playlist[];
@@ -65,7 +66,7 @@ export const usePlaylistStore = create<PlaylistState>((set, get) => {
         update: (id, changes) => {
             const current = find(id);
             if (!current) return;
-            const changed = (Object.keys(changes) as (keyof typeof changes)[]).some(
+            const changed = typedKeys(changes).some(
                 (key) => JSON.stringify(current[key]) !== JSON.stringify(changes[key])
             );
             if (changed) persist({ ...current, ...changes, updatedAt: Date.now() });

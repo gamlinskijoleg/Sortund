@@ -1,84 +1,121 @@
-import { api, uploadFile, type TokenPair } from "./client";
+import { z } from "zod";
 
-export type UserProfile = {
-    id: string;
-    email: string;
-    role: "user" | "admin";
-    monthlyAnalysisLimit: number;
-};
+import { api, tokenPairSchema, uploadFile } from "./client";
 
-export type Usage = {
-    used: number;
-    pending: number;
-    limit: number;
-    remaining: number;
-    periodStart: string;
-    periodEnd: string;
-};
+const userProfileSchema = z.object({
+    id: z.string(),
+    email: z.string(),
+    role: z.enum(["user", "admin"]),
+    monthlyAnalysisLimit: z.number(),
+});
+export type UserProfile = z.infer<typeof userProfileSchema>;
 
-export type JobStatus = "queued" | "processing" | "done" | "failed";
+const usageSchema = z.object({
+    used: z.number(),
+    pending: z.number(),
+    limit: z.number(),
+    remaining: z.number(),
+    periodStart: z.string(),
+    periodEnd: z.string(),
+});
+export type Usage = z.infer<typeof usageSchema>;
 
-export type LabelScore = { label: string; confidence: number };
+const jobStatusSchema = z.enum(["queued", "processing", "done", "failed"]);
+export type JobStatus = z.infer<typeof jobStatusSchema>;
+
+const labelScoreSchema = z.object({ label: z.string(), confidence: z.number() });
+export type LabelScore = z.infer<typeof labelScoreSchema>;
+
+// Results are cached per fingerprint: rows written by older worker versions lack newer fields,
+// so everything except the fingerprint falls back to "unknown" instead of rejecting the job.
+const optionalText = z.string().nullable().default(null);
+const optionalNumber = z.number().nullable().default(null);
+/** A list that old rows may lack or store as null. */
+const list = <S extends z.ZodType>(item: S) =>
+    z
+        .array(item)
+        .nullish()
+        .transform((v) => v ?? []);
+const scores = list(labelScoreSchema);
 
 /** Analysis result produced by the AI worker (vectors are not sent to clients). */
-export type AnalysisResult = {
-    fingerprint: string;
-    model_version: string;
-    title: string | null;
-    artist: string | null;
-    album: string | null;
-    artwork: string | null;
-    year: number | null;
-    date: string | null;
-    metadata_source: string;
-    year_source: string | null;
-    genre: string | null;
-    genre_confidence: number | null;
-    mood: string | null;
-    mood_confidence: number | null;
-    moods: LabelScore[];
-    instruments: LabelScore[];
-    vocal: string | null;
-    vocal_confidence: number | null;
-    language: string | null;
-    language_confidence: number | null;
-    lyrics: string | null;
-    lyrics_source: string | null;
-    /** LRC with line timestamps; missing in results cached before it was added. */
-    synced_lyrics?: string | null;
-    themes: LabelScore[];
-    bpm: number | null;
-    key: string | null;
-    key_confidence: number | null;
-    tags: { label: string; category: string; confidence: number }[];
-};
+export const analysisResultSchema = z.object({
+    fingerprint: z.string(),
+    model_version: z.string().default(""),
+    title: optionalText,
+    artist: optionalText,
+    album: optionalText,
+    artwork: optionalText,
+    year: optionalNumber,
+    date: optionalText,
+    metadata_source: z.string().default(""),
+    year_source: optionalText,
+    genre: optionalText,
+    genre_confidence: optionalNumber,
+    mood: optionalText,
+    mood_confidence: optionalNumber,
+    moods: scores,
+    instruments: scores,
+    vocal: optionalText,
+    vocal_confidence: optionalNumber,
+    language: optionalText,
+    language_confidence: optionalNumber,
+    lyrics: optionalText,
+    lyrics_source: optionalText,
+    /** LRC with line timestamps. */
+    synced_lyrics: optionalText,
+    themes: scores,
+    bpm: optionalNumber,
+    key: optionalText,
+    key_confidence: optionalNumber,
+    tags: list(z.object({ label: z.string(), category: z.string(), confidence: z.number() })),
+});
+export type AnalysisResult = z.infer<typeof analysisResultSchema>;
 
-export type Job = {
-    id: string;
-    trackId: string;
-    status: JobStatus;
-    error: string | null;
-    fromCache: boolean;
-    fingerprint: string | null;
-    modelVersion: string | null;
-    result?: AnalysisResult | null;
-};
+const jobSchema = z.object({
+    id: z.string(),
+    trackId: z.string(),
+    status: jobStatusSchema,
+    error: z.string().nullable(),
+    fromCache: z.boolean(),
+    fingerprint: z.string().nullable(),
+    modelVersion: z.string().nullable(),
+    result: analysisResultSchema.nullish(),
+});
+export type Job = z.infer<typeof jobSchema>;
+
+const modelInfoSchema = z.object({ version: z.string(), labels: z.array(z.string()) });
+const similarSchema = z.array(z.object({ fingerprint: z.string(), score: z.number() }));
+const nameResultsSchema = z.object({
+    results: z.array(
+        z.object({
+            artist: z.string().nullable(),
+            title: z.string().nullable(),
+            source: z.string().nullable(),
+        })
+    ),
+});
+const createdSchema = z.object({ id: z.string() });
 
 export const authApi = {
     register: (email: string, password: string) =>
-        api<TokenPair>("/auth/register", {
+        api("/auth/register", tokenPairSchema, {
             method: "POST",
             body: { email, password },
             auth: false,
         }),
     login: (email: string, password: string) =>
-        api<TokenPair>("/auth/login", { method: "POST", body: { email, password }, auth: false }),
+        api("/auth/login", tokenPairSchema, {
+            method: "POST",
+            body: { email, password },
+            auth: false,
+        }),
     // Signing out waits for these, so they give up sooner than other requests.
-    logout: () => api<unknown>("/auth/logout", { method: "POST", timeoutMs: 10_000 }),
-    logoutAll: () => api<unknown>("/auth/sessions", { method: "DELETE", timeoutMs: 10_000 }),
-    me: () => api<UserProfile>("/users/me"),
+    logout: () => api("/auth/logout", z.unknown(), { method: "POST", timeoutMs: 10_000 }),
+    logoutAll: () => api("/auth/sessions", z.unknown(), { method: "DELETE", timeoutMs: 10_000 }),
+    me: () => api("/users/me", userProfileSchema),
     setPushToken: (token: string | null) =>
-        api<unknown>("/users/me/push-token", {
+        api("/users/me/push-token", z.unknown(), {
             method: "PUT",
             body: { token },
             timeoutMs: 10_000,
@@ -97,7 +134,7 @@ export const analysisApi = {
         force: boolean,
         name?: { artist: string; title: string }
     ) =>
-        uploadFile<Job>("/analysis/jobs", fragmentUri, {
+        uploadFile("/analysis/jobs", jobSchema, fragmentUri, {
             trackId,
             filename,
             force: force ? "true" : "false",
@@ -105,22 +142,19 @@ export const analysisApi = {
         }),
     // Job ids are server data stored in SQLite: encoded so they can never change the URL.
     jobs: (ids: string[]) =>
-        api<Job[]>(`/analysis/jobs?ids=${ids.map(encodeURIComponent).join(",")}`),
+        api(`/analysis/jobs?ids=${ids.map(encodeURIComponent).join(",")}`, z.array(jobSchema)),
     retry: (id: string) =>
-        api<Job>(`/analysis/jobs/${encodeURIComponent(id)}/retry`, { method: "POST" }),
-    usage: () => api<Usage>("/analysis/usage"),
-    model: () => api<{ version: string; labels: string[] }>("/analysis/model"),
+        api(`/analysis/jobs/${encodeURIComponent(id)}/retry`, jobSchema, { method: "POST" }),
+    usage: () => api("/analysis/usage", usageSchema),
+    model: () => api("/analysis/model", modelInfoSchema),
     similar: (fingerprint: string, candidates: string[], limit = 30) =>
-        api<{ fingerprint: string; score: number }[]>("/analysis/similar", {
+        api("/analysis/similar", similarSchema, {
             method: "POST",
             body: { fingerprint, candidates, limit },
         }),
     /** Online check of messy file names (≤ 100 per call; answers are cached on the server). */
     names: (items: { query: string; isCover?: boolean; artist?: string; title?: string }[]) =>
-        api<{ results: { artist: string | null; title: string | null; source: string | null }[] }>(
-            "/analysis/names",
-            { method: "POST", body: { items } }
-        ),
+        api("/analysis/names", nameResultsSchema, { method: "POST", body: { items } }),
 };
 
 export const correctionsApi = {
@@ -130,26 +164,40 @@ export const correctionsApi = {
         oldValue: string | null,
         newValue: string
     ) =>
-        api<{ id: string }>("/corrections", {
+        api("/corrections", createdSchema, {
             method: "POST",
             body: { fingerprint, field, oldValue, newValue },
         }),
 };
 
-export type SyncItem = { key: string; data: Record<string, unknown>; updatedAt: number };
+const syncDataSchema = z.record(z.string(), z.unknown());
+const syncItemSchema = z.object({ key: z.string(), data: syncDataSchema, updatedAt: z.number() });
+export type SyncItem = z.infer<typeof syncItemSchema>;
 export type SyncPlaylist = {
     id: string;
     data: Record<string, unknown>;
     deleted?: boolean;
     updatedAt: number;
 };
+const syncResponseSchema = z.object({
+    items: z.array(syncItemSchema),
+    playlists: z.array(
+        z.object({
+            id: z.string(),
+            data: syncDataSchema,
+            deleted: z.boolean(),
+            updatedAt: z.number(),
+        })
+    ),
+    serverTime: z.number(),
+    accepted: z.object({ items: z.number(), playlists: z.number() }),
+});
 
 export const syncApi = {
     sync: (items: SyncItem[], playlists: SyncPlaylist[], since: number) =>
-        api<{
-            items: SyncItem[];
-            playlists: (SyncPlaylist & { deleted: boolean })[];
-            serverTime: number;
-            accepted: { items: number; playlists: number };
-        }>("/sync", { method: "POST", body: { items, playlists, since }, timeoutMs: 120_000 }),
+        api("/sync", syncResponseSchema, {
+            method: "POST",
+            body: { items, playlists, since },
+            timeoutMs: 120_000,
+        }),
 };

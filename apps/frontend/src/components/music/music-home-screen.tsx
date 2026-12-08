@@ -1,5 +1,4 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
 import React, { useMemo, useState } from "react";
 import {
     ActivityIndicator,
@@ -65,11 +64,8 @@ export default function MusicHomeScreen() {
     const filterCount = activeFilterCount(filters);
     const sortChanged = sortKey !== "title" || sortDir !== "asc";
 
-    const without = <K extends keyof LibraryFilters>(key: K, value: string) =>
-        setFilters({
-            ...filters,
-            [key]: (filters[key] as string[]).filter((x) => x !== value),
-        });
+    const without = (key: "genres" | "moods" | "languages" | "themes" | "keys", value: string) =>
+        setFilters({ ...filters, [key]: filters[key].filter((x) => x !== value) });
     const range = (from?: number, to?: number, suffix = "") =>
         from != null && to != null
             ? `${from} ${t("filters.to")} ${to}${suffix}`

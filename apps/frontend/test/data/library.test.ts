@@ -19,8 +19,11 @@ const { correctionsApi } = jest.requireMock<{
     correctionsApi: { create: jest.Mock<Promise<{ id: string }>> };
 }>("../../src/api/endpoints");
 
+const { analysisResultSchema } =
+    jest.requireActual<typeof import("../../src/api/endpoints")>("../../src/api/endpoints");
+
 function result(over: Partial<AnalysisResult>): AnalysisResult {
-    return {
+    return analysisResultSchema.parse({
         title: "Recognised",
         artist: "Recognised artist",
         album: null,
@@ -42,7 +45,7 @@ function result(over: Partial<AnalysisResult>): AnalysisResult {
         themes: [],
         instruments: [],
         ...over,
-    } as AnalysisResult;
+    });
 }
 
 async function addTrack(over: Partial<MusicTrack> = {}): Promise<MusicTrack> {
@@ -91,14 +94,16 @@ describe("applyAnalysisResult", () => {
 
     it("accepts results from old cache rows that lack the tag lists", async () => {
         const track = await addTrack();
-        const old = result({}) as Partial<AnalysisResult>;
-        delete old.tags;
-        old.themes = null as never;
-        delete old.instruments;
-        delete old.moods;
+        // As the app receives them: the lists are missing or null in the stored JSON.
+        const old = analysisResultSchema.parse({
+            fingerprint: "fp",
+            model_version: "v1",
+            genre: "rock",
+            themes: null,
+        });
 
         expect(() =>
-            applyAnalysisResult(track, old as AnalysisResult, {
+            applyAnalysisResult(track, old, {
                 fingerprint: "fp",
                 modelVersion: "v1",
             })

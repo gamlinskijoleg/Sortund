@@ -135,9 +135,8 @@ function sortValue(track: MusicTrack, key: SortKey): string | number | undefined
 
 function compareValues(a: string | number | undefined, b: string | number | undefined): number {
     if (a == null || b == null) return 0;
-    return typeof a === "string" && typeof b === "string"
-        ? compareText(a, b)
-        : (a as number) - (b as number);
+    if (typeof a === "number" && typeof b === "number") return a - b;
+    return compareText(String(a), String(b));
 }
 
 /** Sorting (REQ 37). Tracks without a value always go last; ties are ordered by title. */

@@ -24,17 +24,17 @@ import {
     Segmented,
     Sheet,
 } from "../ui/primitives";
-import { SORT_KEYS } from "./filter-sheet";
 import { useUnsavedChangesPrompt } from "../shared/unsaved-changes";
-import type {
-    SmartCondition,
-    SmartField,
-    SmartOp,
-    SmartRules,
-    SortDir,
-    SortKey,
+import {
+    SORT_KEYS,
+    type SmartCondition,
+    type SmartField,
+    type SmartOp,
+    type SmartRules,
+    type SortDir,
+    type SortKey,
 } from "../../data/types";
-import { useT, useValueLabel, type TranslationKey } from "../../i18n";
+import { useT, useValueLabel } from "../../i18n";
 import { collectFacets } from "../../library/filters";
 import {
     conditionRange,
@@ -97,7 +97,7 @@ function useConditionText() {
         }
         const value = label(String(c.value));
         if (!value) return t("smart.noValue");
-        return `${t(`smart.op.${c.op}` as TranslationKey)} ${value}`;
+        return `${t(`smart.op.${c.op}`)} ${value}`;
     };
 }
 
@@ -138,7 +138,7 @@ function OperatorPicker({
                         <Pressable
                             key={op}
                             accessibilityRole="button"
-                            accessibilityLabel={t(`smart.op.${op}` as TranslationKey)}
+                            accessibilityLabel={t(`smart.op.${op}`)}
                             accessibilityState={{ selected: on }}
                             onPress={() => onChange(op)}
                             style={[styles.opBtn, on && { backgroundColor: theme.accent }]}
@@ -152,9 +152,7 @@ function OperatorPicker({
                     );
                 })}
             </View>
-            <Text style={{ color: theme.textSubtle, fontSize: 14 }}>
-                {t(`smart.op.${value}` as TranslationKey)}
-            </Text>
+            <Text style={{ color: theme.textSubtle, fontSize: 14 }}>{t(`smart.op.${value}`)}</Text>
         </View>
     );
 }
@@ -180,18 +178,20 @@ function ConditionSheet({
     const label = useValueLabel();
     const [draft, setDraft] = useState<SmartCondition | null>(condition);
     if (!condition || !draft) return null;
-    const numeric = draft.field === "year" || draft.field === "bpm";
+    const numericField = draft.field === "year" || draft.field === "bpm" ? draft.field : null;
+    const numeric = numericField !== null;
     const range = numeric ? conditionRange(draft) : {};
     const values = valuesFor(draft.field);
-    const setRange = (from?: number, to?: number) =>
-        setDraft(rangeCondition(draft.field as "year" | "bpm", from, to));
+    const setRange = (from?: number, to?: number) => {
+        if (numericField) setDraft(rangeCondition(numericField, from, to));
+    };
     const parse = (v: string) => (v.trim() ? Number(v) || undefined : undefined);
 
     return (
         <Sheet
             visible
             onClose={onClose}
-            title={t(`smart.field.${draft.field}` as TranslationKey)}
+            title={t(`smart.field.${draft.field}`)}
             headerRight={
                 isNew ? undefined : (
                     <IconButton
@@ -209,7 +209,7 @@ function ConditionSheet({
                         {FIELDS.map((f) => (
                             <Chip
                                 key={f}
-                                label={t(`smart.field.${f}` as TranslationKey)}
+                                label={t(`smart.field.${f}`)}
                                 selected={draft.field === f}
                                 onPress={() => f !== draft.field && setDraft(newCondition(f))}
                             />
@@ -510,7 +510,7 @@ export default function SmartPlaylistScreen() {
                                     >
                                         <View style={{ flex: 1 }}>
                                             <Text style={{ color: theme.textSubtle, fontSize: 13 }}>
-                                                {t(`smart.field.${c.field}` as TranslationKey)}
+                                                {t(`smart.field.${c.field}`)}
                                             </Text>
                                             <Text
                                                 style={{

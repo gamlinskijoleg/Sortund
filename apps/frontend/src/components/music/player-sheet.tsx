@@ -29,19 +29,19 @@ export function PlayerSheet() {
     const open = expanded && hasTrack;
     // Mounted while open and while the collapse animation runs; off-screen it costs nothing.
     const [mounted, setMounted] = useState(false);
+    // Mounting follows `open` during render (React's "adjust state on prop change"); unmounting
+    // waits for the collapse animation below.
+    if (open && !mounted) setMounted(true);
     const offset = useSharedValue(height);
 
     useEffect(() => {
         if (open) {
-            setMounted(true);
-            offset.value = withTiming(0, { duration: 320, easing: Easing.out(Easing.cubic) });
+            offset.set(withTiming(0, { duration: 320, easing: Easing.out(Easing.cubic) }));
         } else {
-            offset.value = withTiming(
-                height,
-                { duration: 240, easing: Easing.in(Easing.cubic) },
-                (done) => {
+            offset.set(
+                withTiming(height, { duration: 240, easing: Easing.in(Easing.cubic) }, (done) => {
                     if (done) scheduleOnRN(setMounted, false);
-                }
+                })
             );
         }
     }, [open, height, offset]);
@@ -66,19 +66,19 @@ export function PlayerSheet() {
         .failOffsetY(-12)
         .failOffsetX([-24, 24])
         .onUpdate((e) => {
-            offset.value = Math.max(0, e.translationY);
+            offset.set(Math.max(0, e.translationY));
         })
         .onEnd((e) => {
             if (e.translationY > height * 0.2 || (e.translationY > 40 && e.velocityY > 900)) {
                 scheduleOnRN(closePlayer);
             } else {
-                offset.value = withSpring(0, { damping: 22, stiffness: 260 });
+                offset.set(withSpring(0, { damping: 22, stiffness: 260 }));
             }
         });
 
-    const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: offset.value }] }));
+    const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: offset.get() }] }));
     const scrimStyle = useAnimatedStyle(() => ({
-        opacity: interpolate(offset.value, [0, height], [0.35, 0]),
+        opacity: interpolate(offset.get(), [0, height], [0.35, 0]),
     }));
 
     if (!mounted || !hasTrack) return null;

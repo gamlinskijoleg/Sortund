@@ -2,6 +2,7 @@ import { cleanServiceTitle } from "../library/title-parser";
 import { getTrack, updateTrack } from "./db";
 import { refreshTracks } from "./music";
 import type { EditableField, MusicTrack, TagDetail, TagCategory } from "./types";
+import { isOneOf, typedKeys } from "../utils/guards";
 import type { AnalysisResult } from "../api/endpoints";
 import { correctionsApi } from "../api/endpoints";
 import { hasSession } from "../api/client";
@@ -38,7 +39,7 @@ export function saveTrackEdits(assetId: string, edits: TrackEdits): Promise<bool
     const track = getTrack(assetId);
     if (!track) return Promise.resolve(false);
 
-    const before: Record<EditableField, string | number | undefined> = {
+    const before = {
         title: track.title,
         artist: track.artist,
         album: track.album,
@@ -46,30 +47,30 @@ export function saveTrackEdits(assetId: string, edits: TrackEdits): Promise<bool
         year: trackYear(track),
         genre: track.genre,
         mood: track.mood,
-    };
-    const after: Record<EditableField, string | number | undefined> = {
+    } satisfies Record<EditableField, string | number | undefined>;
+    const after = {
         title: edits.title.trim(),
         artist: edits.artist.trim(),
         album: edits.album?.trim() || undefined,
         year: edits.year,
         genre: edits.genre?.trim() || undefined,
         mood: edits.mood?.trim() || undefined,
-    };
-    const changed = (Object.keys(after) as EditableField[]).filter(
+    } satisfies Record<EditableField, string | number | undefined>;
+    const changed = typedKeys(after).filter(
         (f) => String(before[f] ?? "") !== String(after[f] ?? "")
     );
     const userEdited = [...new Set([...(track.userEdited ?? []), ...changed])];
 
     const yearChanged = changed.includes("year");
     updateTrack(assetId, {
-        title: after.title as string,
-        artist: after.artist as string,
-        album: after.album as string | undefined,
-        year: after.year as number | undefined,
+        title: after.title,
+        artist: after.artist,
+        album: after.album,
+        year: after.year,
         // The year falls back to the release date, so a cleared year must clear the date as well.
         date: yearChanged ? (after.year ? String(after.year) : undefined) : track.date,
-        genre: after.genre as string | undefined,
-        mood: after.mood as string | undefined,
+        genre: after.genre,
+        mood: after.mood,
         userTags: edits.userTags,
         removedTags: edits.removedTags,
         userEdited,
@@ -77,13 +78,12 @@ export function saveTrackEdits(assetId: string, edits: TrackEdits): Promise<bool
     });
     refreshTracks([assetId]);
 
-    const corrections = (["genre", "mood"] as const)
-        .filter((field) => changed.includes(field) && after[field])
-        .map((field) => ({
-            field,
-            oldValue: (before[field] as string | undefined) ?? null,
-            newValue: after[field] as string,
-        }));
+    const corrections = (["genre", "mood"] as const).flatMap((field) => {
+        const newValue = after[field];
+        return changed.includes(field) && newValue
+            ? [{ field, oldValue: before[field] ?? null, newValue }]
+            : [];
+    });
     return sendCorrections(track.fingerprint, corrections);
 }
 
@@ -134,9 +134,7 @@ export function applyAnalysisResult(
 
     const tagDetails: TagDetail[] = (result.tags ?? []).map((t) => ({
         label: t.label,
-        category: (CATEGORIES.includes(t.category as TagCategory)
-            ? t.category
-            : "style") as TagCategory,
+        category: isOneOf(CATEGORIES, t.category) ? t.category : "style",
         confidence: t.confidence,
     }));
 

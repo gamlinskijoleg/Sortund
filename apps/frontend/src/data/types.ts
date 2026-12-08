@@ -1,14 +1,17 @@
-export type AnalysisStatus = "none" | "queued" | "processing" | "done" | "failed";
+export const ANALYSIS_STATUSES = ["none", "queued", "processing", "done", "failed"] as const;
+export type AnalysisStatus = (typeof ANALYSIS_STATUSES)[number];
 
-export type TagCategory =
-    | "genre"
-    | "style"
-    | "mood"
-    | "instrument"
-    | "vocal"
-    | "language"
-    | "theme"
-    | "user";
+export const TAG_CATEGORIES = [
+    "genre",
+    "style",
+    "mood",
+    "instrument",
+    "vocal",
+    "language",
+    "theme",
+    "user",
+] as const;
+export type TagCategory = (typeof TAG_CATEGORIES)[number];
 
 export type TagDetail = {
     label: string;
@@ -17,7 +20,8 @@ export type TagDetail = {
 };
 
 /** Fields the user can edit manually; listed in `userEdited` so automatic analysis never overwrites them. */
-export type EditableField = "title" | "artist" | "album" | "year" | "genre" | "mood";
+export const EDITABLE_FIELDS = ["title", "artist", "album", "year", "genre", "mood"] as const;
+export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
 export type MusicTrack = {
     assetId: string;
@@ -85,8 +89,10 @@ export type MusicTrack = {
  */
 export type TrackChanges = Partial<MusicTrack> & { lyrics?: string; syncedLyrics?: string };
 
-export type SortKey = "title" | "artist" | "year" | "addedAt" | "bpm";
-export type SortDir = "asc" | "desc";
+export const SORT_KEYS = ["title", "artist", "year", "addedAt", "bpm"] as const;
+export type SortKey = (typeof SORT_KEYS)[number];
+export const SORT_DIRS = ["asc", "desc"] as const;
+export type SortDir = (typeof SORT_DIRS)[number];
 
 export type Playlist = {
     id: string;
@@ -102,19 +108,22 @@ export type Playlist = {
     deleted?: boolean;
 };
 
-export type SmartField =
-    | "genre"
-    | "mood"
-    | "language"
-    | "theme"
-    | "year"
-    | "bpm"
-    | "key"
-    | "tag"
-    | "artist"
-    | "favourite";
+export const SMART_FIELDS = [
+    "genre",
+    "mood",
+    "language",
+    "theme",
+    "year",
+    "bpm",
+    "key",
+    "tag",
+    "artist",
+    "favourite",
+] as const;
+export type SmartField = (typeof SMART_FIELDS)[number];
 
-export type SmartOp = "is" | "isNot" | "contains" | "gte" | "lte" | "between";
+export const SMART_OPS = ["is", "isNot", "contains", "gte", "lte", "between"] as const;
+export type SmartOp = (typeof SMART_OPS)[number];
 
 export type SmartCondition = {
     field: SmartField;

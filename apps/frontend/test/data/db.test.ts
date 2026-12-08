@@ -20,8 +20,7 @@ const V1_SCHEMA = `CREATE TABLE tracks (
 /** A fresh in-memory database; `seed` runs before the schema is created or migrated. */
 function load(seed?: (fake: Fake) => void): { db: Db; fake: Fake } {
     jest.resetModules();
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- a fresh module per test
-    const db = require("../../src/data/db") as Db;
+    const db = jest.requireActual<Db>("../../src/data/db");
     const fake = jest.requireMock<Fake>("expo-sqlite");
     seed?.(fake);
     db.initDatabase();
@@ -118,12 +117,14 @@ describe("updateTrack", () => {
         const { db } = load();
         await db.upsertScannedTracksAsync([scanned({ assetId: "1" })]);
 
-        db.updateTrack("1", {
+        // Not an object literal at the call, so the extra keys reach updateTrack as they would at runtime.
+        const payload = {
             title: "New",
             isFavourite: true,
             unknownField: "x",
             "title = 'pwned', artist": "y",
-        } as Partial<MusicTrack>);
+        };
+        db.updateTrack("1", payload);
 
         expect(db.getTrack("1")).toMatchObject({
             title: "New",

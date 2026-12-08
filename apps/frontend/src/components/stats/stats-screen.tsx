@@ -7,6 +7,7 @@ import { ConfidenceBar, Cover, ProfileButton, ScreenTitle, Segmented } from "../
 import { useBottomSpace } from "../music/mini-player";
 import { getListenAggregates, type ListenAggregate } from "../../data/db";
 import { artistLabel } from "../../library/track-utils";
+import { typedKeys } from "../../utils/guards";
 import { useListeningTime, useT, useValueLabel, type TranslationKey } from "../../i18n";
 import {
     libraryDistribution,
@@ -224,7 +225,7 @@ export default function StatsScreen() {
                         horizontal
                         contentContainerStyle={{ gap: 6 }}
                     >
-                        {(Object.keys(DIST_LABELS) as Dist[]).map((d) => (
+                        {typedKeys(DIST_LABELS).map((d) => (
                             <Text
                                 key={d}
                                 accessibilityRole="tab"

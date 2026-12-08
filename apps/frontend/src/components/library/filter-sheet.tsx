@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
-import type { SortDir, SortKey } from "../../data/types";
+import { SORT_KEYS, type SortDir, type SortKey } from "../../data/types";
 import { useT, useValueLabel } from "../../i18n";
 import {
     activeFilterCount,
@@ -13,8 +13,6 @@ import {
 } from "../../library/filters";
 import { useAppTheme } from "../../theme/app-theme";
 import { AppButton, Chip, IconButton, SectionLabel, Sheet } from "../ui/primitives";
-
-export const SORT_KEYS: SortKey[] = ["title", "artist", "year", "addedAt", "bpm"];
 
 /** One facet as a heading and a row of chips, always open (no card, no "any" label). */
 function ChipGroup({

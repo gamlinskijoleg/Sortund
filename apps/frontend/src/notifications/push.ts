@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 import { authApi } from "../api/endpoints";
 import { pollNow } from "../analysis/manager";
 import { log } from "@/utils/logger";
+import { isRecord } from "../utils/guards";
 
 Notifications.setNotificationHandler({
     handleNotification: () =>
@@ -30,8 +31,10 @@ export function pushUnavailableReason(): string | null {
 }
 
 function easProjectId(): string | undefined {
-    const extra = Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined;
-    return extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+    const eas: unknown = Constants.expoConfig?.extra?.eas;
+    const fromExtra =
+        isRecord(eas) && typeof eas.projectId === "string" ? eas.projectId : undefined;
+    return fromExtra ?? Constants.easConfig?.projectId;
 }
 
 let reportedUnavailable = false;
@@ -76,8 +79,7 @@ export async function registerForPushNotifications(options: {
 /** When a push arrives the job statuses are refreshed immediately. */
 export function listenForAnalysisPushes() {
     const sub = Notifications.addNotificationReceivedListener((n) => {
-        const data = n.request.content.data as { type?: string } | undefined;
-        if (data?.type === "analysis_finished") pollNow();
+        if (n.request.content.data?.type === "analysis_finished") pollNow();
     });
     return () => sub.remove();
 }

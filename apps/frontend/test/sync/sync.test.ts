@@ -38,14 +38,14 @@ jest.mock("../../src/data/db", () => {
 });
 
 type StoredPlaylist = SyncPlaylist & { deleted: boolean };
-const mockServer = {
-    now: 0,
-    items: new Map<string, SyncItem>(),
-    playlists: new Map<string, StoredPlaylist>(),
-    requests: [] as { items: SyncItem[]; playlists: SyncPlaylist[]; since: number }[],
+const mockServer: {
+    now: number;
+    items: Map<string, SyncItem>;
+    playlists: Map<string, StoredPlaylist>;
+    requests: { items: SyncItem[]; playlists: SyncPlaylist[]; since: number }[];
     /** Runs while a request is "on the way" (after it was sent, before the answer arrives). */
-    during: null as null | (() => void),
-};
+    during: (() => void) | null;
+} = { now: 0, items: new Map(), playlists: new Map(), requests: [], during: null };
 
 jest.mock("../../src/api/endpoints", () => ({
     syncApi: {
@@ -82,7 +82,7 @@ jest.mock("../../src/api/endpoints", () => ({
             };
             s.during?.();
             s.during = null;
-            return Promise.resolve(JSON.parse(JSON.stringify(response)) as typeof response);
+            return Promise.resolve(structuredClone(response));
         },
     },
 }));
