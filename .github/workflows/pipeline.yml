@@ -303,6 +303,8 @@ jobs:
                   oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
                   tags: tag:ci
 
+            # Logs go to the journal (--log-driver journald): they outlive container re-creation on
+            # deploy and are rotated by journald. See README, "Logs and alerts".
             # Runtime secrets live on the server (chmod 600):
             #   ~/sortund/postgres.env — POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
             #   ~/sortund/backend.env  — DATABASE_URL, JWT_*, AI_WORKER_URL, AI_WORKER_TOKEN, ADMIN_EMAILS, …
@@ -327,7 +329,7 @@ jobs:
                       # ── Postgres (only started if not already running) ────────────
                       if ! docker ps --format '{{.Names}}' | grep -q '^sortund-postgres$'; then
                         docker rm sortund-postgres 2>/dev/null || true
-                        docker run -d --name sortund-postgres --network sortund-net --env-file ~/sortund/postgres.env -v sortund-pgdata:/var/lib/postgresql/data --restart unless-stopped postgres:17-alpine
+                        docker run -d --name sortund-postgres --network sortund-net --log-driver journald --env-file ~/sortund/postgres.env -v sortund-pgdata:/var/lib/postgresql/data --restart unless-stopped postgres:17-alpine
                         until docker exec sortund-postgres pg_isready -U postgres >/dev/null 2>&1; do sleep 2; done
                       fi
 
@@ -336,7 +338,7 @@ jobs:
                       # Port 3001 = admin panel, admin API and Swagger, tailnet only (tailscale serve).
                       start() {
                         docker rm -f sortund-backend >/dev/null 2>&1 || true
-                        docker run -d --name sortund-backend --network sortund-net -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 --env-file ~/sortund/backend.env --restart unless-stopped "$1"
+                        docker run -d --name sortund-backend --network sortund-net --log-driver journald -e NO_COLOR=1 -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 --env-file ~/sortund/backend.env --restart unless-stopped "$1"
                       }
                       healthy() {
                         for i in $(seq 1 60); do
@@ -449,7 +451,7 @@ jobs:
 
                       start() {
                         docker rm -f ai-worker >/dev/null 2>&1 || true
-                        docker run -d --name ai-worker --network sortund-net -p 127.0.0.1:8000:8000 --env-file "$HOME/sortund/worker.env" -v sortund-worker-cache:/home/user/.cache -v "$HOME/sortund/models:/home/user/app/app/ml/model:ro" --restart unless-stopped "$1"
+                        docker run -d --name ai-worker --network sortund-net --log-driver journald -p 127.0.0.1:8000:8000 --env-file "$HOME/sortund/worker.env" -v sortund-worker-cache:/home/user/.cache -v "$HOME/sortund/models:/home/user/app/app/ml/model:ro" --restart unless-stopped "$1"
                       }
                       # Models are loaded on startup (first start downloads them) — wait for /health.
                       healthy() {

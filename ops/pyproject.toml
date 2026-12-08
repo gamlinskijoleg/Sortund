@@ -1,0 +1,7 @@
+# Server scripts: same formatting and lint rules as the AI worker.
+[tool.black]
+line-length = 120
+target-version = ['py311']
+
+[tool.ruff]
+extend = "../apps/ai-worker/pyproject.toml"

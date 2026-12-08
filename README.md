@@ -114,6 +114,26 @@ Server layout (`olegserver`): containers `sortund-backend`, `sortund-postgres` a
 (`https://olegserver.tailc406cc.ts.net`). Runtime secrets are kept on the server in
 `~/sortund/{backend,postgres,worker}.env` (chmod 600) and are not stored in GitHub.
 
+### Logs and alerts
+
+Containers log to the systemd journal (`--log-driver journald`), so logs survive the container
+re-creation on every deploy and journald rotates them. On the server:
+
+```bash
+journalctl CONTAINER_NAME=sortund-backend --since "-1d"      # one service (or: docker logs sortund-backend)
+journalctl -p err CONTAINER_NAME=sortund-backend --since today   # backend errors only (NestJS writes them to stderr)
+journalctl CONTAINER_NAME=ai-worker -g "ERROR|Traceback" --since "-1d"
+```
+
+The worker writes ERROR/CRITICAL to stderr as well, but uvicorn, ONNX Runtime and Postgres also write
+routine messages there, so `-p err` alone is noisy for them.
+
+`ops/sortund_alerts.py` runs from the user's crontab every 5 minutes
+(`*/5 * * * * /usr/bin/python3 $HOME/sortund/sortund_alerts.py >> $HOME/sortund/alerts.log 2>&1`).
+It sends new error lines of the three containers, and containers that stopped or restarted by
+themselves, to Telegram (bot token and chat id in `~/sortund/alert.env`, chmod 600). It is copied to
+the server by hand: `scp ops/sortund_alerts.py olegserver:sortund/`.
+
 APK signing uses the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`; without them the APK is signed with the debug key.
 The version code is the workflow run number + 100 (the offset continues the numbering of the old
