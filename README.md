@@ -97,7 +97,7 @@ where it only runs the checks):
 
 | Job                                 | Runs when                                                    | Result                                                                                          |
 | ----------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `ci`                                | always                                                       | lint, `black --check`, type-check, tests (Jest + pytest)                                        |
+| `ci`                                | always                                                       | lint (ESLint, ruff), `black --check`, type-check, tests (Jest + pytest)                         |
 | `android-build` → `android-release` | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | Signed release APK published on the **Releases** page (`android-v1.0.<code>`)                   |
 | `backend-build` → `backend-deploy`  | `apps/backend/**`, `packages/**`, backend deps in lockfile   | Image `sortund-backend:<sha>` → restarted on the server, health-checked, rolled back on failure |
 | `worker-build` → `worker-deploy`    | `apps/ai-worker/**`                                          | Image `ai-worker:<sha>` → restarted on the server, health-checked, rolled back on failure       |

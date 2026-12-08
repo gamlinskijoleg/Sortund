@@ -6,3 +6,5 @@ venv
 android
 htmlcov
 .pytest_cache
+.expo
+expo-env.d.ts

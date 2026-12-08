@@ -23,6 +23,9 @@ export const config = [
             "@typescript-eslint/no-explicit-any": "off",
             "@typescript-eslint/no-floating-promises": "warn",
             "@typescript-eslint/no-unsafe-argument": "warn",
+            // No `as`: values of unknown shape are checked (zod schemas, type guards), not asserted.
+            // `as const` stays allowed.
+            "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "never" }],
             "prettier/prettier": ["error", { endOfLine: "auto" }],
         },
     },

@@ -25,10 +25,17 @@ packages/*      shared ESLint / Jest config
 
 ```bash
 pnpm check-types && pnpm lint && pnpm test      # whole monorepo (Turborepo)
-cd apps/ai-worker && uv run black . && uv run pytest
+cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
 ```
 
-- The husky pre-push hook runs all tests; lint-staged formats staged files (Prettier, Black).
+- Lint is blocking: ESLint runs with `--max-warnings 0`, ruff (`apps/ai-worker/pyproject.toml`) selects
+  `ALL` rules minus a short, commented ignore list. Fix the code instead of adding `noqa` /
+  `eslint-disable`; when a suppression is unavoidable, say why on the same line.
+- No `as` type assertions in TypeScript (`as const` is fine) — ESLint rejects them. Data of unknown
+  shape (API responses, JSON in SQLite, raw SQL rows) is checked with zod schemas or type guards
+  (`src/utils/guards.ts`, `apps/backend/src/common/types/`); tests use `jest.requireMock<T>()` /
+  `jest.requireActual<T>()` instead of `require(...) as T`.
+- The husky pre-push hook runs all tests; lint-staged fixes staged files (Prettier; ruff + Black for Python).
 - Commit messages: Conventional Commits (`feat(frontend): …`, `fix(backend): …`, `ci: …`).
 - **Never** add `Co-Authored-By` or any AI attribution to commits, PRs or files.
 - The owner commits straight to `main`. A push to `main` **deploys** (see §6) — do not push unless asked.
@@ -87,7 +94,7 @@ Single workflow `.github/workflows/pipeline.yml` (push to `main`; PRs run only `
 
 | Push to `main` touching                                      | Jobs                                | Result                                                                     |
 | ------------------------------------------------------------ | ----------------------------------- | -------------------------------------------------------------------------- |
-| anything                                                     | `ci`                                | lint, `black --check`, type-check, tests                                   |
+| anything                                                     | `ci`                                | lint (ESLint, ruff), `black --check`, type-check, tests                    |
 | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | `android-build` → `android-release` | Signed APK → GitHub Releases `android-vX.Y.Z` (in-app updater picks it up) |
 | `apps/backend/**`, `packages/**`, backend deps in lockfile   | `backend-build` → `backend-deploy`  | Image `:<sha>` → `sortund-backend` on the server, health-checked           |
 | `apps/ai-worker/**`                                          | `worker-build` → `worker-deploy`    | Image `:<sha>` → `ai-worker` on the server, health-checked                 |
