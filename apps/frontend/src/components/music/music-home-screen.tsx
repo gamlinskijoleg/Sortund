@@ -35,6 +35,7 @@ import { PlayRow } from "../shared/play-row";
 import { useBottomSpace } from "./mini-player";
 import { playQueue } from "../../player/play-queue";
 import { openTrack } from "../../navigation/routes";
+import { useTrackMenu } from "../shared/track-menu";
 
 /** Library browser: search, filters and sorting run locally and work offline (REQ 35–37). */
 export default function MusicHomeScreen() {
@@ -42,6 +43,7 @@ export default function MusicHomeScreen() {
     useMusicLibrary();
     const theme = useAppTheme();
     const t = useT();
+    const trackMenu = useTrackMenu();
     const label = useValueLabel();
     const tracks = usePlayerStore((s) => s.libraryTracks);
     const isLoading = usePlayerStore((s) => s.isLibraryLoading);
@@ -209,7 +211,7 @@ export default function MusicHomeScreen() {
                             router.push({ pathname: "/listen", params: { assetId: item.assetId } });
                         }}
                         onLongPress={() => openTrack(item.assetId)}
-                        onMore={() => openTrack(item.assetId)}
+                        onMore={(y) => trackMenu.open(item, y)}
                     />
                 )}
                 getItemLayout={(_, index) => ({
@@ -256,6 +258,7 @@ export default function MusicHomeScreen() {
                     setSortDir(dir);
                 }}
             />
+            {trackMenu.menu}
         </AppScreen>
     );
 }

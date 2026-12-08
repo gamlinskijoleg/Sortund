@@ -6,6 +6,7 @@ import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
 import { EmptyState, TopBar } from "../ui/primitives";
 import { useBottomSpace } from "../music/mini-player";
 import { openTrack } from "../../navigation/routes";
+import { useTrackMenu } from "../shared/track-menu";
 import { playQueue } from "../../player/play-queue";
 import { CollectionHeader } from "./playlist-screen";
 import { getRecentAssetIds } from "../../data/db";
@@ -16,6 +17,7 @@ import { usePlayerStore } from "../../store/usePlayerStore";
 export default function LibrarySectionScreen() {
     const bottomSpace = useBottomSpace();
     const t = useT();
+    const trackMenu = useTrackMenu();
     const params = useLocalSearchParams<{ section?: string }>();
     const section = params.section === "recent" ? "recent" : "favourites";
     // All files: a favourite or recently played copy stays visible even if it is a duplicate.
@@ -56,7 +58,7 @@ export default function LibrarySectionScreen() {
                         track={item}
                         onPress={() => playQueue(tracks, index)}
                         onLongPress={() => openTrack(item.assetId)}
-                        onMore={() => openTrack(item.assetId)}
+                        onMore={(y) => trackMenu.open(item, y)}
                     />
                 )}
                 getItemLayout={(_, index) => ({
@@ -74,6 +76,7 @@ export default function LibrarySectionScreen() {
                 }
                 contentContainerStyle={{ paddingBottom: bottomSpace }}
             />
+            {trackMenu.menu}
         </AppScreen>
     );
 }

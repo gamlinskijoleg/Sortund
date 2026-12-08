@@ -30,9 +30,10 @@ import { useT, useValueLabel } from "../../i18n";
 import { toggleFavourite } from "../../data/library";
 import { artistLabel, formatDuration } from "../../library/track-utils";
 import { openTrack } from "../../navigation/routes";
-import { Cover, EmptyState, IconButton, Sheet, type IconName } from "../ui/primitives";
+import { Cover, EmptyState, IconButton, PopoverMenu, Sheet, type IconName } from "../ui/primitives";
 import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
 import { AddToPlaylistSheet } from "../track/add-to-playlist-sheet";
+import { writeTagsWithFeedback } from "../track/write-tags";
 
 /** Seek step of the slider for screen readers (swipe up / down). */
 const A11Y_SEEK_STEP_MS = 10_000;
@@ -335,6 +336,7 @@ export default function MusicListenScreen() {
     const repeat = usePlayerStore((s) => s.repeat);
     const [queueOpen, setQueueOpen] = useState(false);
     const [playlistOpen, setPlaylistOpen] = useState(false);
+    const [menuOpen, setMenuOpen] = useState(false);
 
     if (!activeTrack || !player) {
         return (
@@ -392,7 +394,7 @@ export default function MusicListenScreen() {
                 <IconButton
                     icon="dots-horizontal"
                     label={t("track.more")}
-                    onPress={() => openTrack(activeTrack.assetId)}
+                    onPress={() => setMenuOpen(true)}
                 />
             </View>
 
@@ -507,6 +509,27 @@ export default function MusicListenScreen() {
                 </View>
             </View>
 
+            {/* Queue, lyrics, similar, playlist and the track card are in the bottom bar. */}
+            <PopoverMenu
+                visible={menuOpen}
+                onClose={() => setMenuOpen(false)}
+                items={[
+                    {
+                        icon: "pencil-outline",
+                        label: t("track.fix"),
+                        onPress: () =>
+                            router.push({
+                                pathname: "/track/edit/[assetId]",
+                                params: { assetId: activeTrack.assetId },
+                            }),
+                    },
+                    {
+                        icon: "tag-outline",
+                        label: t("track.writeTags"),
+                        onPress: () => void writeTagsWithFeedback(activeTrack, t),
+                    },
+                ]}
+            />
             <QueueSheet visible={queueOpen} onClose={() => setQueueOpen(false)} />
             <AddToPlaylistSheet
                 visible={playlistOpen}

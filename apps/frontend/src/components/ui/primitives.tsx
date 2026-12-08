@@ -14,6 +14,7 @@ import {
     TextInput,
     useWindowDimensions,
     View,
+    type GestureResponderEvent,
     type ScrollViewInstance,
     type StyleProp,
     type TextInputProps,
@@ -107,7 +108,7 @@ export function IconButton({
     disabled,
 }: {
     icon: IconName;
-    onPress: () => void;
+    onPress: (e: GestureResponderEvent) => void;
     label: string;
     active?: boolean;
     size?: number;
@@ -480,20 +481,35 @@ export function Sheet({
 
 export type MenuItem = { icon: IconName; label: string; onPress: () => void };
 
-/** Small popover menu anchored to the top-right corner (for rarely used actions). */
+/**
+ * Small popover menu on the right edge (for rarely used actions). By default it hangs below the top
+ * bar; with `anchorY` (the tap's pageY) it opens next to that point, above it when there is no room below.
+ */
 export function PopoverMenu({
     visible,
     onClose,
     items,
     top = 56,
+    anchorY,
 }: {
     visible: boolean;
     onClose: () => void;
     items: MenuItem[];
     top?: number;
+    anchorY?: number;
 }) {
     const theme = useAppTheme();
     const insets = useSafeAreaInsets();
+    const { height } = useWindowDimensions();
+    let menuTop = insets.top + top;
+    if (anchorY !== undefined) {
+        const menuHeight = items.length * 48 + 14;
+        const below = anchorY + 20;
+        menuTop =
+            below + menuHeight <= height - insets.bottom - 8
+                ? below
+                : Math.max(insets.top + 8, anchorY - 20 - menuHeight);
+    }
     return (
         <Modal
             visible={visible}
@@ -508,7 +524,7 @@ export function PopoverMenu({
                 style={[
                     styles.menu,
                     {
-                        top: insets.top + top,
+                        top: menuTop,
                         backgroundColor: theme.elevated,
                         borderColor: theme.surfaceStrong,
                         shadowColor: theme.shadow,

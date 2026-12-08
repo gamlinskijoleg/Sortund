@@ -83,7 +83,8 @@ export const TrackListItem = React.memo(
         /** Analysis-status icon in the subtitle line (off where the screen shows status itself). */
         showStatus?: boolean;
         /** Adds a "more" button that opens the track card. */
-        onMore?: () => void;
+        /** Opens the row's "⋮" menu; gets the tap's pageY to anchor it. */
+        onMore?: (anchorY: number) => void;
     }) => {
         const theme = useAppTheme();
         const t = useT();
@@ -138,7 +139,7 @@ export const TrackListItem = React.memo(
                         size={20}
                         color={theme.textSubtle}
                         label={t("track.more")}
-                        onPress={onMore}
+                        onPress={(e) => onMore(e.nativeEvent.pageY)}
                     />
                 )}
             </Pressable>

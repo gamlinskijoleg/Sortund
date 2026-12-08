@@ -6,6 +6,7 @@ import { TrackListItem } from "../shared/track-list-item";
 import { EmptyState, TopBar } from "../ui/primitives";
 import { useBottomSpace } from "../music/mini-player";
 import { openTrack } from "../../navigation/routes";
+import { useTrackMenu } from "../shared/track-menu";
 import { playQueue } from "../../player/play-queue";
 import { useT } from "../../i18n";
 import { folderOf } from "../../library/duplicates";
@@ -19,6 +20,7 @@ import { useAppTheme } from "../../theme/app-theme";
 export default function DuplicatesScreen() {
     const bottomSpace = useBottomSpace();
     const t = useT();
+    const trackMenu = useTrackMenu();
     const theme = useAppTheme();
     const groups = usePlayerStore((s) => s.duplicateGroups);
 
@@ -74,7 +76,7 @@ export default function DuplicatesScreen() {
                         subtitle={folderOf(item.sourceUri)}
                         onPress={() => playQueue([item], 0)}
                         onLongPress={() => openTrack(item.assetId)}
-                        onMore={() => openTrack(item.assetId)}
+                        onMore={(y) => trackMenu.open(item, y)}
                         showDuration={false}
                         trailingActionSlot={
                             index === 0 ? (
@@ -107,6 +109,7 @@ export default function DuplicatesScreen() {
                 }
                 contentContainerStyle={{ paddingBottom: bottomSpace }}
             />
+            {trackMenu.menu}
         </AppScreen>
     );
 }
