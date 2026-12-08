@@ -5,6 +5,7 @@ import { Correction, CorrectionField, CorrectionStatus } from "./entities/correc
 import { User } from "../users/entities/user.entity";
 import { TrackAnalysis } from "../analysis/entities/track-analysis.entity";
 import { ModelsService } from "../models/models.service";
+import { rawString } from "../common/types/narrowing";
 
 export interface CorrectionListQuery {
     status?: CorrectionStatus;
@@ -105,7 +106,7 @@ export class CorrectionsService {
 
         const items = entities.map((c, i) => ({
             ...c,
-            email: (raw[i] as { email?: string } | undefined)?.email ?? null,
+            email: rawString(raw[i], "email"),
             track: titles.get(c.fingerprint) ?? null,
             usableForTraining:
                 c.field === CorrectionField.Genre &&

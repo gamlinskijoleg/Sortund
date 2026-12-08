@@ -1,4 +1,5 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from "typeorm";
+import type { JsonField } from "../../common/types/narrowing";
 
 /**
  * Cached analysis result, keyed by the track's acoustic fingerprint and the genre-model version.
@@ -18,7 +19,7 @@ export class TrackAnalysis {
 
     /** Analysis result as returned by the AI worker, without the raw vectors. */
     @Column({ type: "jsonb" })
-    result!: Record<string, unknown>;
+    result!: Record<string, JsonField>;
 
     /** Normalised audio embedding used for similarity search. */
     @Column({ type: "jsonb", nullable: true, select: false })

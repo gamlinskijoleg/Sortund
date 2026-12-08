@@ -6,6 +6,7 @@ import { SessionsService } from "../sessions/sessions.service";
 import { User, UserRole } from "../users/entities/user.entity";
 import { AnalysisJob, JobStatus } from "../analysis/entities/analysis-job.entity";
 import { monthBounds } from "../analysis/analysis.service";
+import { rawString } from "../common/types/narrowing";
 
 @Injectable()
 export class AdminService {
@@ -63,7 +64,8 @@ export class AdminService {
         if (id === actorId && (changes.isBlocked === true || changes.role === UserRole.User)) {
             throw new BadRequestException("You cannot block or demote yourself");
         }
-        const updated = (await this.usersService.update(id, changes)) as User;
+        const updated = await this.usersService.update(id, changes);
+        if (!updated) throw new NotFoundException("User not found");
         if (changes.isBlocked) {
             // Blocked users are logged out everywhere immediately.
             await this.sessionsService.deleteAllForUser(id);
@@ -112,7 +114,7 @@ export class AdminService {
         return {
             items: entities.map((j, i) => ({
                 id: j.id,
-                email: (raw[i] as { email?: string } | undefined)?.email ?? null,
+                email: rawString(raw[i], "email"),
                 filename: j.filename,
                 status: j.status,
                 error: j.error,

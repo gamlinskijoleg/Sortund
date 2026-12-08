@@ -10,6 +10,7 @@ import { ConfigService } from "@nestjs/config";
 import { Request } from "express";
 import * as bcrypt from "bcrypt";
 import { randomUUID } from "crypto";
+import { durationMs } from "./duration";
 import { UsersService } from "../users/users.service";
 import { SessionsService } from "../sessions/sessions.service";
 import { User } from "../users/entities/user.entity";
@@ -95,7 +96,7 @@ export class AuthService {
         }
 
         const refreshExpiresIn = this.configService.getOrThrow<string>("JWT_REFRESH_EXPIRES_IN");
-        const expiresAt = this.parseExpiry(refreshExpiresIn);
+        const expiresAt = new Date(Date.now() + durationMs(refreshExpiresIn));
 
         const [accessToken, refreshToken] = await Promise.all([
             this.signAccess(user.id, user.email, sessionId),
@@ -126,7 +127,7 @@ export class AuthService {
     private async issueSession(user: User, req: Request): Promise<TokenPair> {
         const sessionId = randomUUID();
         const refreshExpiresIn = this.configService.getOrThrow<string>("JWT_REFRESH_EXPIRES_IN");
-        const expiresAt = this.parseExpiry(refreshExpiresIn);
+        const expiresAt = new Date(Date.now() + durationMs(refreshExpiresIn));
 
         const [accessToken, refreshToken] = await Promise.all([
             this.signAccess(user.id, user.email, sessionId),
@@ -151,9 +152,8 @@ export class AuthService {
             { sub: userId, email, sessionId, jti: randomUUID() },
             {
                 secret: this.configService.getOrThrow<string>("JWT_SECRET"),
-                // ConfigService returns string; cast to satisfy @nestjs/jwt's StringValue type.
-
-                expiresIn: this.configService.get("JWT_EXPIRES_IN", "15m"),
+                expiresIn:
+                    durationMs(this.configService.get<string>("JWT_EXPIRES_IN", "15m")) / 1000,
             }
         );
     }
@@ -163,26 +163,8 @@ export class AuthService {
             { sub: userId, sessionId, jti: randomUUID() },
             {
                 secret: this.configService.getOrThrow<string>("JWT_REFRESH_SECRET"),
-
-                expiresIn: expiresIn as any,
+                expiresIn: durationMs(expiresIn) / 1000,
             }
         );
-    }
-
-    /** Parse duration strings like '7d', '15m', '1h', '30s' into a future Date. */
-    private parseExpiry(expiresIn: string): Date {
-        const units: Record<string, number> = {
-            d: 86_400_000,
-            h: 3_600_000,
-            m: 60_000,
-            s: 1_000,
-        };
-        const match = expiresIn.match(/^(\d+)([dhms])$/);
-        if (!match || !match[1] || !match[2]) {
-            throw new Error(`Invalid JWT expiry format: "${expiresIn}"`);
-        }
-        const amount = parseInt(match[1], 10);
-        const multiplier = units[match[2]] ?? 1_000;
-        return new Date(Date.now() + amount * multiplier);
     }
 }

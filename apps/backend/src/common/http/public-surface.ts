@@ -1,3 +1,5 @@
+import { isOneOf } from "../types/narrowing";
+
 /**
  * What the internet-facing port (Tailscale Funnel) may serve. Everything else — the admin API and
  * panel (`/admin`), Swagger (`/api/docs`) and any future internal route — is only reachable on the
@@ -19,5 +21,5 @@ export function isPublicPath(path: string): boolean {
     const segments = path.split("/").filter(Boolean);
     if (segments.length === 0) return true; // "/" is the health check
     const first = segments[0]!.toLowerCase();
-    return (PUBLIC_ROUTE_PREFIXES as readonly string[]).includes(first);
+    return isOneOf(PUBLIC_ROUTE_PREFIXES, first);
 }

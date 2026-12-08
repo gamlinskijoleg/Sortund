@@ -11,6 +11,7 @@ import { AnalysisJob, JobStatus } from "./entities/analysis-job.entity";
 import { TrackAnalysis } from "./entities/track-analysis.entity";
 import { UsersService } from "../users/users.service";
 import { ModelsService } from "../models/models.service";
+import { isRecord } from "../common/types/narrowing";
 
 export const SUPPORTED_EXTENSIONS = [".mp3", ".m4a", ".wav", ".ogg", ".flac"];
 export const MAX_FRAGMENT_BYTES = 12 * 1024 * 1024;
@@ -203,14 +204,14 @@ export class AnalysisService {
             .where("j.id = :jobId", { jobId })
             .getRawAndEntities();
         const entity = job.entities[0];
-        const raw = job.raw[0] as { has_payload?: boolean } | undefined;
+        const raw: unknown = job.raw[0];
         if (!entity || (userId && entity.userId !== userId)) {
             throw new NotFoundException("Job not found");
         }
         if (entity.status !== JobStatus.Failed) {
             throw new BadRequestException("Only failed jobs can be retried");
         }
-        if (!raw?.has_payload) {
+        if (!isRecord(raw) || raw.has_payload !== true) {
             throw new GoneException("The audio fragment is no longer stored; upload it again");
         }
         if (userId) await this.assertWithinLimit(entity.userId, this.jobs);

@@ -5,6 +5,8 @@ import { ILike, In, Repository } from "typeorm";
 import * as bcrypt from "bcrypt";
 import { User, UserRole } from "./entities/user.entity";
 import { lockDurationMs } from "../auth/login-lockout";
+import { z } from "zod";
+import { returnedRows } from "../common/types/sql";
 
 const BCRYPT_ROUNDS = 12;
 
@@ -82,11 +84,8 @@ export class UsersService implements OnModuleInit {
              WHERE id = $1 RETURNING failed_login_count`,
             [userId]
         );
-        // For UPDATE … RETURNING the Postgres driver of TypeORM returns [rows, affectedCount].
-        const rows = (Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result) as {
-            failed_login_count: number;
-        }[];
-        const failedCount = Number(rows[0]?.failed_login_count ?? 0);
+        const rows = returnedRows(result, z.object({ failed_login_count: z.coerce.number() }));
+        const failedCount = rows[0]?.failed_login_count ?? 0;
         const lockMs = lockDurationMs(failedCount);
         if (lockMs === 0) return { failedCount, lockedUntil: null };
         const lockedUntil = new Date(Date.now() + lockMs);

@@ -1,36 +1,74 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { z } from "zod";
+import { isRecord } from "../common/types/narrowing";
 import type { ModelMetrics } from "../models/entities/model-version.entity";
 
-export interface Recognition {
-    artist: string;
-    title: string;
-    artwork?: string | null;
-    isrc?: string | null;
-    shazam_key?: string | null;
-}
+const recognitionSchema = z.object({
+    artist: z.string(),
+    title: z.string(),
+    artwork: z.string().nullish(),
+    isrc: z.string().nullish(),
+    shazam_key: z.string().nullish(),
+});
+export type Recognition = z.infer<typeof recognitionSchema>;
 
-export interface FingerprintResult {
-    fingerprint: string;
-    recognition: Recognition | null;
-}
+const fingerprintResultSchema = z.object({
+    fingerprint: z.string(),
+    recognition: recognitionSchema.nullable(),
+});
+export type FingerprintResult = z.infer<typeof fingerprintResultSchema>;
 
-/** Shape of the worker's /v1/analyze-track response (only the fields the backend relies on). */
-export interface WorkerAnalysisResult {
-    fingerprint: string;
-    model_version: string;
-    genre: string | null;
-    embedding: number[];
-    features: number[];
-    processing_ms: number;
-    [key: string]: unknown;
-}
+/**
+ * The worker's /v1/analyze-track response. Only the fields the backend relies on are checked;
+ * the rest is kept as is, because the whole result is cached and sent to the app.
+ */
+const workerAnalysisResultSchema = z
+    .object({
+        fingerprint: z.string(),
+        model_version: z.string(),
+        genre: z.string().nullable(),
+        embedding: z.array(z.number()),
+        features: z.array(z.number()),
+        processing_ms: z.number(),
+    })
+    .catchall(z.json());
+export type WorkerAnalysisResult = z.infer<typeof workerAnalysisResultSchema>;
 
-export interface TrainResponse {
-    version: string;
-    metrics: ModelMetrics;
-    weights_b64: string;
-}
+const modelMetricsSchema = z.looseObject({
+    accuracy: z.number(),
+    macro_f1: z.number(),
+    f1_per_genre: z.record(z.string(), z.number()),
+    confusion_matrix: z.array(z.array(z.number())),
+    labels: z.array(z.string()),
+    test_samples: z.number().optional(),
+    train_samples: z.number().optional(),
+    corrections_used: z.number().optional(),
+});
+
+const trainResponseSchema = z.object({
+    version: z.string(),
+    metrics: modelMetricsSchema,
+    weights_b64: z.string(),
+});
+export type TrainResponse = z.infer<typeof trainResponseSchema>;
+
+const modelListSchema = z.array(
+    z.object({ version: z.string(), metrics: modelMetricsSchema.nullable() })
+);
+const modelExportSchema = z.object({
+    version: z.string(),
+    metrics: modelMetricsSchema.nullable(),
+    weights_b64: z.string(),
+});
+
+const nameLookupAnswerSchema = z.object({
+    artist: z.string().nullable(),
+    title: z.string().nullable(),
+    /** "ytmusic" | "deezer" | "video" | "agreement" | "confirmed" | null (nothing found). */
+    source: z.string().nullable(),
+});
+export type NameLookupAnswer = z.infer<typeof nameLookupAnswerSchema>;
 
 export interface NameLookupItem {
     query: string;
@@ -38,13 +76,6 @@ export interface NameLookupItem {
     /** The app's own split ("Left - Right"); the worker may only confirm or swap it. */
     artist?: string | null;
     title?: string | null;
-}
-
-export interface NameLookupAnswer {
-    artist: string | null;
-    title: string | null;
-    /** "ytmusic" | "deezer" | "video" | "agreement" | "confirmed" | null (nothing found). */
-    source: string | null;
 }
 
 export class WorkerError extends Error {
@@ -75,7 +106,12 @@ export class AiWorkerClient {
         return this.token ? { "X-Worker-Token": this.token, ...extra } : extra;
     }
 
-    private async request<T>(path: string, init: RequestInit, timeoutMs: number): Promise<T> {
+    private async request<S extends z.ZodType>(
+        path: string,
+        schema: S,
+        init: RequestInit,
+        timeoutMs: number
+    ): Promise<z.output<S>> {
         let response: Response;
         try {
             response = await fetch(`${this.baseUrl}${path}`, {
@@ -88,9 +124,9 @@ export class AiWorkerClient {
         if (!response.ok) {
             let detail: string | undefined;
             try {
-                const body = (await response.json()) as { detail?: unknown };
-                detail =
-                    typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+                const body: unknown = await response.json();
+                const raw = isRecord(body) ? body.detail : body;
+                detail = typeof raw === "string" ? raw : JSON.stringify(raw);
             } catch {
                 detail = await response.text().catch(() => undefined);
             }
@@ -100,7 +136,14 @@ export class AiWorkerClient {
                 detail
             );
         }
-        return (await response.json()) as T;
+        const parsed = schema.safeParse(await response.json());
+        if (!parsed.success) {
+            throw new WorkerError(
+                `AI worker sent an unexpected response to ${path}: ${z.prettifyError(parsed.error)}`,
+                502
+            );
+        }
+        return parsed.data;
     }
 
     private form(payload: Buffer, filename: string, fields: Record<string, string> = {}): FormData {
@@ -111,8 +154,9 @@ export class AiWorkerClient {
     }
 
     fingerprint(payload: Buffer, filename: string): Promise<FingerprintResult> {
-        return this.request<FingerprintResult>(
+        return this.request(
             "/v1/fingerprint",
+            fingerprintResultSchema,
             { method: "POST", body: this.form(payload, filename), headers: this.headers() },
             60_000
         );
@@ -139,22 +183,27 @@ export class AiWorkerClient {
             fields.artist_hint = options.hint.artist;
             fields.title_hint = options.hint.title;
         }
-        return this.request<WorkerAnalysisResult>(
+        return this.request(
             "/v1/analyze-track",
+            workerAnalysisResultSchema,
             { method: "POST", body: this.form(payload, filename, fields), headers: this.headers() },
             300_000
         );
     }
 
-    listModels(): Promise<{ version: string; metrics: ModelMetrics | null }[]> {
-        return this.request("/v1/genre-models", { headers: this.headers() }, 15_000);
+    listModels() {
+        return this.request(
+            "/v1/genre-models",
+            modelListSchema,
+            { headers: this.headers() },
+            15_000
+        );
     }
 
-    exportModel(
-        version: string
-    ): Promise<{ version: string; metrics: ModelMetrics | null; weights_b64: string }> {
+    exportModel(version: string) {
         return this.request(
             `/v1/genre-models/${encodeURIComponent(version)}`,
+            modelExportSchema,
             { headers: this.headers() },
             30_000
         );
@@ -167,6 +216,7 @@ export class AiWorkerClient {
     ): Promise<void> {
         await this.request(
             `/v1/genre-models/${encodeURIComponent(version)}`,
+            z.unknown(),
             {
                 method: "PUT",
                 headers: this.headers({ "Content-Type": "application/json" }),
@@ -181,6 +231,7 @@ export class AiWorkerClient {
     lookupNames(items: NameLookupItem[]): Promise<{ results: NameLookupAnswer[] }> {
         return this.request(
             "/v1/lookup-names",
+            z.object({ results: z.array(nameLookupAnswerSchema) }),
             {
                 method: "POST",
                 headers: this.headers({ "Content-Type": "application/json" }),
@@ -201,8 +252,9 @@ export class AiWorkerClient {
         version: string,
         samples: { features: number[]; label: string }[]
     ): Promise<TrainResponse> {
-        return this.request<TrainResponse>(
+        return this.request(
             "/v1/genre-models/train",
+            trainResponseSchema,
             {
                 method: "POST",
                 headers: this.headers({ "Content-Type": "application/json" }),

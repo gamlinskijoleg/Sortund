@@ -16,7 +16,7 @@ import { ModelsModule } from "./models/models.module";
 import { CorrectionsModule } from "./corrections/corrections.module";
 import { SyncModule } from "./sync/sync.module";
 import { AdminModule } from "./admin/admin.module";
-import { envValidationSchema } from "./config/env.validation";
+import { validateEnv } from "./config/env.validation";
 
 @Module({
     imports: [
@@ -24,8 +24,7 @@ import { envValidationSchema } from "./config/env.validation";
         ConfigModule.forRoot({
             isGlobal: true,
             envFilePath: ".env",
-            validationSchema: envValidationSchema,
-            validationOptions: { allowUnknown: true, abortEarly: false },
+            validate: validateEnv,
         }),
 
         // ── Database ──────────────────────────────────────────────────────────

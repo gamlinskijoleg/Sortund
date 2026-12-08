@@ -2,7 +2,6 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/commo
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
 import { DataSource, In, Repository } from "typeorm";
-import type { QueryDeepPartialEntity } from "typeorm/query-builder/QueryPartialEntity";
 import { AnalysisJob, JobStatus } from "./entities/analysis-job.entity";
 import { TrackAnalysis } from "./entities/track-analysis.entity";
 import {
@@ -14,6 +13,8 @@ import {
 import { ModelsService } from "../models/models.service";
 import { UsersService } from "../users/users.service";
 import { PushService } from "./push.service";
+import { z } from "zod";
+import { returnedRows } from "../common/types/sql";
 
 const STALE_PROCESSING_MS = 15 * 60_000;
 const MAX_ERROR_LENGTH = 2000;
@@ -147,11 +148,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
              RETURNING id`,
             [limit]
         );
-        // pg returns [rows, count] for UPDATE ... RETURNING through TypeORM.
-        const list = (Array.isArray(rows) && Array.isArray(rows[0]) ? rows[0] : rows) as {
-            id: string;
-        }[];
-        return list.map((r) => r.id);
+        return returnedRows(rows, z.object({ id: z.string() })).map((r) => r.id);
     }
 
     /** Processes one claimed job. Public for tests. */
@@ -251,7 +248,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
             genre: result.genre ?? null,
             processingMs: result.processing_ms ?? null,
         });
-        await this.analyses.upsert(entity as QueryDeepPartialEntity<TrackAnalysis>, {
+        await this.analyses.upsert(entity, {
             conflictPaths: ["fingerprint", "modelVersion"],
         });
         return this.analyses.findOneOrFail({ where: { fingerprint, modelVersion } });
