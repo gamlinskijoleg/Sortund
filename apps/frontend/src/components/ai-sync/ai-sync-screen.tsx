@@ -1,16 +1,18 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ActivityIndicator,
     BackHandler,
-    FlatList,
     Pressable,
     ScrollView,
     StyleSheet,
     Text,
     View,
+    type FlatList,
 } from "react-native";
+import { FlatList as GestureFlatList, GestureDetector } from "react-native-gesture-handler";
+import { useDragSelect } from "./use-drag-select";
 import Animated, {
     Easing,
     FadeInDown,
@@ -77,7 +79,12 @@ function StatusIcon({ status }: { status: AnalysisStatus }) {
     );
 }
 
-const CHECK_SLOT = 34; // check (22) + the row's gap (12)
+const CHECK_SLOT = 34;
+/**
+ * The selection bar has a fixed height like a tab bar, so its labels grow with the system font
+ * only a little instead of wrapping into several lines.
+ */
+const BAR_FONT_SCALE = 1.15; // check (22) + the row's gap (12)
 
 /**
  * Selection check that slides in from the left and pushes the row content aside. It is always
@@ -219,6 +226,19 @@ export default function AiAnalyzeScreen() {
         setSelected(next);
     };
 
+    // Holding a row and dragging (or dragging along the checks) selects a range at once.
+    const listRef = useRef<FlatList<MusicTrack>>(null);
+    const visibleIds = useMemo(() => visible.map((x) => x.assetId), [visible]);
+    const drag = useDragSelect({
+        ids: visibleIds,
+        selected,
+        setSelected,
+        selecting,
+        onStart: () => setSelecting(true),
+        listRef,
+        rowHeight: TRACK_ROW_HEIGHT,
+    });
+
     const exitSelection = () => {
         setSelecting(false);
         setSelected(new Set());
@@ -268,7 +288,10 @@ export default function AiAnalyzeScreen() {
         usage !== null && shouldShowUsageCard(usage, groups.notAnalyzed.length, dismissal);
 
     const header = (
-        <View style={{ paddingHorizontal: 16, gap: 12, paddingBottom: 6 }}>
+        <View
+            style={{ paddingHorizontal: 16, gap: 12, paddingBottom: 6 }}
+            onLayout={drag.onHeaderLayout}
+        >
             <ScreenTitle
                 title={t("ai.title")}
                 right={
@@ -418,49 +441,59 @@ export default function AiAnalyzeScreen() {
 
     return (
         <AppScreen edges={["top"]}>
-            <FlatList
-                showsVerticalScrollIndicator={false}
-                showsHorizontalScrollIndicator={false}
-                data={visible}
-                keyExtractor={(x) => x.assetId}
-                ListHeaderComponent={header}
-                renderItem={({ item }) => (
-                    <TrackListItem
-                        track={item}
-                        showStatus={false}
-                        selected={selecting && selected.has(item.assetId)}
-                        subtitle={
-                            item.analysisStatus === "failed" && item.analysisError
-                                ? item.analysisError
-                                : undefined
-                        }
-                        leadingSlot={
-                            <Check
-                                on={selecting && selected.has(item.assetId)}
-                                visible={selecting}
-                            />
-                        }
-                        onPress={() => (selecting ? toggle(item.assetId) : openTrack(item.assetId))}
-                        onLongPress={() => {
-                            setSelecting(true);
-                            toggle(item.assetId);
-                        }}
-                        // A filtered tab already says what state its tracks are in.
-                        trailingActionSlot={
-                            filter === "all" ? <StatusIcon status={status(item)} /> : undefined
-                        }
-                    />
-                )}
-                getItemLayout={(_, index) => ({
-                    length: TRACK_ROW_HEIGHT,
-                    offset: TRACK_ROW_HEIGHT * index,
-                    index,
-                })}
-                ListEmptyComponent={<EmptyState icon="playlist-check" text={t("ai.emptyFilter")} />}
-                contentContainerStyle={{ paddingBottom: bottomSpace }}
-                removeClippedSubviews
-                windowSize={7}
-            />
+            <GestureDetector gesture={drag.gesture}>
+                <GestureFlatList
+                    ref={listRef}
+                    requireToFail={drag.columnDrag}
+                    scrollEnabled={!drag.dragging}
+                    onScroll={drag.onScroll}
+                    scrollEventThrottle={16}
+                    onLayout={drag.onListLayout}
+                    onContentSizeChange={drag.onContentSizeChange}
+                    showsVerticalScrollIndicator={false}
+                    showsHorizontalScrollIndicator={false}
+                    data={visible}
+                    keyExtractor={(x) => x.assetId}
+                    ListHeaderComponent={header}
+                    renderItem={({ item }) => (
+                        <TrackListItem
+                            track={item}
+                            showStatus={false}
+                            selected={selecting && selected.has(item.assetId)}
+                            subtitle={
+                                item.analysisStatus === "failed" && item.analysisError
+                                    ? item.analysisError
+                                    : undefined
+                            }
+                            leadingSlot={
+                                <Check
+                                    on={selecting && selected.has(item.assetId)}
+                                    visible={selecting}
+                                />
+                            }
+                            onPress={() =>
+                                selecting ? toggle(item.assetId) : openTrack(item.assetId)
+                            }
+                            // A long press is the start of a drag selection (useDragSelect).
+                            // A filtered tab already says what state its tracks are in.
+                            trailingActionSlot={
+                                filter === "all" ? <StatusIcon status={status(item)} /> : undefined
+                            }
+                        />
+                    )}
+                    getItemLayout={(_, index) => ({
+                        length: TRACK_ROW_HEIGHT,
+                        offset: TRACK_ROW_HEIGHT * index,
+                        index,
+                    })}
+                    ListEmptyComponent={
+                        <EmptyState icon="playlist-check" text={t("ai.emptyFilter")} />
+                    }
+                    contentContainerStyle={{ paddingBottom: bottomSpace }}
+                    removeClippedSubviews
+                    windowSize={7}
+                />
+            </GestureDetector>
             {selecting && (
                 <Animated.View
                     entering={FadeInDown.duration(200)}
@@ -482,6 +515,8 @@ export default function AiAnalyzeScreen() {
                                 fontSize: 14,
                                 fontWeight: "600",
                             }}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={BAR_FONT_SCALE}
                         >
                             {t(allVisibleSelected ? "ai.selectNone" : "ai.selectAll")}
                         </Text>
@@ -494,6 +529,8 @@ export default function AiAnalyzeScreen() {
                             flex: 1,
                             textAlign: "center",
                         }}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={BAR_FONT_SCALE}
                     >
                         {t("ai.selected", { n: selected.size })}
                     </Text>
@@ -510,7 +547,11 @@ export default function AiAnalyzeScreen() {
                             },
                         ]}
                     >
-                        <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14 }}>
+                        <Text
+                            style={{ color: theme.text, fontWeight: "700", fontSize: 14 }}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={BAR_FONT_SCALE}
+                        >
                             {t("ai.analyze")}
                         </Text>
                     </Pressable>
