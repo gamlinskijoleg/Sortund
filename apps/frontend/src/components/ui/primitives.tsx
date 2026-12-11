@@ -917,6 +917,16 @@ export function CountBadge({ n, inverse }: { n: number; inverse?: boolean }) {
     );
 }
 
+/** Quiet count at the end of a list row (instead of "Title · N" in one line). */
+export function CountPill({ n }: { n: number }) {
+    const theme = useAppTheme();
+    return (
+        <View style={[styles.pill, { backgroundColor: theme.accentSoft }]}>
+            <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600" }}>{n}</Text>
+        </View>
+    );
+}
+
 const styles = StyleSheet.create({
     button: {
         flexDirection: "row",
@@ -1044,6 +1054,14 @@ const styles = StyleSheet.create({
         width: 36,
         height: 36,
         borderRadius: 18,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    pill: {
+        minWidth: 26,
+        height: 26,
+        borderRadius: 13,
+        paddingHorizontal: 8,
         alignItems: "center",
         justifyContent: "center",
     },

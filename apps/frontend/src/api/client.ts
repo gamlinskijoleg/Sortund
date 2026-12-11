@@ -3,6 +3,7 @@ import { File, UploadType } from "expo-file-system";
 import { z } from "zod";
 
 import { isRecord } from "../utils/guards";
+import { deviceHeaders } from "./device";
 
 const ACCESS_KEY = "sortund.accessToken";
 const REFRESH_KEY = "sortund.refreshToken";
@@ -160,7 +161,10 @@ export function refreshTokens(): Promise<boolean> {
         try {
             const res = await request(
                 "/auth/refresh",
-                { method: "POST", headers: { Authorization: `Bearer ${used}` } },
+                {
+                    method: "POST",
+                    headers: { ...deviceHeaders(), Authorization: `Bearer ${used}` },
+                },
                 REQUEST_TIMEOUT_MS
             );
             // Signed out or in as someone else while the request was on the way: keep that state.
@@ -216,7 +220,11 @@ export async function api<S extends z.ZodType>(
 ): Promise<z.output<S>> {
     const { method = "GET", body, auth = true, timeoutMs = REQUEST_TIMEOUT_MS } = options;
     const res = await withAuthRetry(auth, (token) => {
-        const headers: Record<string, string> = { Accept: "application/json" };
+        // The device headers name this session in the device list (login, register, refresh).
+        const headers: Record<string, string> = {
+            ...deviceHeaders(),
+            Accept: "application/json",
+        };
         if (body !== undefined) headers["Content-Type"] = "application/json";
         if (token) headers.Authorization = `Bearer ${token}`;
         const payload = body === undefined ? undefined : JSON.stringify(body);

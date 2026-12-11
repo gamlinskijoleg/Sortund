@@ -58,6 +58,9 @@ const dark: typeof light = {
 
 export type AppTheme = typeof light;
 
+/** Both palettes, e.g. for theme previews in settings. */
+export const PALETTES: Record<"light" | "dark", AppTheme> = { light, dark };
+
 export function useResolvedScheme(): "light" | "dark" {
     const mode = useSettingsStore((s) => s.themeMode);
     const system = useColorScheme();

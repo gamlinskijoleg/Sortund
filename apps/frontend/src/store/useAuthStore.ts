@@ -29,11 +29,8 @@ interface AuthState {
     restore: () => Promise<void>;
     login: (email: string, password: string) => Promise<AuthErrorCode | null>;
     register: (email: string, password: string) => Promise<AuthErrorCode | null>;
-    /**
-     * Signs out on this device (always) or on all devices. Signing out everywhere needs the
-     * server; when it cannot be reached the user stays signed in and the error code is returned.
-     */
-    logout: (everywhere?: boolean) => Promise<AuthErrorCode | null>;
+    /** Signs out on this device; works offline too (the server session then simply expires). */
+    logout: () => Promise<void>;
 }
 
 export function toErrorCode(error: unknown): AuthErrorCode {
@@ -186,22 +183,15 @@ export const useAuthStore = create<AuthState>((set, get) => {
         register: (email, password) =>
             signIn(() => authApi.register(normalizeEmail(email), password)),
 
-        logout: async (everywhere = false) => {
+        logout: async () => {
             // Both requests are sent with the current tokens, which are dropped only afterwards.
             const [, ended] = await Promise.allSettled([
                 authApi.setPushToken(null),
-                everywhere ? authApi.logoutAll() : authApi.logout(),
+                authApi.logout(),
             ]);
-            if (ended.status === "rejected") {
-                if (everywhere && !isSessionRejected(ended.reason)) {
-                    log.warn("Sign-out on all devices failed", ended.reason);
-                    return toErrorCode(ended.reason);
-                }
-                log.warn("Logout request failed", ended.reason);
-            }
+            if (ended.status === "rejected") log.warn("Logout request failed", ended.reason);
             await saveTokens(null);
             signedOut();
-            return null;
         },
     };
 });

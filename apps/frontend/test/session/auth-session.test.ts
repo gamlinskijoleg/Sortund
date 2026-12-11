@@ -51,7 +51,6 @@ jest.mock("../../src/api/endpoints", () => ({
         login: jest.fn(),
         register: jest.fn(),
         logout: jest.fn(() => Promise.resolve()),
-        logoutAll: jest.fn(() => Promise.resolve()),
         setPushToken: jest.fn(() => Promise.resolve()),
     },
 }));
@@ -74,7 +73,7 @@ const client = jest.requireMock<{
     saveTokens: jest.Mock;
 }>("../../src/api/client");
 const { authApi } = jest.requireMock<{
-    authApi: { me: jest.Mock; login: jest.Mock; logoutAll: jest.Mock };
+    authApi: { me: jest.Mock; login: jest.Mock };
 }>("../../src/api/endpoints");
 const auth = jest.requireActual<typeof import("../../src/store/useAuthStore")>(
     "../../src/store/useAuthStore"
@@ -199,18 +198,6 @@ describe("useAuthStore session lifecycle", () => {
         expect(client.__state.tokens).toBe(false);
         expect(auth.useAuthStore.getState().status).toBe("signedOut");
         expect(signedIn).not.toHaveBeenCalled();
-    });
-
-    it("stays signed in when signing out everywhere cannot reach the server", async () => {
-        authApi.me.mockResolvedValueOnce(user);
-        await auth.useAuthStore.getState().restore();
-        authApi.logoutAll.mockRejectedValueOnce(new client.NetworkError("offline"));
-
-        const code = await auth.useAuthStore.getState().logout(true);
-
-        expect(code).toBe("network");
-        expect(auth.useAuthStore.getState().status).toBe("signedIn");
-        expect(client.__state.tokens).toBe(true);
     });
 
     it("does not retry an offline start after logout", async () => {

@@ -97,6 +97,22 @@ const nameResultsSchema = z.object({
 });
 const createdSchema = z.object({ id: z.string() });
 
+const sessionSchema = z.object({
+    id: z.string(),
+    deviceModel: z.string().nullable(),
+    deviceOs: z.string().nullable(),
+    deviceType: z.string().nullable(),
+    createdAt: z.string(),
+    lastUsedAt: z.string(),
+    current: z.boolean(),
+});
+export type DeviceSession = z.infer<typeof sessionSchema>;
+const sessionListSchema = z.object({
+    manageableFrom: z.string(),
+    sessions: z.array(sessionSchema),
+});
+export type DeviceSessionList = z.infer<typeof sessionListSchema>;
+
 export const authApi = {
     register: (email: string, password: string) =>
         api("/auth/register", tokenPairSchema, {
@@ -112,7 +128,13 @@ export const authApi = {
         }),
     // Signing out waits for these, so they give up sooner than other requests.
     logout: () => api("/auth/logout", z.unknown(), { method: "POST", timeoutMs: 10_000 }),
-    logoutAll: () => api("/auth/sessions", z.unknown(), { method: "DELETE", timeoutMs: 10_000 }),
+    /** Devices signed in to the account, this one first (REQ 8). */
+    sessions: () => api("/auth/sessions", sessionListSchema),
+    /** Ends another session; 403 with code SESSION_TOO_NEW while this one is under 24 h old. */
+    endSession: (id: string) =>
+        api(`/auth/sessions/${encodeURIComponent(id)}`, z.unknown(), { method: "DELETE" }),
+    /** Ends every session except this one (same 24 h rule). */
+    endOtherSessions: () => api("/auth/sessions", z.unknown(), { method: "DELETE" }),
     me: () => api("/users/me", userProfileSchema),
     setPushToken: (token: string | null) =>
         api("/users/me/push-token", z.unknown(), {

@@ -1,63 +1,36 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import React, { useEffect, useState } from "react";
-import {
-    ActivityIndicator,
-    Alert,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
-} from "react-native";
-import Animated, {
-    FadeInUp,
-    useAnimatedStyle,
-    useSharedValue,
-    withRepeat,
-    withTiming,
-    Easing,
-    cancelAnimation,
-} from "react-native-reanimated";
+import React, { useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { AppScreen } from "../app-screen";
-import { AppButton, Card, ListRow, SectionLabel, Segmented, TopBar } from "../ui/primitives";
+import {
+    AppButton,
+    Card,
+    IconButton,
+    ListRow,
+    SectionLabel,
+    Sheet,
+    TopBar,
+} from "../ui/primitives";
 import { useBottomSpace } from "../music/mini-player";
+import { Avatar } from "./avatar";
+import { ThemeSheet } from "./theme-sheet";
 import { rescanLibrary } from "../../data/music";
-import { NetworkError } from "../../api/client";
 import { useT } from "../../i18n";
-import { AUTH_ERROR_KEYS } from "../../i18n/auth-errors";
 import { formatDateTime } from "../../i18n/format";
 import { useAuthStore } from "../../store/useAuthStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
-import { useSettingsStore, type Language, type ThemeMode } from "../../store/useSettingsStore";
-import { syncNow, useLastSync } from "../../sync/sync";
+import { useSettingsStore, type Language } from "../../store/useSettingsStore";
+import { useLastSync } from "../../sync/sync";
 import { useAppTheme } from "../../theme/app-theme";
 import { installedVersion, useUpdateStore } from "../../updates/updater";
 
-function SpinningIcon({ spinning }: { spinning: boolean }) {
-    const theme = useAppTheme();
-    const rotation = useSharedValue(0);
-    useEffect(() => {
-        if (spinning) {
-            rotation.value = 0;
-            rotation.value = withRepeat(
-                withTiming(360, { duration: 900, easing: Easing.linear }),
-                -1
-            );
-        } else {
-            cancelAnimation(rotation);
-            rotation.value = withTiming(0, { duration: 200 });
-        }
-    }, [spinning, rotation]);
-    const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
-    return (
-        <Animated.View style={style}>
-            <MaterialCommunityIcons name="sync" size={21} color={theme.text} />
-        </Animated.View>
-    );
-}
+const LANGUAGE_NAMES: Record<Language, string> = { uk: "Українська", en: "English" };
 
-/** Account, sync (REQ 8, 58–60), library rescan (REQ 12), theme and language (REQ 64–65). */
+/**
+ * Settings (REQ 64–65): the account entry, appearance, library rescan (REQ 12) and updates.
+ * Sync, devices and sign-out live on the account screen.
+ */
 export default function SettingsScreen() {
     const bottomSpace = useBottomSpace();
     const t = useT();
@@ -68,38 +41,21 @@ export default function SettingsScreen() {
     const status = useAuthStore((s) => s.status);
     const trackCount = usePlayerStore((s) => s.libraryTracks.length);
     const updateChecking = useUpdateStore((s) => s.status === "checking");
-    const [syncing, setSyncing] = useState(false);
     const lastSync = useLastSync();
-    const [rescanOpen, setRescanOpen] = useState(false);
+    const [sheet, setSheet] = useState<"theme" | "language" | "library" | null>(null);
     const [rescanNote, setRescanNote] = useState<string | null>(null);
+    const closeSheet = () => setSheet(null);
 
-    const sync = async () => {
-        setSyncing(true);
-        try {
-            await syncNow();
-        } catch (error) {
-            Alert.alert(
-                t("common.error"),
-                t(error instanceof NetworkError ? "auth.network" : "auth.serverError")
-            );
-        } finally {
-            setSyncing(false);
-        }
-    };
-    const logoutEverywhere = async () => {
-        const code = await useAuthStore.getState().logout(true);
-        if (code) Alert.alert(t("common.error"), t(AUTH_ERROR_KEYS[code]));
-    };
     // The note (with a spinner) stays exactly as long as the scan runs.
     const rescan = (full: boolean) => {
+        setSheet(null);
         if (rescanNote) return;
-        setRescanOpen(false);
         setRescanNote(t(full ? "settings.scanningAll" : "settings.scanningNew"));
         void rescanLibrary(full).finally(() => setRescanNote(null));
     };
 
     const signedIn = status === "signedIn";
-    const letter = user?.email.trim()[0]?.toUpperCase();
+    const themeLabel = t(`settings.theme.${themeMode}`);
 
     return (
         <AppScreen>
@@ -108,7 +64,6 @@ export default function SettingsScreen() {
             </View>
             <ScrollView
                 showsVerticalScrollIndicator={false}
-                showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{
                     padding: 16,
                     paddingTop: 8,
@@ -117,47 +72,37 @@ export default function SettingsScreen() {
                 }}
             >
                 {signedIn ? (
-                    <Card>
-                        <View style={styles.account}>
-                            <View style={[styles.avatar, { backgroundColor: theme.text }]}>
-                                <Text
-                                    style={{
-                                        color: theme.inverseText,
-                                        fontSize: 20,
-                                        fontWeight: "700",
-                                    }}
-                                >
-                                    {letter}
-                                </Text>
-                            </View>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t("settings.account")}, ${user?.email ?? ""}`}
+                        onPress={() => router.push("/account")}
+                        style={({ pressed }) => [
+                            styles.account,
+                            { backgroundColor: pressed ? theme.surfaceStrong : theme.surface },
+                        ]}
+                    >
+                        <Avatar email={user?.email} size={52} />
+                        <View style={{ flex: 1, gap: 3 }}>
                             <Text
-                                style={{
-                                    color: theme.text,
-                                    fontSize: 16,
-                                    fontWeight: "600",
-                                    flex: 1,
-                                }}
+                                style={{ color: theme.text, fontSize: 15, fontWeight: "600" }}
                                 numberOfLines={1}
                             >
                                 {user?.email}
                             </Text>
-                        </View>
-                        <ListRow
-                            title={t("settings.syncNow")}
-                            subtitle={
-                                syncing
-                                    ? t("settings.syncing")
-                                    : t("settings.lastSync", {
-                                          date: lastSync
-                                              ? formatDateTime(lastSync, language)
-                                              : t("settings.never"),
+                            <Text style={{ color: theme.textMuted, fontSize: 13 }}>
+                                {lastSync
+                                    ? t("settings.syncedAt", {
+                                          date: formatDateTime(lastSync, language),
                                       })
-                            }
-                            right={<SpinningIcon spinning={syncing} />}
-                            onPress={() => void sync()}
-                            disabled={syncing}
+                                    : t("settings.notSynced")}
+                            </Text>
+                        </View>
+                        <MaterialCommunityIcons
+                            name="chevron-right"
+                            size={20}
+                            color={theme.textSubtle}
                         />
-                    </Card>
+                    </Pressable>
                 ) : (
                     <Card style={{ padding: 16, gap: 10 }}>
                         <Text style={{ color: theme.textMuted, fontSize: 14, marginBottom: 4 }}>
@@ -176,117 +121,48 @@ export default function SettingsScreen() {
                 )}
 
                 <View style={{ gap: 10 }}>
-                    <SectionLabel>{t("settings.theme")}</SectionLabel>
-                    <Segmented<ThemeMode>
-                        value={themeMode}
-                        onChange={(v) => useSettingsStore.getState().setThemeMode(v)}
-                        options={[
-                            { value: "light", label: t("settings.theme.light") },
-                            { value: "dark", label: t("settings.theme.dark") },
-                            { value: "system", label: t("settings.theme.system") },
-                        ]}
-                    />
-                </View>
-
-                <View style={{ gap: 10 }}>
-                    <SectionLabel>{t("settings.language")}</SectionLabel>
-                    <Segmented<Language>
-                        value={language}
-                        onChange={(v) => useSettingsStore.getState().setLanguage(v)}
-                        options={[
-                            { value: "uk", label: "Українська" },
-                            { value: "en", label: "English" },
-                        ]}
-                    />
+                    <SectionLabel>{t("settings.appearance")}</SectionLabel>
+                    <Card>
+                        <ListRow
+                            first
+                            icon="theme-light-dark"
+                            title={t("settings.theme")}
+                            value={themeLabel}
+                            chevron
+                            onPress={() => setSheet("theme")}
+                        />
+                        <ListRow
+                            icon="web"
+                            title={t("settings.language")}
+                            value={LANGUAGE_NAMES[language]}
+                            chevron
+                            onPress={() => setSheet("language")}
+                        />
+                    </Card>
                 </View>
 
                 <View style={{ gap: 10 }}>
                     <SectionLabel>{t("settings.library")}</SectionLabel>
                     <Card>
-                        <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`${t("settings.rescan")}, ${rescanNote ?? t("common.tracks", { n: trackCount })}`}
-                            accessibilityState={{ expanded: rescanOpen }}
-                            onPress={() => setRescanOpen(!rescanOpen)}
-                            style={({ pressed }) => [
-                                styles.rescan,
-                                pressed && { backgroundColor: theme.surfaceStrong },
-                            ]}
-                        >
-                            <MaterialCommunityIcons
-                                name="folder-refresh-outline"
-                                size={21}
-                                color={theme.text}
-                            />
-                            <View style={{ flex: 1 }}>
-                                <Text style={{ color: theme.text, fontSize: 15 }}>
-                                    {t("settings.rescan")}
-                                </Text>
-                                <Text
-                                    style={{ color: theme.textSubtle, fontSize: 13, marginTop: 2 }}
-                                >
-                                    {rescanNote ?? t("common.tracks", { n: trackCount })}
-                                </Text>
-                            </View>
-                            {rescanNote ? (
-                                <ActivityIndicator color={theme.text} />
-                            ) : (
-                                <MaterialCommunityIcons
-                                    name={rescanOpen ? "chevron-up" : "chevron-down"}
-                                    size={20}
-                                    color={theme.textSubtle}
-                                />
-                            )}
-                        </Pressable>
-                        {rescanOpen && (
-                            <Animated.View
-                                entering={FadeInUp.duration(200)}
-                                style={styles.rescanOptions}
-                            >
-                                {([false, true] as const).map((full) => (
-                                    <Pressable
-                                        key={String(full)}
-                                        accessibilityRole="button"
-                                        onPress={() => rescan(full)}
-                                        style={({ pressed }) => [
-                                            styles.option,
-                                            {
-                                                backgroundColor: pressed
-                                                    ? theme.surfaceStrong
-                                                    : theme.background,
-                                            },
-                                        ]}
-                                    >
-                                        <Text
-                                            style={{
-                                                color: theme.text,
-                                                fontSize: 15,
-                                                fontWeight: "600",
-                                            }}
-                                        >
-                                            {t(
-                                                full
-                                                    ? "settings.rescanFull"
-                                                    : "settings.rescanQuick"
-                                            )}
-                                        </Text>
-                                        <Text
-                                            style={{
-                                                color: theme.textSubtle,
-                                                fontSize: 13,
-                                                marginTop: 2,
-                                            }}
-                                        >
-                                            {t(
-                                                full
-                                                    ? "settings.rescanFullHint"
-                                                    : "settings.rescanQuickHint"
-                                            )}
-                                        </Text>
-                                    </Pressable>
-                                ))}
-                            </Animated.View>
-                        )}
+                        <ListRow
+                            first
+                            icon="folder-refresh-outline"
+                            title={t("settings.rescan")}
+                            subtitle={rescanNote ?? t("settings.trackCount", { n: trackCount })}
+                            onPress={() => rescan(false)}
+                            disabled={!!rescanNote}
+                            right={
+                                rescanNote ? (
+                                    <ActivityIndicator color={theme.text} />
+                                ) : (
+                                    <IconButton
+                                        icon="dots-horizontal"
+                                        label={t("settings.rescanMore")}
+                                        onPress={() => setSheet("library")}
+                                    />
+                                )
+                            }
+                        />
                     </Card>
                 </View>
 
@@ -308,58 +184,66 @@ export default function SettingsScreen() {
                         />
                     </Card>
                 </View>
-
-                {signedIn && (
-                    <Card>
-                        <ListRow
-                            first
-                            center
-                            title={t("auth.logout")}
-                            onPress={() => void useAuthStore.getState().logout()}
-                        />
-                        <Pressable
-                            accessibilityRole="button"
-                            onPress={() => void logoutEverywhere()}
-                            style={({ pressed }) => [
-                                styles.logoutAll,
-                                { borderTopColor: theme.border },
-                                pressed && { backgroundColor: theme.surfaceStrong },
-                            ]}
-                        >
-                            <Text style={{ color: theme.textMuted, fontSize: 15 }}>
-                                {t("auth.logoutAll")}
-                            </Text>
-                        </Pressable>
-                    </Card>
-                )}
             </ScrollView>
+
+            <ThemeSheet visible={sheet === "theme"} onClose={closeSheet} />
+
+            <Sheet
+                visible={sheet === "language"}
+                onClose={closeSheet}
+                title={t("settings.language")}
+            >
+                <Card>
+                    {(["uk", "en"] as const).map((code, i) => (
+                        <ListRow
+                            key={code}
+                            first={i === 0}
+                            title={LANGUAGE_NAMES[code]}
+                            right={
+                                code === language ? (
+                                    <MaterialCommunityIcons
+                                        name="check"
+                                        size={20}
+                                        color={theme.text}
+                                    />
+                                ) : undefined
+                            }
+                            onPress={() => {
+                                useSettingsStore.getState().setLanguage(code);
+                                closeSheet();
+                            }}
+                        />
+                    ))}
+                </Card>
+            </Sheet>
+
+            <Sheet visible={sheet === "library"} onClose={closeSheet} title={t("settings.rescan")}>
+                <Card>
+                    <ListRow
+                        first
+                        icon="lightning-bolt-outline"
+                        title={t("settings.rescanQuick")}
+                        subtitle={t("settings.rescanQuickHint")}
+                        onPress={() => rescan(false)}
+                    />
+                    <ListRow
+                        icon="refresh"
+                        title={t("settings.rescanFull")}
+                        subtitle={t("settings.rescanFullHint")}
+                        onPress={() => rescan(true)}
+                    />
+                </Card>
+            </Sheet>
         </AppScreen>
     );
 }
 
 const styles = StyleSheet.create({
-    account: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16 },
-    avatar: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    rescan: {
+    account: {
         flexDirection: "row",
         alignItems: "center",
         gap: 14,
-        paddingHorizontal: 16,
-        minHeight: 64,
-        paddingVertical: 10,
-    },
-    rescanOptions: { paddingLeft: 51, paddingRight: 12, paddingBottom: 12, gap: 6 },
-    option: { borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
-    logoutAll: {
-        minHeight: 54,
-        alignItems: "center",
-        justifyContent: "center",
-        borderTopWidth: StyleSheet.hairlineWidth,
+        padding: 16,
+        borderRadius: 20,
     },
 });
