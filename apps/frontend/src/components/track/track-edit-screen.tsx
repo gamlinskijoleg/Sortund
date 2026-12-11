@@ -200,10 +200,11 @@ export default function TrackEditScreen() {
         }
         let corrections: Promise<boolean>;
         try {
-            // Saved locally right away (an empty artist is allowed: it shows as "Unknown artist");
+            // Saved locally right away (an empty artist is allowed: it shows as "Unknown artist";
+            // an empty title keeps the current one);
             // the genre/mood corrections (REQ 41) are uploaded without holding up the screen.
             corrections = saveTrackEdits(track.assetId, {
-                title: title || track.title,
+                title,
                 artist,
                 album,
                 year: yearNumber,

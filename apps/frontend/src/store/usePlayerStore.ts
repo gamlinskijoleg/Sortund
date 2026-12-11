@@ -5,6 +5,9 @@ import { AudioPlayer } from "expo-audio";
 
 export type RepeatMode = "off" | "all" | "one";
 
+/** After this much of a track, "previous" restarts it instead of going back (seconds). */
+export const RESTART_ON_PREVIOUS_S = 3;
+
 interface PlayerState {
     tracks: MusicTrack[];
     /** Queue in its original order, restored when shuffle is switched off. */
@@ -36,7 +39,11 @@ interface PlayerState {
     playNext: () => void;
     /** Called when a track ends by itself — honours "repeat one" and "repeat off". */
     handleTrackFinished: () => "replay" | "next" | "stop";
-    playPrevious: () => void;
+    /**
+     * "Previous" button. `positionSeconds` is how far the current track has played: past a few
+     * seconds the button restarts it (like other players) instead of going back.
+     */
+    playPrevious: (positionSeconds?: number) => void;
     selectTrackById: (assetId: string) => void;
     toggleShuffle: () => void;
     cycleRepeat: () => void;
@@ -54,6 +61,31 @@ export function shuffleQueue(tracks: MusicTrack[], first: MusicTrack | null): Mu
         [rest[i], rest[j]] = [rest[j]!, rest[i]!];
     }
     return first ? [first, ...rest] : rest;
+}
+
+/**
+ * A queue after a library refresh: entries get the fresh track data, and tracks whose files are
+ * gone (deleted, moved) are dropped, so "next" never lands on a missing file. The track at
+ * `currentIndex` stays even when its file is gone: it is loaded in the player and plays on.
+ * Returns the new queue and the position of the current entry in it.
+ */
+export function refreshQueue(
+    queue: readonly MusicTrack[],
+    currentIndex: number,
+    byId: ReadonlyMap<string, MusicTrack>
+): { tracks: MusicTrack[]; currentIndex: number } {
+    const tracks: MusicTrack[] = [];
+    let index = -1;
+    queue.forEach((track, i) => {
+        const fresh = byId.get(track.assetId);
+        if (i === currentIndex) {
+            index = tracks.length;
+            tracks.push(fresh ?? track);
+        } else if (fresh) {
+            tracks.push(fresh);
+        }
+    });
+    return { tracks, currentIndex: index };
 }
 
 /** Tracks that will play after the current one, in order (the "Up next" list). */
@@ -80,16 +112,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     hasSynced: false,
 
     setLibraryTracks: (tracks) => {
-        // Keep queue entries in sync with edited track data (titles, artwork).
+        // Keep queue entries in sync with edited track data (titles, artwork) and drop entries
+        // whose files are gone; the playing track itself stays until playback moves on.
         const byId = new Map(tracks.map((t) => [t.assetId, t]));
-        const { activeTrack, tracks: queue, originalTracks } = get();
+        const { activeTrack, tracks: queue, originalTracks, currentIndex } = get();
         const { visible, groups } = findDuplicates(tracks);
+        const refreshed = refreshQueue(queue, currentIndex, byId);
+        const activeId = activeTrack?.assetId;
+        // The unshuffled order has no current position; it keeps the playing track by id.
+        const original = originalTracks
+            .map((t) => byId.get(t.assetId) ?? (t.assetId === activeId ? t : undefined))
+            .filter((t): t is MusicTrack => t !== undefined);
         set({
             libraryTracks: visible,
             allTracks: tracks,
             duplicateGroups: groups,
-            tracks: queue.map((t) => byId.get(t.assetId) ?? t),
-            originalTracks: originalTracks.map((t) => byId.get(t.assetId) ?? t),
+            tracks: refreshed.tracks,
+            currentIndex: refreshed.currentIndex,
+            originalTracks: original,
             activeTrack: activeTrack ? (byId.get(activeTrack.assetId) ?? activeTrack) : null,
         });
     },
@@ -140,9 +180,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         return "next";
     },
 
-    playPrevious: () => {
-        const { tracks, currentIndex } = get();
+    playPrevious: (positionSeconds = 0) => {
+        const { tracks, currentIndex, repeat, activeTrack } = get();
         if (tracks.length === 0) return;
+        // Restart the current track when it has played a while, and at the start of a queue that
+        // does not repeat (only a repeating queue wraps around, as "next" does at its end).
+        if (
+            activeTrack &&
+            (positionSeconds > RESTART_ON_PREVIOUS_S || (repeat === "off" && currentIndex <= 0))
+        ) {
+            set({ playRequest: get().playRequest + 1 });
+            return;
+        }
         const prevIndex = (currentIndex - 1 + tracks.length) % tracks.length;
         set({
             currentIndex: prevIndex,

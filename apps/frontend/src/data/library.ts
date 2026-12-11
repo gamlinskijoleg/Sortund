@@ -49,7 +49,8 @@ export function saveTrackEdits(assetId: string, edits: TrackEdits): Promise<bool
         mood: track.mood,
     } satisfies Record<EditableField, string | number | undefined>;
     const after = {
-        title: edits.title.trim(),
+        // A track needs a name: an empty title (or only spaces) keeps the current one.
+        title: edits.title.trim() || track.title,
         artist: edits.artist.trim(),
         album: edits.album?.trim() || undefined,
         year: edits.year,

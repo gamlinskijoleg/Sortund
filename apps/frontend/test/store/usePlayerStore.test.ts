@@ -1,4 +1,9 @@
-import { upNext, usePlayerStore } from "../../src/store/usePlayerStore";
+import {
+    refreshQueue,
+    RESTART_ON_PREVIOUS_S,
+    upNext,
+    usePlayerStore,
+} from "../../src/store/usePlayerStore";
 import type { MusicTrack } from "../../src/data/music";
 
 // Mock the tracks data
@@ -177,6 +182,81 @@ describe("usePlayerStore", () => {
 
             const titles = usePlayerStore.getState().tracks.map((t) => t.title);
             expect(titles).toEqual(edited.map((t) => t.title));
+        });
+
+        it("drops deleted files from the queue, so 'next' skips them", () => {
+            const four = [...mockTracks, { ...mockTracks[0]!, assetId: "4", title: "Track 4" }];
+            usePlayerStore.getState().setQueue(four, 0);
+            // Track 2 was deleted; the rescanned library no longer has it.
+            usePlayerStore.getState().setLibraryTracks(four.filter((t) => t.assetId !== "2"));
+
+            const state = usePlayerStore.getState();
+            expect(state.tracks.map((t) => t.assetId)).toEqual(["1", "3", "4"]);
+            expect(state.currentIndex).toBe(0);
+            state.playNext();
+            expect(usePlayerStore.getState().activeTrack?.assetId).toBe("3");
+        });
+
+        it("keeps the playing track when its file is gone, and the position after it", () => {
+            usePlayerStore.getState().setQueue(mockTracks, 1);
+            usePlayerStore.getState().setLibraryTracks(mockTracks.filter((t) => t.assetId !== "2"));
+
+            const state = usePlayerStore.getState();
+            expect(state.activeTrack?.assetId).toBe("2");
+            expect(state.tracks.map((t) => t.assetId)).toEqual(["1", "2", "3"]);
+            expect(state.currentIndex).toBe(1);
+            state.playNext();
+            // Once playback has moved on, the next refresh drops the missing track.
+            usePlayerStore.getState().setLibraryTracks(mockTracks.filter((t) => t.assetId !== "2"));
+            expect(usePlayerStore.getState().tracks.map((t) => t.assetId)).toEqual(["1", "3"]);
+            expect(usePlayerStore.getState().currentIndex).toBe(1);
+        });
+
+        it("drops deleted files from the unshuffled order too", () => {
+            usePlayerStore.getState().setQueue(mockTracks, 0);
+            usePlayerStore.getState().toggleShuffle();
+            usePlayerStore.getState().setLibraryTracks(mockTracks.filter((t) => t.assetId !== "3"));
+            usePlayerStore.getState().toggleShuffle();
+            expect(usePlayerStore.getState().tracks.map((t) => t.assetId)).toEqual(["1", "2"]);
+        });
+    });
+
+    describe("refreshQueue", () => {
+        it("returns the fresh data and the new current position", () => {
+            const byId = new Map(mockTracks.slice(1).map((t) => [t.assetId, t]));
+            const result = refreshQueue(mockTracks, 2, byId);
+            expect(result.tracks.map((t) => t.assetId)).toEqual(["2", "3"]);
+            expect(result.currentIndex).toBe(1);
+        });
+
+        it("has no current position for a queue without one", () => {
+            const byId = new Map(mockTracks.map((t) => [t.assetId, t]));
+            expect(refreshQueue(mockTracks, -1, byId).currentIndex).toBe(-1);
+        });
+    });
+
+    describe("playPrevious restart rules", () => {
+        it("restarts the current track after a few seconds instead of going back", () => {
+            usePlayerStore.getState().setQueue(mockTracks, 1);
+            usePlayerStore.getState().playPrevious(RESTART_ON_PREVIOUS_S + 1);
+            const state = usePlayerStore.getState();
+            expect(state.currentIndex).toBe(1);
+            expect(state.playRequest).toBe(2);
+        });
+
+        it("goes back at the beginning of a track", () => {
+            usePlayerStore.getState().setQueue(mockTracks, 1);
+            usePlayerStore.getState().playPrevious(1);
+            expect(usePlayerStore.getState().currentIndex).toBe(0);
+        });
+
+        it("does not wrap to the last track when the queue does not repeat", () => {
+            usePlayerStore.setState({ repeat: "off" });
+            usePlayerStore.getState().setQueue(mockTracks, 0);
+            usePlayerStore.getState().playPrevious(0);
+            const state = usePlayerStore.getState();
+            expect(state.currentIndex).toBe(0);
+            expect(state.playRequest).toBe(2); // restarted
         });
     });
 });

@@ -29,7 +29,7 @@ import Animated, {
 import { scheduleOnRN } from "react-native-worklets";
 
 import { AppScreen } from "../app-screen";
-import { togglePlayback } from "../../player/music-player";
+import { previousTrack, togglePlayback } from "../../player/music-player";
 import { upNext, usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { useT, useValueLabel } from "../../i18n";
@@ -374,7 +374,6 @@ export function FullPlayer({
     const player = usePlayerStore((s) => s.playerInstance);
     const activeTrack = usePlayerStore((s) => s.activeTrack);
     const playNext = usePlayerStore((s) => s.playNext);
-    const playPrevious = usePlayerStore((s) => s.playPrevious);
     const shuffle = usePlayerStore((s) => s.shuffle);
     const repeat = usePlayerStore((s) => s.repeat);
     const [queueOpen, setQueueOpen] = useState(false);
@@ -502,7 +501,7 @@ export function FullPlayer({
                             icon="skip-previous"
                             size={38}
                             label={t("player.previous")}
-                            onPress={playPrevious}
+                            onPress={previousTrack}
                             style={styles.skip}
                         />
                         <PlayPauseButton player={player} />

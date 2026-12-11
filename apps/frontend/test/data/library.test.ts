@@ -145,6 +145,16 @@ describe("saveTrackEdits", () => {
         expect(getTrack("1")!.userEdited).toEqual([]);
     });
 
+    it("keeps the title when the new one is empty or only spaces", async () => {
+        await addTrack();
+        const before = getTrack("1")!.title;
+
+        await saveTrackEdits("1", { ...edits, title: "   " });
+
+        expect(getTrack("1")!.title).toBe(before);
+        expect(getTrack("1")!.userEdited).not.toContain("title");
+    });
+
     it("lets the user clear the artist", async () => {
         await addTrack();
 

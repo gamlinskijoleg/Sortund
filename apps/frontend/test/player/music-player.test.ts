@@ -332,6 +332,16 @@ describe("music-player: media notification", () => {
         expect(mockPlayer.calls.at(-1)).toBe("seekTo:42");
     });
 
+    it("'previous' restarts a track that has played a while", async () => {
+        store.getState().setQueue([track("1"), track("2")], 1);
+        await settle();
+        mockPlayer.currentTime = 30;
+        mockMediaListener!({ command: "previousTrack", timestamp: 0 });
+        expect(store.getState().activeTrack?.assetId).toBe("2");
+        await settle();
+        expect(replaceCount()).toBe(2); // the same track was started again
+    });
+
     it("ignores a seek command without a position", async () => {
         store.getState().setQueue([track("1")], 0);
         await settle();

@@ -179,7 +179,7 @@ function onMediaCommand(event: MediaControlEvent) {
             store.playNext();
             break;
         case Command.PREVIOUS_TRACK:
-            store.playPrevious();
+            previousTrack();
             break;
         case Command.PLAY:
             player?.play();
@@ -199,6 +199,12 @@ function onMediaCommand(event: MediaControlEvent) {
             onHeartTapped(event.data);
             break;
     }
+}
+
+/** "Previous" in the player and the notification: restarts a track that has played a while. */
+export function previousTrack() {
+    const store = usePlayerStore.getState();
+    store.playPrevious(store.playerInstance?.currentTime ?? 0);
 }
 
 /** Play/pause button of the mini player and the full player. */
