@@ -5,6 +5,8 @@ import {
     Get,
     HttpCode,
     HttpStatus,
+    Param,
+    ParseUUIDPipe,
     Post,
     Req,
     UseGuards,
@@ -69,8 +71,8 @@ export class AuthController {
     @ApiOperation({ summary: "Rotate tokens using a refresh token" })
     @ApiResponse({ status: 200, description: "Returns a new access + refresh token pair." })
     @ApiResponse({ status: 401, description: "Invalid or expired refresh token." })
-    refresh(@CurrentUser() user: { id: string; sessionId: string }) {
-        return this.authService.refresh(user.id, user.sessionId);
+    refresh(@CurrentUser() user: { id: string; sessionId: string }, @Req() req: Request) {
+        return this.authService.refresh(user.id, user.sessionId, req);
     }
 
     // ── Protected endpoints ──────────────────────────────────────────────────
@@ -92,12 +94,35 @@ export class AuthController {
         return { message: "Logged out successfully" };
     }
 
+    @Get("sessions")
+    @ApiBearerAuth()
+    @ApiOperation({ summary: "Devices signed in to this account (current one first)" })
+    @ApiResponse({ status: 200 })
+    sessions(@CurrentUser() user: AuthenticatedUser) {
+        return this.authService.listSessions(user.id, user.sessionId);
+    }
+
     @Delete("sessions")
     @HttpCode(HttpStatus.OK)
     @ApiBearerAuth()
-    @ApiOperation({ summary: "Logout all sessions (all devices)" })
-    async logoutAll(@CurrentUser() user: AuthenticatedUser) {
-        await this.authService.logoutAll(user.id);
-        return { message: "All sessions terminated" };
+    @ApiOperation({ summary: "End all other sessions (this device stays signed in)" })
+    @ApiResponse({ status: 403, description: "SESSION_TOO_NEW: this session is under 24 h old." })
+    async logoutOthers(@CurrentUser() user: AuthenticatedUser) {
+        const ended = await this.authService.revokeOtherSessions(user.id, user.sessionId);
+        return { ended };
+    }
+
+    @Delete("sessions/:id")
+    @HttpCode(HttpStatus.OK)
+    @ApiBearerAuth()
+    @ApiOperation({ summary: "End one other session" })
+    @ApiResponse({ status: 403, description: "SESSION_TOO_NEW: this session is under 24 h old." })
+    @ApiResponse({ status: 404, description: "No such session (or it is the current one)." })
+    async logoutSession(
+        @CurrentUser() user: AuthenticatedUser,
+        @Param("id", new ParseUUIDPipe()) id: string
+    ) {
+        await this.authService.revokeSession(user.id, user.sessionId, id);
+        return { message: "Session terminated" };
     }
 }

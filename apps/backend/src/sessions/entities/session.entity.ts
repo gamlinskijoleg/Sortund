@@ -24,6 +24,22 @@ export class Session {
     @Column({ type: "varchar", name: "ip_address", length: 45, nullable: true })
     ipAddress!: string | null;
 
+    /** Phone model reported by the app, e.g. "Pixel 8 Pro". */
+    @Column({ type: "varchar", name: "device_model", length: 100, nullable: true })
+    deviceModel!: string | null;
+
+    /** Operating system with its version, e.g. "Android 15". */
+    @Column({ type: "varchar", name: "device_os", length: 60, nullable: true })
+    deviceOs!: string | null;
+
+    /** "phone" | "tablet" | "desktop" | "unknown" (see sessions/device-info.ts). */
+    @Column({ type: "varchar", name: "device_type", length: 20, nullable: true })
+    deviceType!: string | null;
+
+    /** Last token refresh, i.e. roughly the last time the app talked to the server. */
+    @Column({ name: "last_used_at", type: "timestamptz", nullable: true })
+    lastUsedAt!: Date | null;
+
     @Column({ name: "expires_at", type: "timestamptz" })
     expiresAt!: Date;
 

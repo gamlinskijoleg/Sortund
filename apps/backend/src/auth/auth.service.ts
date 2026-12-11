@@ -3,6 +3,7 @@ import {
     HttpException,
     HttpStatus,
     Injectable,
+    NotFoundException,
     UnauthorizedException,
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
@@ -13,6 +14,8 @@ import { randomUUID } from "crypto";
 import { durationMs } from "./duration";
 import { UsersService } from "../users/users.service";
 import { SessionsService } from "../sessions/sessions.service";
+import { deviceInfoFromHeaders } from "../sessions/device-info";
+import { canManageSessions, manageableFrom } from "../sessions/session-policy";
 import { User } from "../users/entities/user.entity";
 import { RegisterDto } from "./dto/register.dto";
 import { remainingLockMs } from "./login-lockout";
@@ -31,6 +34,23 @@ function tooManyAttempts(waitMs: number): HttpException {
 export interface TokenPair {
     accessToken: string;
     refreshToken: string;
+}
+
+/** One signed-in device as the app's device list shows it. */
+export interface SessionView {
+    id: string;
+    deviceModel: string | null;
+    deviceOs: string | null;
+    deviceType: string | null;
+    createdAt: string;
+    lastUsedAt: string;
+    current: boolean;
+}
+
+export interface SessionList {
+    /** From this moment the current session may end the other ones (see session-policy.ts). */
+    manageableFrom: string;
+    sessions: SessionView[];
 }
 
 @Injectable()
@@ -87,7 +107,7 @@ export class AuthService {
      * Issue a rotated access + refresh token pair for an existing session.
      * The old refresh token is immediately invalidated (hash replaced in DB).
      */
-    async refresh(userId: string, sessionId: string): Promise<TokenPair> {
+    async refresh(userId: string, sessionId: string, req: Request): Promise<TokenPair> {
         const user = await this.usersService.findById(userId);
         if (!user) throw new UnauthorizedException();
         if (user.isBlocked) {
@@ -104,7 +124,12 @@ export class AuthService {
         ]);
 
         // Rotate — old token's hash is overwritten; replaying it will fail
-        await this.sessionsService.rotate(sessionId, refreshToken, expiresAt);
+        await this.sessionsService.rotate(
+            sessionId,
+            refreshToken,
+            expiresAt,
+            deviceInfoFromHeaders(req.headers)
+        );
 
         return { accessToken, refreshToken };
     }
@@ -113,11 +138,56 @@ export class AuthService {
         await this.sessionsService.delete(sessionId);
     }
 
-    async logoutAll(userId: string): Promise<void> {
-        await this.sessionsService.deleteAllForUser(userId);
+    /** The user's devices; the current one first. */
+    async listSessions(userId: string, currentSessionId: string): Promise<SessionList> {
+        const now = new Date();
+        const sessions = await this.sessionsService.findActiveByUser(userId, now);
+        const current = sessions.find((s) => s.id === currentSessionId);
+        if (!current) throw new UnauthorizedException("Session expired or not found");
+        const views = sessions.map(
+            (s): SessionView => ({
+                id: s.id,
+                deviceModel: s.deviceModel,
+                deviceOs: s.deviceOs,
+                deviceType: s.deviceType,
+                createdAt: s.createdAt.toISOString(),
+                lastUsedAt: (s.lastUsedAt ?? s.createdAt).toISOString(),
+                current: s.id === currentSessionId,
+            })
+        );
+        views.sort((a, b) => Number(b.current) - Number(a.current));
+        return { manageableFrom: manageableFrom(current.createdAt).toISOString(), sessions: views };
+    }
+
+    /** Ends another session of the user (REQ 8); the current one ends with `logout`. */
+    async revokeSession(userId: string, currentSessionId: string, id: string): Promise<void> {
+        if (id === currentSessionId) throw new NotFoundException("Use /auth/logout");
+        await this.assertMayManage(currentSessionId);
+        const deleted = await this.sessionsService.deleteOwned(userId, id);
+        if (!deleted) throw new NotFoundException("Session not found");
+    }
+
+    /** Ends every session of the user except the current one (REQ 8). */
+    async revokeOtherSessions(userId: string, currentSessionId: string): Promise<number> {
+        await this.assertMayManage(currentSessionId);
+        return this.sessionsService.deleteOthers(userId, currentSessionId);
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
+
+    /** Refuses with 403 SESSION_TOO_NEW while the current session is younger than a day. */
+    private async assertMayManage(currentSessionId: string): Promise<void> {
+        const current = await this.sessionsService.findById(currentSessionId);
+        if (!current) throw new UnauthorizedException("Session expired or not found");
+        if (!canManageSessions(current.createdAt, new Date())) {
+            throw new ForbiddenException({
+                statusCode: 403,
+                code: "SESSION_TOO_NEW",
+                message: "This session is too new to end other sessions",
+                manageableFrom: manageableFrom(current.createdAt).toISOString(),
+            });
+        }
+    }
 
     /**
      * Create a brand-new session and return the initial token pair.
@@ -141,6 +211,7 @@ export class AuthService {
             expiresAt,
             userAgent: req.headers["user-agent"],
             ipAddress: req.ip,
+            device: deviceInfoFromHeaders(req.headers),
         });
 
         return { accessToken, refreshToken };

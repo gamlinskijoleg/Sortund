@@ -1,5 +1,7 @@
 import { compareMetrics } from "../src/models/models.service";
 import { hashRefreshToken, refreshTokenMatches } from "../src/sessions/sessions.service";
+import { deviceInfoFromHeaders } from "../src/sessions/device-info";
+import { canManageSessions, manageableFrom } from "../src/sessions/session-policy";
 import { incomingWins } from "../src/sync/sync.service";
 import {
     MIN_SIMILARITY,
@@ -103,5 +105,47 @@ describe("refresh token hashing", () => {
         const stored = hashRefreshToken(newToken);
         await expect(refreshTokenMatches(newToken, stored)).resolves.toBe(true);
         await expect(refreshTokenMatches(oldToken, stored)).resolves.toBe(false);
+    });
+});
+
+describe("session management age (24 h rule)", () => {
+    const created = new Date("2026-12-10T20:15:00Z");
+
+    it("refuses before a full day has passed", () => {
+        expect(canManageSessions(created, new Date("2026-12-11T20:14:59Z"))).toBe(false);
+    });
+
+    it("allows exactly 24 h after sign-in and later", () => {
+        expect(manageableFrom(created).toISOString()).toBe("2026-12-11T20:15:00.000Z");
+        expect(canManageSessions(created, new Date("2026-12-11T20:15:00Z"))).toBe(true);
+        expect(canManageSessions(created, new Date("2026-12-20T00:00:00Z"))).toBe(true);
+    });
+});
+
+describe("deviceInfoFromHeaders", () => {
+    it("reads and cleans the device headers", () => {
+        expect(
+            deviceInfoFromHeaders({
+                "x-device-model": "  Pixel\u0000 8   Pro ",
+                "x-device-os": "Android 15",
+                "x-device-type": "phone",
+            })
+        ).toEqual({ deviceModel: "Pixel 8 Pro", deviceOs: "Android 15", deviceType: "phone" });
+    });
+
+    it("drops missing, empty and unknown values and cuts long ones", () => {
+        const info = deviceInfoFromHeaders({
+            "x-device-model": "x".repeat(300),
+            "x-device-os": "   ",
+            "x-device-type": "toaster",
+        });
+        expect(info.deviceModel).toHaveLength(100);
+        expect(info.deviceOs).toBeNull();
+        expect(info.deviceType).toBeNull();
+        expect(deviceInfoFromHeaders({})).toEqual({
+            deviceModel: null,
+            deviceOs: null,
+            deviceType: null,
+        });
     });
 });
