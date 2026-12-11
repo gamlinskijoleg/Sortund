@@ -64,12 +64,8 @@ export function CollectionHeader({
             </View>
             <View style={{ marginTop: 16 }}>
                 <PlayRow
-                    info={[
-                        t("common.tracks", { n: tracks.length }),
-                        totalMs > 0 ? formatListeningTime(totalMs) : "",
-                    ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                    info={t("common.tracks", { n: tracks.length })}
+                    detail={totalMs > 0 ? formatListeningTime(totalMs) : undefined}
                     disabled={!tracks.length}
                     onShuffle={() => playQueue(tracks, 0, true)}
                     onPlay={() => playQueue(tracks, 0, false)}

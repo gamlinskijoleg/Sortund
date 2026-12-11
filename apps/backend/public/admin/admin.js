@@ -504,7 +504,8 @@
                 <div class="model-head">
                     <h3 style="margin:0">${esc(v.version)}</h3>
                     ${v.isActive ? '<span class="badge ok">активна</span>' : ""}
-                    <span class="muted">створено ${fmtDate(v.createdAt)} · виправлень у навчанні: ${v.correctionsUsed}</span>
+                    <span class="muted">${fmtDate(v.createdAt)}</span>
+                    <span class="muted">Виправлень у навчанні: ${v.correctionsUsed}</span>
                     <span class="spacer"></span>
                     ${
                         v.isActive

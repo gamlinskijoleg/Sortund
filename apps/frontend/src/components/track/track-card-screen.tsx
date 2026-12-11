@@ -25,6 +25,7 @@ import {
     Sheet,
     TopBar,
     type IconName,
+    CountPill,
 } from "../ui/primitives";
 import { AddToPlaylistSheet } from "./add-to-playlist-sheet";
 import { usePlayerStore } from "../../store/usePlayerStore";
@@ -447,8 +448,9 @@ export default function TrackCardScreen() {
                             color={theme.textMuted}
                         />
                         <Text style={{ color: theme.textMuted, fontSize: 14, flex: 1 }}>
-                            {`${t("duplicates.title")} · ${t("duplicates.copies", { n: copies })}`}
+                            {t("duplicates.title")}
                         </Text>
+                        <CountPill n={copies} />
                         <MaterialCommunityIcons
                             name="chevron-right"
                             size={18}

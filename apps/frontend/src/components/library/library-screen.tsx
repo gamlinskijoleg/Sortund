@@ -14,6 +14,7 @@ import {
     ScreenTitle,
     Sheet,
     type IconName,
+    CountPill,
 } from "../ui/primitives";
 import { useBottomSpace } from "../music/mini-player";
 import { getRecentAssetIds } from "../../data/db";
@@ -170,8 +171,9 @@ export default function LibraryScreen() {
                             color={theme.textMuted}
                         />
                         <Text style={{ color: theme.textMuted, fontSize: 14, flex: 1 }}>
-                            {`${t("duplicates.title")} · ${t("duplicates.groups", { n: duplicateGroups })}`}
+                            {t("duplicates.title")}
                         </Text>
+                        <CountPill n={duplicateGroups} />
                         <MaterialCommunityIcons
                             name="chevron-right"
                             size={18}

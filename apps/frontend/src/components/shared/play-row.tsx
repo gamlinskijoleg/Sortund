@@ -49,16 +49,19 @@ function RoundButton({
 }
 
 /**
- * Compact "N tracks · shuffle · play" row used above track lists, instead of two full-width
- * buttons: playback stays one tap away without pushing the list down.
+ * Compact row above track lists (track count, then shuffle and play), instead of two full-width
+ * buttons: playback stays one tap away without pushing the list down. `detail` is an optional
+ * second line under the count (e.g. the total listening time).
  */
 export function PlayRow({
     info,
+    detail,
     disabled,
     onShuffle,
     onPlay,
 }: {
     info: string;
+    detail?: string;
     disabled?: boolean;
     onShuffle: () => void;
     onPlay: () => void;
@@ -67,9 +70,19 @@ export function PlayRow({
     const t = useT();
     return (
         <View style={styles.row}>
-            <Text style={[styles.info, { color: theme.textMuted }]} numberOfLines={1}>
-                {info}
-            </Text>
+            <View style={styles.info}>
+                <Text style={{ color: theme.textMuted, fontSize: 14 }} numberOfLines={1}>
+                    {info}
+                </Text>
+                {detail ? (
+                    <Text
+                        style={{ color: theme.textSubtle, fontSize: 13, marginTop: 2 }}
+                        numberOfLines={1}
+                    >
+                        {detail}
+                    </Text>
+                ) : null}
+            </View>
             <RoundButton
                 icon="shuffle-variant"
                 label={t("home.shuffle")}
@@ -89,6 +102,6 @@ export function PlayRow({
 
 const styles = StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center", gap: 10 },
-    info: { flex: 1, fontSize: 14 },
+    info: { flex: 1 },
     round: { alignItems: "center", justifyContent: "center" },
 });
