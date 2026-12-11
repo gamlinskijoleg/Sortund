@@ -11,7 +11,12 @@ import {
     View,
     useWindowDimensions,
 } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import {
+    GestureDetector,
+    ScrollView as GestureScrollView,
+    usePanGesture,
+    type PanGesture,
+} from "react-native-gesture-handler";
 import Animated, {
     Easing,
     useAnimatedStyle,
@@ -19,6 +24,7 @@ import Animated, {
     withSequence,
     withSpring,
     withTiming,
+    type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
@@ -30,6 +36,7 @@ import { useT, useValueLabel } from "../../i18n";
 import { toggleFavourite } from "../../data/library";
 import { artistLabel, formatDuration } from "../../library/track-utils";
 import { openTrack } from "../../navigation/routes";
+import { fitArtwork } from "../../player/player-layout";
 import { Cover, EmptyState, IconButton, PopoverMenu, Sheet, type IconName } from "../ui/primitives";
 import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
 import { AddToPlaylistSheet } from "../track/add-to-playlist-sheet";
@@ -66,20 +73,21 @@ const PlaybackSlider = React.memo(
             }, 120);
         };
 
-        const gesture = Gesture.Pan()
-            .minDistance(0)
-            .onBegin((e) => {
+        const gesture = usePanGesture({
+            minDistance: 0,
+            onBegin: (e) => {
                 sliding.value = true;
                 dragMs.value = Math.max(0, Math.min(e.x / width.value, 1)) * total.value;
                 scheduleOnRN(setSlidingMs, dragMs.value);
-            })
-            .onUpdate((e) => {
+            },
+            onUpdate: (e) => {
                 dragMs.value = Math.max(0, Math.min(e.x / width.value, 1)) * total.value;
                 scheduleOnRN(setSlidingMs, dragMs.value);
-            })
-            .onFinalize(() => {
+            },
+            onFinalize: () => {
                 scheduleOnRN(finish, dragMs.value);
-            });
+            },
+        });
 
         const percent = () => {
             "worklet";
@@ -248,6 +256,7 @@ function BottomAction({
     return (
         <Pressable
             accessibilityRole="button"
+            accessibilityLabel={label}
             onPress={onPress}
             style={({ pressed }) => [
                 styles.bottomAction,
@@ -255,7 +264,15 @@ function BottomAction({
             ]}
         >
             <MaterialCommunityIcons name={icon} size={22} color={theme.textMuted} />
-            <Text style={{ color: theme.textMuted, fontSize: 11 }}>{label}</Text>
+            {/* Five equal slots, like a tab bar: the label grows with the system font only a
+                little and wraps between words, so the last action stays on screen. */}
+            <Text
+                style={{ color: theme.textMuted, fontSize: 11, textAlign: "center" }}
+                numberOfLines={2}
+                maxFontSizeMultiplier={1.15}
+            >
+                {label}
+            </Text>
         </Pressable>
     );
 }
@@ -323,15 +340,37 @@ function QueueSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
     );
 }
 
+/** Space above the cover and the least space between the controls and the bottom bar. */
+const ART_TOP = 16;
+const MIN_GAP = 12;
+const CONTENT_PADDING = 24;
+
 /**
  * Content of the expanded player. It is shown by `PlayerSheet` over whatever screen is open, so
  * anything that opens another screen collapses the player first (`go`).
+ *
+ * The cover takes the height the other parts leave free (`fitArtwork`), so the controls and the
+ * bottom bar stay on screen on short phones and with large system fonts; only when even the
+ * smallest cover does not fit does the content scroll. The scroll view runs together with the
+ * sheet's pull-down gesture (`sheetGesture`), which ignores pulls that start below the top.
  */
-export function FullPlayer({ onClose }: { onClose: () => void }) {
+export function FullPlayer({
+    onClose,
+    sheetGesture,
+    scrollY,
+}: {
+    onClose: () => void;
+    sheetGesture: PanGesture;
+    scrollY: SharedValue<number>;
+}) {
     const theme = useAppTheme();
     const t = useT();
     const label = useValueLabel();
     const { width } = useWindowDimensions();
+    // Heights measured on layout: the scroll viewport, the block under the cover and the bottom bar.
+    const [viewportHeight, setViewportHeight] = useState<number>();
+    const [infoHeight, setInfoHeight] = useState<number>();
+    const [bottomHeight, setBottomHeight] = useState<number>();
     const player = usePlayerStore((s) => s.playerInstance);
     const activeTrack = usePlayerStore((s) => s.activeTrack);
     const playNext = usePlayerStore((s) => s.playNext);
@@ -349,7 +388,12 @@ export function FullPlayer({ onClose }: { onClose: () => void }) {
         open();
     };
 
-    const artSize = Math.min(width - 48, 380);
+    const freeHeight =
+        viewportHeight !== undefined && infoHeight !== undefined && bottomHeight !== undefined
+            ? viewportHeight - infoHeight - bottomHeight - ART_TOP - MIN_GAP
+            : undefined;
+    const artSize = fitArtwork(width - CONTENT_PADDING * 2, freeHeight);
+    const scrollable = freeHeight !== undefined && freeHeight < artSize;
     const tags = [
         activeTrack.genre,
         label(activeTrack.mood),
@@ -393,79 +437,96 @@ export function FullPlayer({ onClose }: { onClose: () => void }) {
                 />
             </View>
 
-            <View style={{ flex: 1, paddingHorizontal: 24 }}>
-                <View style={{ alignItems: "center", marginTop: 16 }}>
+            <GestureScrollView
+                simultaneousWith={sheetGesture}
+                scrollEnabled={scrollable}
+                showsVerticalScrollIndicator={scrollable}
+                scrollEventThrottle={16}
+                onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)}
+                onLayout={(e) => setViewportHeight(e.nativeEvent.layout.height)}
+                style={{ flex: 1 }}
+                contentContainerStyle={styles.content}
+            >
+                <View style={{ alignItems: "center", marginTop: ART_TOP }}>
                     <Artwork player={player} uri={activeTrack.artwork} size={artSize} />
                 </View>
 
-                <View style={styles.meta}>
-                    <View style={{ flex: 1 }}>
-                        <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>
-                            {activeTrack.title}
-                        </Text>
-                        <Text
-                            style={{ color: theme.textMuted, fontSize: 16, marginTop: 4 }}
-                            numberOfLines={1}
-                        >
-                            {artistLabel(activeTrack, t)}
-                        </Text>
-                    </View>
-                    <HeartButton
-                        active={!!activeTrack.isFavourite}
-                        onPress={() => toggleFavourite(activeTrack.assetId)}
-                    />
-                </View>
-
-                {tags.length > 0 && (
-                    <View style={styles.tags}>
-                        {tags.map((tag) => (
-                            <Text
-                                key={tag}
-                                style={[
-                                    styles.tag,
-                                    { color: theme.textMuted, borderColor: theme.surfaceStrong },
-                                ]}
-                            >
-                                {tag}
+                <View onLayout={(e) => setInfoHeight(e.nativeEvent.layout.height)}>
+                    <View style={styles.meta}>
+                        <View style={{ flex: 1 }}>
+                            <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>
+                                {activeTrack.title}
                             </Text>
-                        ))}
+                            <Text
+                                style={{ color: theme.textMuted, fontSize: 16, marginTop: 4 }}
+                                numberOfLines={1}
+                            >
+                                {artistLabel(activeTrack, t)}
+                            </Text>
+                        </View>
+                        <HeartButton
+                            active={!!activeTrack.isFavourite}
+                            onPress={() => toggleFavourite(activeTrack.assetId)}
+                        />
                     </View>
-                )}
 
-                <PlaybackSlider player={player} fallbackDuration={activeTrack.duration || 0} />
+                    {tags.length > 0 && (
+                        <View style={styles.tags}>
+                            {tags.map((tag) => (
+                                <Text
+                                    key={tag}
+                                    style={[
+                                        styles.tag,
+                                        {
+                                            color: theme.textMuted,
+                                            borderColor: theme.surfaceStrong,
+                                        },
+                                    ]}
+                                >
+                                    {tag}
+                                </Text>
+                            ))}
+                        </View>
+                    )}
 
-                <View style={styles.controls}>
-                    <ToggleIcon
-                        icon="shuffle-variant"
-                        on={shuffle}
-                        label={t("player.shuffle")}
-                        onPress={() => usePlayerStore.getState().toggleShuffle()}
-                    />
-                    <IconButton
-                        icon="skip-previous"
-                        size={38}
-                        label={t("player.previous")}
-                        onPress={playPrevious}
-                        style={styles.skip}
-                    />
-                    <PlayPauseButton player={player} />
-                    <IconButton
-                        icon="skip-next"
-                        size={38}
-                        label={t("player.next")}
-                        onPress={playNext}
-                        style={styles.skip}
-                    />
-                    <ToggleIcon
-                        icon={repeat === "one" ? "repeat-once" : "repeat"}
-                        on={repeat !== "off"}
-                        label={repeatLabel}
-                        onPress={() => usePlayerStore.getState().cycleRepeat()}
-                    />
+                    <PlaybackSlider player={player} fallbackDuration={activeTrack.duration || 0} />
+
+                    <View style={styles.controls}>
+                        <ToggleIcon
+                            icon="shuffle-variant"
+                            on={shuffle}
+                            label={t("player.shuffle")}
+                            onPress={() => usePlayerStore.getState().toggleShuffle()}
+                        />
+                        <IconButton
+                            icon="skip-previous"
+                            size={38}
+                            label={t("player.previous")}
+                            onPress={playPrevious}
+                            style={styles.skip}
+                        />
+                        <PlayPauseButton player={player} />
+                        <IconButton
+                            icon="skip-next"
+                            size={38}
+                            label={t("player.next")}
+                            onPress={playNext}
+                            style={styles.skip}
+                        />
+                        <ToggleIcon
+                            icon={repeat === "one" ? "repeat-once" : "repeat"}
+                            on={repeat !== "off"}
+                            label={repeatLabel}
+                            onPress={() => usePlayerStore.getState().cycleRepeat()}
+                        />
+                    </View>
                 </View>
 
-                <View style={{ flex: 1 }} />
-                <View style={styles.bottom}>
+                <View style={{ flex: 1, minHeight: MIN_GAP }} />
+                <View
+                    style={styles.bottom}
+                    onLayout={(e) => setBottomHeight(e.nativeEvent.layout.height)}
+                >
                     <BottomAction
                         icon="playlist-music"
                         label={t("player.queue")}
@@ -506,7 +567,7 @@ export function FullPlayer({ onClose }: { onClose: () => void }) {
                         onPress={() => go(() => openTrack(activeTrack.assetId))}
                     />
                 </View>
-            </View>
+            </GestureScrollView>
 
             {/* Queue, lyrics, similar, playlist and the track card are in the bottom bar. */}
             <PopoverMenu
@@ -546,6 +607,7 @@ export function FullPlayer({ onClose }: { onClose: () => void }) {
 
 const styles = StyleSheet.create({
     header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 8, height: 52 },
+    content: { flexGrow: 1, paddingHorizontal: CONTENT_PADDING },
     artShadow: {
         borderRadius: 14,
         elevation: 16,
@@ -593,12 +655,14 @@ const styles = StyleSheet.create({
     toggleIcon: { width: 44, height: 52, alignItems: "center", justifyContent: "center" },
     dotSlot: { height: 8, alignItems: "center", justifyContent: "center", marginTop: 2 },
     dot: { width: 4, height: 4, borderRadius: 2 },
-    bottom: { flexDirection: "row", justifyContent: "space-around", paddingBottom: 12 },
+    // The bar uses the content padding too, so the five slots get the full screen width.
+    bottom: { flexDirection: "row", paddingBottom: 12, marginHorizontal: -16 },
     bottomAction: {
+        flex: 1,
         alignItems: "center",
         gap: 4,
-        minWidth: 72,
         paddingVertical: 8,
+        paddingHorizontal: 2,
         borderRadius: 12,
     },
 });

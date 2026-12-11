@@ -3,7 +3,7 @@ import { useAudioPlayerStatus, type AudioPlayer } from "expo-audio";
 import { usePathname } from "expo-router";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -101,12 +101,13 @@ export function MiniPlayer() {
     const visible = useMiniPlayerVisible();
 
     // Swiping the bar up expands it, like tapping it.
-    const swipeUp = Gesture.Pan()
-        .activeOffsetY(-10)
-        .failOffsetX([-20, 20])
-        .onEnd((e) => {
+    const swipeUp = usePanGesture({
+        activeOffsetY: -10,
+        failOffsetX: [-20, 20],
+        onDeactivate: (e) => {
             if (e.translationY < -20) scheduleOnRN(openPlayer);
-        });
+        },
+    });
 
     if (!track || !player || !visible) return null;
 

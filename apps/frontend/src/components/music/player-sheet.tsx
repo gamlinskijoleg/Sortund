@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { BackHandler, StyleSheet, View, useWindowDimensions } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
     Easing,
     interpolate,
@@ -60,21 +60,33 @@ export function PlayerSheet() {
         return () => sub.remove();
     }, [open]);
 
-    // Vertical only, so the seek bar (its own pan wins inside it) and taps are left alone.
-    const pullDown = Gesture.Pan()
-        .activeOffsetY(12)
-        .failOffsetY(-12)
-        .failOffsetX([-24, 24])
-        .onUpdate((e) => {
-            offset.set(Math.max(0, e.translationY));
-        })
-        .onEnd((e) => {
+    // Scroll position of the player content (it scrolls only when it does not fit the screen).
+    const scrollY = useSharedValue(0);
+    // A pull that starts while the content is scrolled down scrolls it back instead.
+    const pulling = useSharedValue(false);
+
+    // Vertical only, so the seek bar (its own pan wins inside it) and taps are left alone. It runs
+    // together with the content's scroll view, which declares `simultaneousWith` this gesture.
+    const pullDown = usePanGesture({
+        activeOffsetY: 12,
+        failOffsetY: -12,
+        failOffsetX: [-24, 24],
+        onActivate: () => {
+            pulling.set(scrollY.get() <= 0);
+        },
+        onUpdate: (e) => {
+            if (pulling.get()) offset.set(Math.max(0, e.translationY));
+        },
+        onDeactivate: (e) => {
+            if (!pulling.get()) return;
+            pulling.set(false);
             if (e.translationY > height * 0.2 || (e.translationY > 40 && e.velocityY > 900)) {
                 scheduleOnRN(closePlayer);
             } else {
                 offset.set(withSpring(0, { damping: 22, stiffness: 260 }));
             }
-        });
+        },
+    });
 
     const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: offset.get() }] }));
     const scrimStyle = useAnimatedStyle(() => ({
@@ -98,7 +110,7 @@ export function PlayerSheet() {
                         sheetStyle,
                     ]}
                 >
-                    <FullPlayer onClose={closePlayer} />
+                    <FullPlayer onClose={closePlayer} sheetGesture={pullDown} scrollY={scrollY} />
                 </Animated.View>
             </GestureDetector>
         </View>
