@@ -1,8 +1,7 @@
-# AGENTS.md — rules for coding agents working on Sortund
+# AGENTS.md - rules for coding agents working on Sortund
 
 Sortund is a diploma project: a mobile music manager that analyses a local music library with ML.
-Read `README.md` for the architecture and `docs/requirements.md` for how each functional requirement
-(REQ 1–77) is implemented. App-specific notes: `apps/frontend/AGENTS.md`.
+Read `README.md` for the architecture.
 
 ```
 apps/frontend   Expo SDK 58 / React Native app (TypeScript, SQLite, expo-router)
@@ -11,7 +10,7 @@ apps/ai-worker  FastAPI + ONNX (AST tagger, NLI text model), own genre model, Wh
 packages/*      shared ESLint / Jest config
 ```
 
-## 1. Versioning — automatic, do not touch
+## 1. Versioning - automatic, do not touch
 
 - The APK version is set by CI (`.github/workflows/pipeline.yml`, job `android-build`):
   `1.0.<run number + 100>`, and that number is also the Android `versionCode`. Every build therefore installs over the previous one.
@@ -31,14 +30,14 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
 - Lint is blocking: ESLint runs with `--max-warnings 0`, ruff (`apps/ai-worker/pyproject.toml`) selects
   `ALL` rules minus a short, commented ignore list. Fix the code instead of adding `noqa` /
   `eslint-disable`; when a suppression is unavoidable, say why on the same line.
-- No `as` type assertions in TypeScript (`as const` is fine) — ESLint rejects them. Data of unknown
+- No `as` type assertions in TypeScript (`as const` is fine) - ESLint rejects them. Data of unknown
   shape (API responses, JSON in SQLite, raw SQL rows) is checked with zod schemas or type guards
   (`src/utils/guards.ts`, `apps/backend/src/common/types/`); tests use `jest.requireMock<T>()` /
   `jest.requireActual<T>()` instead of `require(...) as T`.
 - The husky pre-push hook runs all tests; lint-staged fixes staged files (Prettier; ruff + Black for Python).
-- Commit messages: Conventional Commits (`feat(frontend): …`, `fix(backend): …`, `ci: …`).
+- Commit messages: Conventional Commits (`feat(frontend): ...`, `fix(backend): ...`, `ci: ...`).
 - **Never** add `Co-Authored-By` or any AI attribution to commits, PRs or files.
-- The owner commits straight to `main`. A push to `main` **deploys** (see §6) — do not push unless asked.
+- The owner commits straight to `main`. A push to `main` **deploys** (see section 6) - do not push unless asked.
 - Never commit secrets: `.env`, keystores (`*.jks`), tokens. `apps/ai-worker/data/` (GTZAN) and
   `apps/ai-worker/app/ml/model/` (ONNX models) are git-ignored on purpose.
 
@@ -48,30 +47,30 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
   Docker build use `--frozen-lockfile`; a package that only exists in your local `node_modules`
   compiles locally and breaks the deploy (this already happened with `@types/multer`).
 - Add Expo packages with `npx expo install <pkg>` from `apps/frontend` (picks SDK-compatible versions).
-- Known Windows glitch: `ERR_PNPM_ENOENT … eslint-module-utils_tmp_*` → delete
+- Known Windows glitch: `ERR_PNPM_ENOENT ... eslint-module-utils_tmp_*` -> delete
   `node_modules/eslint-module-utils*` and run `pnpm install` again; then check that `package.json`
   really contains the new dependency.
 - Python: `uv add <pkg>` in `apps/ai-worker` (updates `uv.lock`).
 
 ## 4. Frontend rules
 
-- Expo SDK 58 APIs changed a lot — check the installed `.d.ts` files or the v58 docs, not memory.
-  File I/O uses the new `expo-file-system` API (`File`, `Directory`, `Paths`); `File.write()` is async —
+- Expo SDK 58 APIs changed a lot - check the installed `.d.ts` files or the v58 docs, not memory.
+  File I/O uses the new `expo-file-system` API (`File`, `Directory`, `Paths`); `File.write()` is async -
   use `writeSync` when the file is read right after.
 - `android/` is generated (`expo prebuild`) and git-ignored. Native changes go into `app.json` or a config
   plugin in `apps/frontend/plugins/` (e.g. `with-release-signing.js`).
-- Adding a native module (anything with Android code) requires a new APK — mention it to the user.
+- Adding a native module (anything with Android code) requires a new APK - mention it to the user.
 - After adding/renaming routes in `src/app`, typed routes in `.expo/types` are stale; they regenerate on
   `expo start`. CI type-checks without them, so routes must still type-check as plain strings.
 - Every UI string goes through `useT()` / `t()`; add the key to **both** `src/i18n/en.ts` and
   `src/i18n/uk.ts` (the Ukrainian dictionary is type-checked against the English keys).
-- Colours come from `useAppTheme()` (light/dark/system) — no hard-coded colours in screens.
+- Colours come from `useAppTheme()` (light/dark/system) - no hard-coded colours in screens.
 - Local SQLite schema changes: append a new entry to `MIGRATIONS` in `src/data/db.ts`
-  (never edit an existing migration — installed apps have already run it).
+  (never edit an existing migration - installed apps have already run it).
 - Pure logic (filters, smart playlists, M3U, ID3, fragment cutting, release parsing) lives outside React
   components and has Jest tests in `apps/frontend/test/`; keep it that way.
 - The API base URL comes from `EXPO_PUBLIC_API_URL` (build time). Production:
-  `https://olegserver.tailc406cc.ts.net` (Tailscale Funnel → backend).
+  `https://olegserver.tailc406cc.ts.net` (Tailscale Funnel -> backend).
 
 ## 5. Backend and AI worker rules
 
@@ -82,45 +81,44 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
   Same for the worker: `app/core/settings.py`, `.env.example`, `~/sortund/worker.env`.
 - The worker is called only by the backend (`AI_WORKER_URL`, shared `WORKER_TOKEN`/`AI_WORKER_TOKEN`).
 - Analysis results are cached per (fingerprint, genre-model version); changing the result format
-  usually means old cache rows lack new fields — handle missing fields on the client.
+  usually means old cache rows lack new fields - handle missing fields on the client.
 - Genre model: features are produced by `app/ml/features.py` for both training and inference; if the
   feature vector changes, rebuild `base_dataset.npz` and retrain (`apps/ai-worker/scripts/`) and bump
   the model version. Activation is allowed only if accuracy and macro-F1 are not worse (REQ 75).
-- Thresholds in `app/core/settings.py` were calibrated on GTZAN — re-check on real tracks when changing.
+- Thresholds in `app/core/settings.py` were calibrated on GTZAN - re-check on real tracks when changing.
 
 ## 6. CI/CD and the server
 
 Single workflow `.github/workflows/pipeline.yml` (push to `main`; PRs run only `changes` + `ci`):
 
-| Push to `main` touching                                      | Jobs                                | Result                                                                     |
-| ------------------------------------------------------------ | ----------------------------------- | -------------------------------------------------------------------------- |
-| anything                                                     | `ci`                                | lint (ESLint, ruff), `black --check`, type-check, tests                    |
-| `apps/frontend/**`, `packages/**`, frontend deps in lockfile | `android-build` → `android-release` | Signed APK → GitHub Releases `android-vX.Y.Z` (in-app updater picks it up) |
-| `apps/backend/**`, `packages/**`, backend deps in lockfile   | `backend-build` → `backend-deploy`  | Image `:<sha>` → `sortund-backend` on the server, health-checked           |
-| `apps/ai-worker/**`                                          | `worker-build` → `worker-deploy`    | Image `:<sha>` → `ai-worker` on the server, health-checked                 |
+| Push to `main` touching                                      | Jobs                                 | Result                                                                      |
+| ------------------------------------------------------------ | ------------------------------------ | --------------------------------------------------------------------------- |
+| anything                                                     | `ci`                                 | lint (ESLint, ruff), `black --check`, type-check, tests                     |
+| `apps/frontend/**`, `packages/**`, frontend deps in lockfile | `android-build` -> `android-release` | Signed APK -> GitHub Releases `android-vX.Y.Z` (in-app updater picks it up) |
+| `apps/backend/**`, `packages/**`, backend deps in lockfile   | `backend-build` -> `backend-deploy`  | Image `:<sha>` -> `sortund-backend` on the server, health-checked           |
+| `apps/ai-worker/**`                                          | `worker-build` -> `worker-deploy`    | Image `:<sha>` -> `ai-worker` on the server, health-checked                 |
 
-- Release/deploy jobs `need: ci` — a red CI means no APK release and no deploy (the APK is still
+- Release/deploy jobs `need: ci` - a red CI means no APK release and no deploy (the APK is still
   attached to the run as an artifact). Change detection: `.github/scripts/detect-changes.py`.
 - A deploy whose container fails the health check restarts the previous image (rollback). Backend
-  migrations have already run at that point — keep them backward compatible with the previous release.
+  migrations have already run at that point - keep them backward compatible with the previous release.
 - Editing `pipeline.yml` or `detect-changes.py` rebuilds and redeploys everything.
 - The backend is bound to `127.0.0.1:3000` (app API, public through Tailscale Funnel) and `127.0.0.1:3001`
-  (admin panel, admin API, Swagger — tailnet only via `tailscale serve --https=8443`). The public port
+  (admin panel, admin API, Swagger - tailnet only via `tailscale serve --https=8443`). The public port
   serves an allowlist of route prefixes (`src/common/http/public-surface.ts`); a new controller the app
   needs must be added there, everything else stays admin-only. Never expose port 3001 through Funnel.
 - Pin third-party actions that receive secrets (e.g. `appleboy/ssh-action`) to a release SHA.
 - Server `olegserver` (SSH alias): containers `sortund-backend`, `sortund-postgres`, `ai-worker` on the
   Docker network `sortund-net`. Runtime secrets: `~/sortund/{backend,postgres,worker}.env` (chmod 600,
   never print their values). ONNX models: `~/sortund/models` (mounted read-only into the worker).
-- Logs: containers use the journald log driver (`journalctl CONTAINER_NAME=…`). Telegram alerts:
+- Logs: containers use the journald log driver (`journalctl CONTAINER_NAME=...`). Telegram alerts:
   `ops/sortund_alerts.py` from cron, secrets in `~/sortund/alert.env`; after changing the script copy it
   to the server (`scp ops/sortund_alerts.py olegserver:sortund/`). Backend errors must go to stderr
   (NestJS Logger.error does); worker errors are matched by `[ERROR]` / `Traceback`.
-- APK signing key: repository secrets `ANDROID_KEYSTORE_*` / `ANDROID_KEY_*`. **Never replace the key** —
+- APK signing key: repository secrets `ANDROID_KEYSTORE_*` / `ANDROID_KEY_*`. **Never replace the key** -
   phones would refuse to update the app.
-- Unauthenticated GitHub API calls are limited to 60/hour — poll workflow runs at most every few minutes.
+- Unauthenticated GitHub API calls are limited to 60/hour - poll workflow runs at most every few minutes.
 
 ## 7. Documentation
 
-- When a functional requirement changes status or gains a limitation, update `docs/requirements.md`.
 - Keep `README.md` in sync with the architecture, deployment and versioning described here.

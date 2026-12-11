@@ -50,3 +50,5 @@ assembleRelease.sh
 .coverage
 filenames.txt
 .pytest_cache/
+# Local documents (diploma papers etc.)
+*.docx

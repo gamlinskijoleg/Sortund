@@ -6,22 +6,22 @@ and organises it by genre, mood, language, themes, tempo and key.
 ## Architecture
 
 ```
-Mobile app (Expo) ──HTTPS──► Backend (NestJS + PostgreSQL) ──HTTP──► AI worker (FastAPI)
+Mobile app (Expo) --HTTPS--> Backend (NestJS + PostgreSQL) --HTTP--> AI worker (FastAPI)
   SQLite library              auth, queue, limits, cache,              fingerprint, Shazam, MusicBrainz,
   player, playlists           sync, admin panel, Swagger               AST + own genre model, Whisper
 ```
 
-- **Mobile app** (`apps/frontend`) — scans the device's _Music_ folder into local SQLite (works offline),
-  plays music, cuts a ≤ 30 s fragment of each track and sends it to the backend for analysis. Search,
-  filters, sorting, playlists, smart playlists, statistics and settings all run on the device.
-- **Backend** (`apps/backend`) — JWT auth with one-time refresh tokens and per-device sessions, roles,
+- **Mobile app** (`apps/frontend`) - scans the device's _Music_ folder into local SQLite (works offline),
+  plays music, cuts a fragment of up to 30 s of each track and sends it to the backend for analysis.
+  Search, filters, sorting, playlists, smart playlists, statistics and settings all run on the device.
+- **Backend** (`apps/backend`) - JWT auth with one-time refresh tokens and per-device sessions, roles,
   monthly analysis limits, a PostgreSQL-backed analysis queue, a result cache keyed by acoustic
   fingerprint + model version, similarity search, cross-device sync, push notifications, the genre-model
   registry and the admin web panel (`/admin`). OpenAPI docs at `/api/docs`. The app API and the admin
   part listen on separate ports (`PORT` 3000 and `ADMIN_PORT` 3001); the admin panel, admin API and
   Swagger answer only on the admin port. Logins are rate-limited per IP and per account (temporary lock
   after 5 wrong passwords, growing up to 60 min).
-- **AI worker** (`apps/ai-worker`) — recognises the track (Shazam fingerprint → MusicBrainz / TheAudioDB /
+- **AI worker** (`apps/ai-worker`) - recognises the track (Shazam fingerprint -> MusicBrainz / TheAudioDB /
   YouTube Music; the app's cleaned artist/title when not recognised), runs the AST AudioSet tagger, DSP
   (BPM, key), the **own genre classifier** (logistic regression on AST + DSP features, trained on GTZAN),
   a zero-shot NLI text model, LRCLIB lyrics (time-synced when available) with a Whisper fallback and
@@ -31,16 +31,17 @@ Mobile app (Expo) ──HTTPS──► Backend (NestJS + PostgreSQL) ──HTTP�
 
 Downloaded files are messy ("a-ha - Take On Me (Lyrics)" with the artist tag "Vibe Music"). The app
 cleans names offline at scan time (`apps/frontend/src/library/title-parser.ts`: video noise, versions,
-feat., covers, anime uploads, transliterations…). Names it cannot split with confidence are sent, for
+feat., covers, anime uploads, transliterations...). Names it cannot split with confidence are sent, for
 signed-in users, to `POST /analysis/names`; the backend caches answers for everyone and asks the worker,
 which only confirms or swaps the app's split, or splits a glued name when a catalogue song matches both
-halves. Accuracy is measured on a golden set of ~1000 real files (`apps/frontend/test/fixtures/
-title-golden.json`): ~91 % offline, ~95 % with the online check.
+halves. Accuracy is measured on a golden set of ~1000 real files
+(`apps/frontend/test/fixtures/title-golden.json`): ~91 % offline, ~95 % with the online check.
 
 ## Analysis flow
 
 1. The app cuts a fragment (MP3/FLAC/Ogg by byte range, WAV with a patched header; M4A is sent whole if
-   ≤ 12 MB) and uploads it to `POST /analysis/jobs`. The backend checks the monthly limit and queues it.
+   it is 12 MB or less) and uploads it to `POST /analysis/jobs`. The backend checks the monthly limit
+   and queues it.
 2. The queue consumer asks the worker for the fingerprint. If the same recording was already analysed
    with the active model, the cached result is returned and **does not count towards the limit**.
 3. Otherwise the worker runs the full pipeline; the result, the embedding and the feature vector are cached.
@@ -51,7 +52,7 @@ title-golden.json`): ~91 % offline, ~95 % with the online check.
 
 |                      |                                                                               |
 | -------------------- | ----------------------------------------------------------------------------- |
-| Features             | 527 AudioSet probabilities (AST, averaged over 3 × 10 s) + 67 DSP descriptors |
+| Features             | 527 AudioSet probabilities (AST, averaged over 3 x 10 s) + 67 DSP descriptors |
 | Classifier           | multinomial logistic regression, C = 0.01 (chosen by validation)              |
 | Data                 | GTZAN, 999 tracks, 10 genres; fixed stratified 80/20 split                    |
 | v1 on the test split | **accuracy 0.88, macro-F1 0.88** (`app/ml/genre_models/v1.json`)              |
@@ -63,10 +64,11 @@ set and a new version is evaluated on the same test split. A version can be acti
 and macro-F1 are not worse than the active one.
 
 ```bash
-# rebuild the feature dataset (needs data/genres/<genre>/*.wav) and retrain v1
+# rebuild the feature dataset (needs data/genres/<genre>/*.wav) and train a new version
+# (pick the next free vN: an existing version is never overwritten)
 cd apps/ai-worker
 uv run python -m scripts.build_genre_dataset --source data/genres
-uv run python -m scripts.train_genre_model --version v1 --tune
+uv run python -m scripts.train_genre_model --version v2 --tune
 ```
 
 ## Development
@@ -95,18 +97,18 @@ Admin access: list the e-mail in `ADMIN_EMAILS` of the backend, register in the 
 One workflow, `.github/workflows/pipeline.yml`, runs on every push to `main` (and on pull requests,
 where it only runs the checks):
 
-| Job                                 | Runs when                                                    | Result                                                                                          |
-| ----------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `ci`                                | always                                                       | lint (ESLint, ruff), `black --check`, type-check, tests (Jest + pytest)                         |
-| `android-build` → `android-release` | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | Signed release APK published on the **Releases** page (`android-v1.0.<code>`)                   |
-| `backend-build` → `backend-deploy`  | `apps/backend/**`, `packages/**`, backend deps in lockfile   | Image `sortund-backend:<sha>` → restarted on the server, health-checked, rolled back on failure |
-| `worker-build` → `worker-deploy`    | `apps/ai-worker/**`                                          | Image `ai-worker:<sha>` → restarted on the server, health-checked, rolled back on failure       |
+| Job                                  | Runs when                                                    | Result                                                                                           |
+| ------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `ci`                                 | always                                                       | lint (ESLint, ruff), `black --check`, type-check, tests (Jest + pytest)                          |
+| `android-build` -> `android-release` | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | Signed release APK published on the **Releases** page (`android-v1.0.<code>`)                    |
+| `backend-build` -> `backend-deploy`  | `apps/backend/**`, `packages/**`, backend deps in lockfile   | Image `sortund-backend:<sha>` -> restarted on the server, health-checked, rolled back on failure |
+| `worker-build` -> `worker-deploy`    | `apps/ai-worker/**`                                          | Image `ai-worker:<sha>` -> restarted on the server, health-checked, rolled back on failure       |
 
 `.github/scripts/detect-changes.py` decides what changed; for `pnpm-lock.yaml` it compares the
 per-app `importers` blocks, so a backend-only dependency change does not ship a new APK. Builds run in
 parallel with `ci`, but nothing is published or deployed unless `ci` passed. After a healthy deploy the
 image is also tagged `:latest`; the server keeps the previous image for rollback. Changing the workflow
-itself rebuilds and redeploys everything. Manual run: _Actions → CI/CD → Run workflow_ (choose what to
+itself rebuilds and redeploys everything. Manual run: _Actions -> CI/CD -> Run workflow_ (choose what to
 build).
 
 Server layout (`olegserver`): containers `sortund-backend`, `sortund-postgres` and `ai-worker` share the
@@ -139,5 +141,3 @@ APK signing uses the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYS
 The version code is the workflow run number + 100 (the offset continues the numbering of the old
 `release-android.yml` workflow), so each APK installs over the previous one.
 The app checks GitHub Releases on start and offers to install a newer APK.
-
-See [docs/requirements.md](docs/requirements.md) for how each functional requirement is implemented.
