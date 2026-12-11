@@ -242,17 +242,15 @@ export default function MusicHomeScreen() {
                 facets={facets}
                 value={filters}
                 onClose={() => setFiltersOpen(false)}
-                onApply={(f) => {
+                onApply={(f, key, dir) => {
                     setFilters(f);
+                    setSortKey(key);
+                    setSortDir(dir);
                     setFiltersOpen(false);
                 }}
                 countFor={(f) => applyFilters(searched, f).length}
                 sortKey={sortKey}
                 sortDir={sortDir}
-                onSortChange={(key, dir) => {
-                    setSortKey(key);
-                    setSortDir(dir);
-                }}
             />
             {trackMenu.menu}
         </AppScreen>

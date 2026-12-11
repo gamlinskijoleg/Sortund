@@ -53,6 +53,9 @@ const CATEGORY_TITLES: Partial<Record<TagCategory, TranslationKey>> = {
     language: "track.language",
     theme: "track.themes",
 };
+/** Lines of lyrics shown before "show more". */
+const LYRICS_PREVIEW_LINES = 6;
+
 const CATEGORY_ORDER: TagCategory[] = [
     "genre",
     "style",
@@ -89,6 +92,7 @@ function AnalysisState({ track }: { track: MusicTrack }) {
         return (
             <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={t("track.guestHint")}
                 onPress={() => router.push("/auth/login")}
                 style={({ pressed }) => [styles.hint, pressed && { opacity: 0.6 }]}
             >
@@ -182,6 +186,9 @@ export default function TrackCardScreen() {
     );
     const [playlistOpen, setPlaylistOpen] = useState(false);
     const [lyricsOpen, setLyricsOpen] = useState(false);
+    // Lines of the full lyrics at the card's width: a long single paragraph (Whisper) is cut at
+    // six lines too, so counting line breaks is not enough to know whether "more" is needed.
+    const [lyricsLines, setLyricsLines] = useState(0);
     const [analysisOpen, setAnalysisOpen] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const [fileInfoOpen, setFileInfoOpen] = useState(false);
@@ -320,6 +327,9 @@ export default function TrackCardScreen() {
                     <View style={{ marginBottom: 22 }}>
                         <Pressable
                             accessibilityRole="button"
+                            accessibilityLabel={t(
+                                analysisOpen ? "track.analysisHide" : "track.analysisDetails"
+                            )}
                             accessibilityState={{ expanded: analysisOpen }}
                             onPress={() => setAnalysisOpen(!analysisOpen)}
                             style={styles.disclosure}
@@ -392,6 +402,7 @@ export default function TrackCardScreen() {
                                     // refresh lyrics and metadata); it bypasses the server cache.
                                     <Pressable
                                         accessibilityRole="button"
+                                        accessibilityLabel={t("track.refreshAnalysis")}
                                         onPress={() => startAnalysis(track, true)}
                                         hitSlop={10}
                                         style={[
@@ -426,6 +437,7 @@ export default function TrackCardScreen() {
                 {copies > 1 && (
                     <Pressable
                         accessibilityRole="button"
+                        accessibilityLabel={`${t("duplicates.title")}, ${t("duplicates.copies", { n: copies })}`}
                         onPress={() => router.push("/library/duplicates")}
                         style={({ pressed }) => [styles.disclosure, pressed && { opacity: 0.6 }]}
                     >
@@ -466,13 +478,22 @@ export default function TrackCardScreen() {
                                 </Text>
                             )}
                             <Text
-                                style={{ color: theme.textMuted, lineHeight: 22, fontSize: 15 }}
-                                numberOfLines={lyricsOpen ? undefined : 6}
+                                style={[styles.lyrics, { color: theme.textMuted }]}
+                                numberOfLines={lyricsOpen ? undefined : LYRICS_PREVIEW_LINES}
+                            >
+                                {lyrics}
+                            </Text>
+                            {/* Invisible full copy, only measured for its number of lines. */}
+                            <Text
+                                style={[styles.lyrics, styles.measure]}
+                                onTextLayout={(e) => setLyricsLines(e.nativeEvent.lines.length)}
+                                accessibilityElementsHidden
+                                importantForAccessibility="no-hide-descendants"
                             >
                                 {lyrics}
                             </Text>
                             <View style={styles.lyricsActions}>
-                                {lyrics.split("\n").length > 6 && (
+                                {lyricsLines > LYRICS_PREVIEW_LINES && (
                                     <Pressable
                                         accessibilityRole="button"
                                         onPress={() => setLyricsOpen(!lyricsOpen)}
@@ -485,9 +506,9 @@ export default function TrackCardScreen() {
                                         </Text>
                                     </Pressable>
                                 )}
-                                <View style={{ flex: 1 }} />
                                 <Pressable
                                     accessibilityRole="button"
+                                    accessibilityLabel={t("lyrics.fullScreen")}
                                     onPress={() =>
                                         router.push({
                                             pathname: "/lyrics/[assetId]",
@@ -604,6 +625,17 @@ const styles = StyleSheet.create({
     tagRow: { flexDirection: "row", alignItems: "center", gap: 10, height: 28 },
     percent: { width: 38, textAlign: "right", fontSize: 12, fontVariant: ["tabular-nums"] },
     wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    lyricsActions: { flexDirection: "row", alignItems: "center", gap: 12 },
-    inline: { flexDirection: "row", alignItems: "center", gap: 6 },
+    lyrics: { lineHeight: 22, fontSize: 15 },
+    // Same width as the visible lyrics (card padding), out of the layout and invisible.
+    measure: { position: "absolute", left: 16, right: 16, top: 0, opacity: 0 },
+    // Wraps with a large system font instead of cutting "full screen" off at the card's edge;
+    // the full-screen link keeps to the right (marginLeft: auto).
+    lyricsActions: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        columnGap: 12,
+        rowGap: 10,
+    },
+    inline: { flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto" },
 });

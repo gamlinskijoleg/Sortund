@@ -26,21 +26,25 @@ export function AddToPlaylistSheet({
     const artwork = useMemo(() => new Map(library.map((x) => [x.assetId, x.artwork])), [library]);
     const [name, setName] = useState("");
 
+    // A name typed but not used does not come back the next time the sheet opens.
+    const close = () => {
+        setName("");
+        onClose();
+    };
     const add = (id: string, playlistName: string) => {
         usePlaylistStore.getState().addTracks(id, assetIds);
         onAdded?.(playlistName);
-        onClose();
+        close();
     };
     const create = () => {
         if (!name.trim()) return;
         const created = usePlaylistStore.getState().create(name, assetIds);
-        setName("");
         onAdded?.(created.name);
-        onClose();
+        close();
     };
 
     return (
-        <Sheet visible={visible} onClose={onClose} title={t("playlist.choose")}>
+        <Sheet visible={visible} onClose={close} title={t("playlist.choose")}>
             <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
                 <TextInput
                     value={name}

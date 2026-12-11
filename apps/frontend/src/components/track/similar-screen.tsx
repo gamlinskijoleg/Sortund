@@ -153,7 +153,10 @@ export default function SimilarScreen() {
                 renderItem={({ item, index }) => (
                     <TrackListItem
                         track={item.track}
-                        onPress={() => playQueue(queue, index)}
+                        onPress={() => {
+                            playQueue(queue, index);
+                            openPlayer();
+                        }}
                         onLongPress={() => openTrack(item.track.assetId)}
                         trailingActionSlot={
                             <View

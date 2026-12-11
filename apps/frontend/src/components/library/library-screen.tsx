@@ -43,6 +43,7 @@ function Tile({
     return (
         <Pressable
             accessibilityRole="button"
+            accessibilityLabel={`${title}, ${subtitle}`}
             onPress={onPress}
             style={({ pressed }) => [
                 styles.tile,
@@ -97,6 +98,12 @@ export default function LibraryScreen() {
         }, [])
     );
     const lastPlayed = lastPlayedId ? byId.get(lastPlayedId) : undefined;
+
+    // Closing the sheet in any way forgets the typed name.
+    const closeCreate = () => {
+        setCreateOpen(false);
+        setName("");
+    };
 
     const onImport = async () => {
         try {
@@ -153,6 +160,7 @@ export default function LibraryScreen() {
                 {duplicateGroups > 0 && (
                     <Pressable
                         accessibilityRole="button"
+                        accessibilityLabel={`${t("duplicates.title")}, ${t("duplicates.groups", { n: duplicateGroups })}`}
                         onPress={() => router.push("/library/duplicates")}
                         style={({ pressed }) => [styles.dupRow, pressed && { opacity: 0.6 }]}
                     >
@@ -202,6 +210,13 @@ export default function LibraryScreen() {
                         <Pressable
                             key={p.id}
                             accessibilityRole="button"
+                            accessibilityLabel={[
+                                p.name,
+                                p.isSmart ? t("library.smart") : "",
+                                t("common.tracks", { n: items.length }),
+                            ]
+                                .filter(Boolean)
+                                .join(", ")}
                             onPress={() =>
                                 router.push({ pathname: "/playlist/[id]", params: { id: p.id } })
                             }
@@ -264,11 +279,7 @@ export default function LibraryScreen() {
                 ]}
             />
 
-            <Sheet
-                visible={createOpen}
-                onClose={() => setCreateOpen(false)}
-                title={t("library.newPlaylist")}
-            >
+            <Sheet visible={createOpen} onClose={closeCreate} title={t("library.newPlaylist")}>
                 <View style={{ gap: 14 }}>
                     <Field
                         label={t("playlist.name")}
@@ -281,8 +292,7 @@ export default function LibraryScreen() {
                         disabled={!name.trim()}
                         onPress={() => {
                             const p = usePlaylistStore.getState().create(name);
-                            setName("");
-                            setCreateOpen(false);
+                            closeCreate();
                             router.push({ pathname: "/playlist/[id]", params: { id: p.id } });
                         }}
                     />

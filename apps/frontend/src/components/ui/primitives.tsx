@@ -67,6 +67,7 @@ export function AppButton({
     return (
         <Pressable
             accessibilityRole="button"
+            accessibilityLabel={label}
             accessibilityState={{ disabled: !!disabled, busy: !!loading }}
             onPress={onPress}
             disabled={disabled || loading}
@@ -89,7 +90,7 @@ export function AppButton({
             )}
             <Text
                 style={[styles.buttonLabel, compact && { fontSize: 14 }, { color: fg }]}
-                numberOfLines={1}
+                numberOfLines={2}
             >
                 {label}
             </Text>
@@ -178,6 +179,7 @@ export function Chip({
     return (
         <Pressable
             accessibilityRole="button"
+            accessibilityLabel={label}
             accessibilityState={{ selected: !!selected }}
             onPress={press}
             style={({ pressed }) => [...base, pressScale(pressed)]}
@@ -535,6 +537,7 @@ export function PopoverMenu({
                     <Pressable
                         key={item.label}
                         accessibilityRole="menuitem"
+                        accessibilityLabel={item.label}
                         onPress={() => {
                             onClose();
                             item.onPress();
@@ -691,6 +694,8 @@ export function ListRow({
     return (
         <Pressable
             accessibilityRole="button"
+            accessibilityLabel={[title, subtitle, value].filter(Boolean).join(", ")}
+            accessibilityState={{ disabled: !!disabled }}
             disabled={disabled}
             onPress={onPress}
             style={({ pressed }) => [...style, pressed && { backgroundColor: theme.surfaceStrong }]}
@@ -704,10 +709,13 @@ export function Toggle({
     value,
     onChange,
     disabled,
+    label,
 }: {
     value: boolean;
     onChange: (v: boolean) => void;
     disabled?: boolean;
+    /** What the switch turns on, for screen readers (the visible text is next to it). */
+    label: string;
 }) {
     const theme = useAppTheme();
     const x = useSharedValue(value ? 20 : 0);
@@ -718,6 +726,7 @@ export function Toggle({
     return (
         <Pressable
             accessibilityRole="switch"
+            accessibilityLabel={label}
             accessibilityState={{ checked: value, disabled: !!disabled }}
             disabled={disabled}
             onPress={() => onChange(!value)}
@@ -854,9 +863,10 @@ function EqBar({
 /** Animated equaliser marking the track that is playing. */
 export function Equalizer({ paused, color }: { paused?: boolean; color?: string }) {
     const theme = useAppTheme();
+    const t = useT();
     const c = color ?? theme.text;
     return (
-        <View style={styles.eq} accessibilityLabel="Now playing">
+        <View style={styles.eq} accessibilityLabel={t("player.nowPlaying")}>
             <EqBar delay={0} color={c} paused={paused} restHeight={8} />
             <EqBar delay={250} color={c} paused={paused} restHeight={13} />
             <EqBar delay={500} color={c} paused={paused} restHeight={6} />
@@ -918,7 +928,7 @@ const styles = StyleSheet.create({
         minHeight: 50,
     },
     buttonCompact: { minHeight: 40, paddingHorizontal: 16, borderRadius: 20 },
-    buttonLabel: { fontSize: 15, fontWeight: "700" },
+    buttonLabel: { fontSize: 15, fontWeight: "700", textAlign: "center", flexShrink: 1 },
     iconButton: {
         width: 44,
         height: 44,

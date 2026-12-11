@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { setOptions } from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -18,6 +19,7 @@ import { listenForAnalysisPushes } from "../notifications/push";
 import { registerSessionHooks } from "../session/session-hooks";
 import { UpdateSheet } from "../components/updates/update-sheet";
 import { useUpdateStore } from "../updates/updater";
+import { useUiStore } from "../store/useUiStore";
 import { useAppTheme, useResolvedScheme } from "../theme/app-theme";
 import { log } from "@/utils/logger";
 
@@ -36,12 +38,14 @@ registerSessionHooks();
 export default function RootLayout() {
     const scheme = useResolvedScheme();
     const theme = useAppTheme();
+    // While the full player covers the app, screen readers must not reach the screen below it.
+    const playerExpanded = useUiStore((s) => s.playerExpanded);
 
     useEffect(() => {
         initPlayer();
         // A scan may remove deleted files from playlists in SQLite; keep the store in step.
         const unsubscribeScan = onLibraryScanned(() => usePlaylistStore.getState().load());
-        startLibrarySync();
+        void startLibrarySync();
         usePlaylistStore.getState().load();
         void useAuthStore.getState().restore();
         // Release builds look for a newer APK on GitHub a few seconds after start.
@@ -60,15 +64,21 @@ export default function RootLayout() {
         <GestureHandlerRootView style={{ flex: 1 }}>
             <SafeAreaProvider>
                 <StatusBar style={scheme === "dark" ? "light" : "dark"} />
-                <Stack
-                    screenOptions={{
-                        headerShown: false,
-                        contentStyle: { backgroundColor: theme.background },
-                        animation: "fade",
-                    }}
-                />
-                <MiniPlayer />
-                <MusicBottomNav />
+                <View
+                    style={{ flex: 1 }}
+                    importantForAccessibility={playerExpanded ? "no-hide-descendants" : "auto"}
+                    accessibilityElementsHidden={playerExpanded}
+                >
+                    <Stack
+                        screenOptions={{
+                            headerShown: false,
+                            contentStyle: { backgroundColor: theme.background },
+                            animation: "fade",
+                        }}
+                    />
+                    <MiniPlayer />
+                    <MusicBottomNav />
+                </View>
                 <PlayerSheet />
                 <UpdateSheet />
             </SafeAreaProvider>

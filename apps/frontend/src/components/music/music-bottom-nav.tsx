@@ -53,6 +53,7 @@ export function MusicBottomNav() {
                     <Pressable
                         key={tab.href}
                         accessibilityRole="tab"
+                        accessibilityLabel={t(tab.label)}
                         accessibilityState={{ selected: active }}
                         onPress={() => {
                             if (!active) router.replace(tab.href);

@@ -5,7 +5,7 @@ import { AppScreen } from "../app-screen";
 import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
 import { EmptyState, TopBar } from "../ui/primitives";
 import { useBottomSpace } from "../music/mini-player";
-import { openTrack } from "../../navigation/routes";
+import { openPlayer, openTrack } from "../../navigation/routes";
 import { useTrackMenu } from "../shared/track-menu";
 import { playQueue } from "../../player/play-queue";
 import { CollectionHeader } from "./playlist-screen";
@@ -56,7 +56,10 @@ export default function LibrarySectionScreen() {
                 renderItem={({ item, index }) => (
                     <TrackListItem
                         track={item}
-                        onPress={() => playQueue(tracks, index)}
+                        onPress={() => {
+                            playQueue(tracks, index);
+                            openPlayer();
+                        }}
                         onLongPress={() => openTrack(item.assetId)}
                         onMore={(y) => trackMenu.open(item, y)}
                     />

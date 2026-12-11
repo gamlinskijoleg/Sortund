@@ -295,11 +295,14 @@ export default function AiAnalyzeScreen() {
             <ScreenTitle
                 title={t("ai.title")}
                 right={
-                    <IconButton
-                        icon={selecting ? "close" : "checkbox-multiple-marked-outline"}
-                        label={t(selecting ? "ai.selectExit" : "ai.select")}
-                        onPress={() => (selecting ? exitSelection() : setSelecting(true))}
-                    />
+                    <>
+                        <IconButton
+                            icon={selecting ? "close" : "checkbox-multiple-marked-outline"}
+                            label={t(selecting ? "ai.selectExit" : "ai.select")}
+                            onPress={() => (selecting ? exitSelection() : setSelecting(true))}
+                        />
+                        <ProfileButton email={email} />
+                    </>
                 }
             />
 

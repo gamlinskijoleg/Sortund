@@ -17,12 +17,12 @@ import {
     type MenuItem,
 } from "../ui/primitives";
 import { useBottomSpace } from "../music/mini-player";
-import { openTrack } from "../../navigation/routes";
+import { openPlayer, openTrack } from "../../navigation/routes";
 import { playQueue } from "../../player/play-queue";
 import { useListeningTime, useT } from "../../i18n";
 import { evaluateSmartPlaylist } from "../../library/smart";
 import { exportPlaylist } from "../../library/m3u-io";
-import type { MusicTrack } from "../../data/types";
+import type { MusicTrack, Playlist } from "../../data/types";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
@@ -85,7 +85,11 @@ export default function PlaylistScreen() {
     const { id } = useLocalSearchParams<{ id: string }>();
     const t = useT();
     const theme = useAppTheme();
-    const playlist = usePlaylistStore((s) => s.playlists.find((p) => p.id === id));
+    const stored = usePlaylistStore((s) => s.playlists.find((p) => p.id === id));
+    // Kept when the playlist is deleted: the screen keeps showing it while it fades out on the
+    // way back, instead of flashing "not found".
+    const [deleted, setDeleted] = useState<Playlist | null>(null);
+    const playlist = stored ?? deleted ?? undefined;
     const library = usePlayerStore((s) => s.libraryTracks);
     const allTracks = usePlayerStore((s) => s.allTracks);
     const [renameOpen, setRenameOpen] = useState(false);
@@ -125,8 +129,9 @@ export default function PlaylistScreen() {
                 text: t("common.delete"),
                 style: "destructive",
                 onPress: () => {
-                    store.remove(playlist.id);
+                    setDeleted(playlist);
                     router.back();
+                    store.remove(playlist.id);
                 },
             },
         ]);
@@ -217,7 +222,11 @@ export default function PlaylistScreen() {
                     <TrackListItem
                         track={item}
                         showDuration={!editing}
-                        onPress={() => (editing ? undefined : playQueue(tracks, index))}
+                        onPress={() => {
+                            if (editing) return;
+                            playQueue(tracks, index);
+                            openPlayer();
+                        }}
                         onLongPress={() => openTrack(item.assetId)}
                         leadingSlot={
                             editing ? (

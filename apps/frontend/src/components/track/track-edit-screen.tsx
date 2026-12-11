@@ -17,12 +17,14 @@ import { AppScreen } from "../app-screen";
 import {
     AppButton,
     Chip,
+    EmptyState,
     Field,
     IconButton,
     ListRow,
     Section,
     Sheet,
     Toggle,
+    TopBar,
 } from "../ui/primitives";
 import { useUnsavedChangesPrompt } from "../shared/unsaved-changes";
 import { saveTrackEdits } from "../../data/library";
@@ -98,12 +100,17 @@ function OptionSheet({
     const t = useT();
     const theme = useAppTheme();
     const [custom, setCustom] = useState("");
-    const pick = (v: string) => {
-        onPick(v);
+    // The custom value field starts empty every time the sheet opens.
+    const close = () => {
+        setCustom("");
         onClose();
     };
+    const pick = (v: string) => {
+        onPick(v);
+        close();
+    };
     return (
-        <Sheet visible={visible} onClose={onClose} title={title}>
+        <Sheet visible={visible} onClose={close} title={title}>
             <View style={{ borderRadius: 16, overflow: "hidden", backgroundColor: theme.surface }}>
                 <ListRow
                     first
@@ -238,7 +245,10 @@ export default function TrackEditScreen() {
     if (!track)
         return (
             <AppScreen>
-                <View />
+                <View style={{ paddingHorizontal: 8 }}>
+                    <TopBar />
+                </View>
+                <EmptyState icon="music-note-off" text={t("track.notFound")} />
             </AppScreen>
         );
 
@@ -436,6 +446,7 @@ export default function TrackEditScreen() {
                             )}
                         </View>
                         <Toggle
+                            label={t("edit.writeToFile")}
                             value={writeFile && writable}
                             disabled={!writable}
                             onChange={(on) => void toggleWriteFile(on)}

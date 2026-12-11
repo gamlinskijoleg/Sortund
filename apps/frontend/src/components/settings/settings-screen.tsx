@@ -67,7 +67,6 @@ export default function SettingsScreen() {
     const user = useAuthStore((s) => s.user);
     const status = useAuthStore((s) => s.status);
     const trackCount = usePlayerStore((s) => s.libraryTracks.length);
-    const scanning = usePlayerStore((s) => s.isLibraryLoading);
     const updateChecking = useUpdateStore((s) => s.status === "checking");
     const [syncing, setSyncing] = useState(false);
     const lastSync = useLastSync();
@@ -91,11 +90,12 @@ export default function SettingsScreen() {
         const code = await useAuthStore.getState().logout(true);
         if (code) Alert.alert(t("common.error"), t(AUTH_ERROR_KEYS[code]));
     };
+    // The note (with a spinner) stays exactly as long as the scan runs.
     const rescan = (full: boolean) => {
+        if (rescanNote) return;
         setRescanOpen(false);
         setRescanNote(t(full ? "settings.scanningAll" : "settings.scanningNew"));
-        rescanLibrary(full);
-        setTimeout(() => setRescanNote(null), 6000);
+        void rescanLibrary(full).finally(() => setRescanNote(null));
     };
 
     const signedIn = status === "signedIn";
@@ -205,6 +205,7 @@ export default function SettingsScreen() {
                     <Card>
                         <Pressable
                             accessibilityRole="button"
+                            accessibilityLabel={`${t("settings.rescan")}, ${rescanNote ?? t("common.tracks", { n: trackCount })}`}
                             accessibilityState={{ expanded: rescanOpen }}
                             onPress={() => setRescanOpen(!rescanOpen)}
                             style={({ pressed }) => [
@@ -227,7 +228,7 @@ export default function SettingsScreen() {
                                     {rescanNote ?? t("common.tracks", { n: trackCount })}
                                 </Text>
                             </View>
-                            {scanning && rescanNote ? (
+                            {rescanNote ? (
                                 <ActivityIndicator color={theme.text} />
                             ) : (
                                 <MaterialCommunityIcons

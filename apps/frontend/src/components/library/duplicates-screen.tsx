@@ -5,7 +5,7 @@ import { AppScreen } from "../app-screen";
 import { TrackListItem } from "../shared/track-list-item";
 import { EmptyState, TopBar } from "../ui/primitives";
 import { useBottomSpace } from "../music/mini-player";
-import { openTrack } from "../../navigation/routes";
+import { openPlayer, openTrack } from "../../navigation/routes";
 import { useTrackMenu } from "../shared/track-menu";
 import { playQueue } from "../../player/play-queue";
 import { useT } from "../../i18n";
@@ -74,7 +74,10 @@ export default function DuplicatesScreen() {
                     <TrackListItem
                         track={item}
                         subtitle={folderOf(item.sourceUri)}
-                        onPress={() => playQueue([item], 0)}
+                        onPress={() => {
+                            playQueue([item], 0);
+                            openPlayer();
+                        }}
                         onLongPress={() => openTrack(item.assetId)}
                         onMore={(y) => trackMenu.open(item, y)}
                         showDuration={false}

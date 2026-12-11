@@ -315,7 +315,7 @@ describe("startLibrarySync", () => {
         const cached = cachedFrom([makeAlbum("rock", 1)]);
         mockDb.getCachedTracks.mockReturnValue(cached);
 
-        startLibrarySync(true);
+        void startLibrarySync(true);
 
         expect(mockDb.relocateArtwork).toHaveBeenCalledWith(
             "file:///data/app/cache/",
@@ -332,7 +332,7 @@ describe("startLibrarySync", () => {
             throw new Error("disk I/O error");
         });
 
-        startLibrarySync(true);
+        void startLibrarySync(true);
 
         expect(store.setLibraryTracks).toHaveBeenCalled();
     });

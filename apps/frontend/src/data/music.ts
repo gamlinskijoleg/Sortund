@@ -333,9 +333,9 @@ export async function syncMusicLibrary(
 const PARSER_VERSION_KEY = "library.titleParserVersion";
 
 /** Loads the cached library instantly, then rescans the device in the background. */
-export function startLibrarySync(force = false) {
+export function startLibrarySync(force = false): Promise<void> {
     const store = usePlayerStore.getState();
-    if (store.hasSynced && !force) return;
+    if (store.hasSynced && !force) return Promise.resolve();
     store.setHasSynced(true);
 
     try {
@@ -355,25 +355,30 @@ export function startLibrarySync(force = false) {
         const reparse = kvGet(PARSER_VERSION_KEY) !== String(TITLE_PARSER_VERSION);
         const toSync = reparse ? cached.map((t) => ({ ...t, modificationTime: 0 })) : cached;
 
-        setTimeout(() => {
-            void (async () => {
-                try {
-                    await syncMusicLibrary(toSync, () => {
-                        refreshLibrary();
+        // Resolves once the scan has finished (the settings screen shows it while it runs).
+        return new Promise((resolve) => {
+            setTimeout(() => {
+                void (async () => {
+                    try {
+                        await syncMusicLibrary(toSync, () => {
+                            refreshLibrary();
+                            usePlayerStore.getState().setLibraryLoading(false);
+                        });
+                        if (reparse) kvSet(PARSER_VERSION_KEY, String(TITLE_PARSER_VERSION));
+                    } catch (syncError) {
+                        log.error("Error during syncMusicLibrary:", syncError);
+                    } finally {
                         usePlayerStore.getState().setLibraryLoading(false);
-                    });
-                    if (reparse) kvSet(PARSER_VERSION_KEY, String(TITLE_PARSER_VERSION));
-                } catch (syncError) {
-                    log.error("Error during syncMusicLibrary:", syncError);
-                } finally {
-                    usePlayerStore.getState().setLibraryLoading(false);
-                    notifyLibraryScanned();
-                }
-            })();
-        }, 500);
+                        notifyLibraryScanned();
+                        resolve();
+                    }
+                })();
+            }, 500);
+        });
     } catch (err) {
         log.error("Error initializing tracks database:", err);
         store.setLibraryLoading(false);
+        return Promise.resolve();
     }
 }
 
@@ -381,16 +386,13 @@ export function startLibrarySync(force = false) {
  * Manual rescan from the settings. The quick one reads only new and modified files (REQ 12);
  * the full one reads every file again (useful when tags were changed by another app).
  */
-export function rescanLibrary(full: boolean) {
-    if (!full) {
-        startLibrarySync(true);
-        return;
-    }
+export function rescanLibrary(full: boolean): Promise<void> {
+    if (!full) return startLibrarySync(true);
     // Pretending every cached file is older than it is forces all of them to be re-read,
     // while deleted files are still detected through the cached ids. As an explicit user action it
     // may also remove most of the library (e.g. after the user really deleted a whole SD card).
     const cached = getCachedTracks().map((t) => ({ ...t, modificationTime: 0 }));
-    void syncMusicLibrary(cached, refreshLibrary, { allowMassDeletion: true })
+    return syncMusicLibrary(cached, refreshLibrary, { allowMassDeletion: true })
         .catch((error) => log.error("Full rescan failed:", error))
         .finally(() => {
             refreshLibrary();
@@ -400,6 +402,6 @@ export function rescanLibrary(full: boolean) {
 
 export function useMusicLibrary() {
     useEffect(() => {
-        startLibrarySync();
+        void startLibrarySync();
     }, []);
 }

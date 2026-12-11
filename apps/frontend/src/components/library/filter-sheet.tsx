@@ -106,7 +106,10 @@ function RangeInputs({
     );
 }
 
-/** Filters (REQ 36) and sorting (REQ 37) in one sheet; several filters can be combined. */
+/**
+ * Filters (REQ 36) and sorting (REQ 37) in one sheet; several filters can be combined. Both are a
+ * draft until "Show": closing the sheet any other way changes nothing.
+ */
 export function FilterSheet({
     visible,
     facets,
@@ -114,25 +117,29 @@ export function FilterSheet({
     onApply,
     onClose,
     countFor,
-    sortKey,
-    sortDir,
-    onSortChange,
+    sortKey: initialSortKey,
+    sortDir: initialSortDir,
 }: {
     visible: boolean;
     facets: Facets;
     value: LibraryFilters;
-    onApply: (filters: LibraryFilters) => void;
+    onApply: (filters: LibraryFilters, sortKey: SortKey, sortDir: SortDir) => void;
     onClose: () => void;
     countFor: (filters: LibraryFilters) => number;
     sortKey: SortKey;
     sortDir: SortDir;
-    onSortChange: (key: SortKey, dir: SortDir) => void;
 }) {
     const t = useT();
     const label = useValueLabel();
     const theme = useAppTheme();
     // The parent remounts the sheet (key) on every opening, so the draft starts from `value`.
     const [draft, setDraft] = useState<LibraryFilters>(value);
+    const [sortKey, setSortKey] = useState<SortKey>(initialSortKey);
+    const [sortDir, setSortDir] = useState<SortDir>(initialSortDir);
+    const onSortChange = (key: SortKey, dir: SortDir) => {
+        setSortKey(key);
+        setSortDir(dir);
+    };
 
     const rareSet =
         draft.keys.length +
@@ -171,7 +178,7 @@ export function FilterSheet({
                     )}
                     <AppButton
                         label={t("filters.show", { n: countFor(draft) })}
-                        onPress={() => onApply(draft)}
+                        onPress={() => onApply(draft, sortKey, sortDir)}
                         style={{ flex: 1 }}
                     />
                 </View>
