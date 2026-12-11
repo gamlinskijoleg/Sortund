@@ -68,7 +68,8 @@
             "expo-sharing",
             "expo-notifications",
             "./plugins/with-release-signing",
-            "./plugins/with-dev-variant"
+            "./plugins/with-dev-variant",
+            "./plugins/with-media-control-strings"
         ],
         "experiments": {
             "typedRoutes": true,

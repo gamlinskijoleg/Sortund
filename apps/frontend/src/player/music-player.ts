@@ -9,12 +9,15 @@ import {
     Command,
     enableMediaControls,
     PlaybackState,
+    RatingType,
     updateMetadata,
     updatePlaybackState,
     type MediaControlEvent,
+    type MediaMetadata,
 } from "expo-media-control";
 import { Image } from "react-native";
 import appIcon from "../../assets/icon.png";
+import { toggleFavourite } from "../data/library";
 import type { MusicTrack } from "../data/types";
 import { t } from "../i18n";
 import { artistLabel } from "../library/track-utils";
@@ -52,6 +55,8 @@ async function configureSession() {
                 Command.NEXT_TRACK,
                 Command.PREVIOUS_TRACK,
                 Command.SEEK,
+                // The heart button (Android); it appears with the heart rating in the metadata.
+                Command.SET_RATING,
             ],
             compactCapabilities: [Command.PREVIOUS_TRACK, Command.PLAY, Command.NEXT_TRACK],
         });
@@ -100,21 +105,47 @@ function playTrack(player: AudioPlayer, track: MusicTrack) {
         return;
     }
 
+    // Sent after play(): the notification must not delay the audio.
+    sendMetadata(track, 0);
+}
+
+/** What the notification, the lock screen and the system player show for `track`. */
+function notificationMetadata(track: MusicTrack, elapsedTime: number): MediaMetadata {
     // Covers are files (extracted at scan time, downloaded after analysis). Databases of very
     // old versions may still hold inline `data:` images, too large to hand to the system.
     const artwork =
         track.artwork && !track.artwork.startsWith("data:") ? track.artwork : fallbackArtworkUri;
-    // Sent after play(): the notification must not delay the audio.
-    updateMetadata({
+    return {
         title: track.title,
         artist: artistLabel(track, t),
         album: track.album ?? "",
         artwork: artwork ? { uri: artwork } : undefined,
         duration: track.duration / 1000,
-        elapsedTime: 0,
-    }).catch((error) => {
+        elapsedTime,
+        // The heart button shows and edits the favourite flag (REQ 49).
+        rating: { type: RatingType.HEART, value: !!track.isFavourite },
+    };
+}
+
+function sendMetadata(track: MusicTrack, elapsedTime: number) {
+    updateMetadata(notificationMetadata(track, elapsedTime)).catch((error) => {
         log.warn("Player: failed to update the notification metadata", error);
     });
+}
+
+/**
+ * The heart in the notification was tapped. The button flips at once; the metadata sent back is
+ * the source of truth, so it confirms the change (or the old value when there is no track).
+ */
+function onHeartTapped(data: unknown) {
+    const store = usePlayerStore.getState();
+    const track = store.activeTrack;
+    const wanted = isRecord(data) && data.type === RatingType.HEART ? data.rating : undefined;
+    if (!track || typeof wanted !== "boolean") return;
+    const position = store.playerInstance?.currentTime ?? 0;
+    // toggleFavourite refreshes the track; the store subscription then sends the new metadata.
+    if (wanted !== !!track.isFavourite) toggleFavourite(track.assetId);
+    else sendMetadata(track, position);
 }
 
 function onStatus(player: AudioPlayer, status: AudioStatus) {
@@ -164,6 +195,9 @@ function onMediaCommand(event: MediaControlEvent) {
             }
             break;
         }
+        case Command.SET_RATING:
+            onHeartTapped(event.data);
+            break;
     }
 }
 
@@ -195,6 +229,17 @@ export function initPlayer() {
     usePlayerStore.subscribe((state, prev) => {
         if (state.playRequest !== prev.playRequest && state.activeTrack) {
             playTrack(player, state.activeTrack);
+            return;
+        }
+        // Favourite changed (in the app or from the notification's heart): refresh the heart
+        // without moving the notification's position.
+        const track = state.activeTrack;
+        if (
+            track &&
+            prev.activeTrack?.assetId === track.assetId &&
+            !!prev.activeTrack.isFavourite !== !!track.isFavourite
+        ) {
+            sendMetadata(track, player.currentTime);
         }
     });
 }

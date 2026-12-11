@@ -15,5 +15,9 @@ catalog:
     typescript: "~6.0.3"
     eslint: "^9.39.1"
 
+# Releases younger than the minimum release age; remove once they are old enough.
+minimumReleaseAgeExclude:
+    - expo-media-control@2.2.0
+
 nodeLinker: hoisted
 virtualStoreDirMaxLength: 60

@@ -11,6 +11,7 @@ type MediaListener = (event: { command: string; data?: unknown; timestamp: numbe
 
 interface FakePlayer {
     playing: boolean;
+    currentTime: number;
     replace: jest.Mock;
     play: jest.Mock;
     pause: jest.Mock;
@@ -27,6 +28,9 @@ let mockMediaListener: MediaListener | null;
 const mockUpdatePlaybackState = jest.fn((..._args: unknown[]) => Promise.resolve());
 const mockSetAudioMode = jest.fn((_mode: Record<string, unknown>) => Promise.resolve());
 const mockInsertListen = jest.fn((..._args: unknown[]) => 1);
+/** Metadata objects sent to the notification, oldest first. */
+let mockMetadata: Record<string, unknown>[];
+const mockToggleFavourite = jest.fn((_assetId: string): void => undefined);
 
 jest.mock("expo-audio", () => ({
     createAudioPlayer: jest.fn(() => mockPlayer),
@@ -35,7 +39,10 @@ jest.mock("expo-audio", () => ({
 
 jest.mock("expo-media-control", () => ({
     enableMediaControls: jest.fn(() => Promise.resolve()),
-    updateMetadata: jest.fn(() => mockUpdateMetadata()),
+    updateMetadata: jest.fn((metadata: Record<string, unknown>) => {
+        mockMetadata.push(metadata);
+        return mockUpdateMetadata();
+    }),
     updatePlaybackState: (...args: unknown[]) => mockUpdatePlaybackState(...args),
     addListener: (listener: MediaListener) => {
         mockMediaListener = listener;
@@ -47,7 +54,9 @@ jest.mock("expo-media-control", () => ({
         NEXT_TRACK: "nextTrack",
         PREVIOUS_TRACK: "previousTrack",
         SEEK: "seek",
+        SET_RATING: "setRating",
     },
+    RatingType: { HEART: "heart" },
     PlaybackState: { PLAYING: 2, PAUSED: 3, BUFFERING: 4 },
 }));
 
@@ -64,6 +73,11 @@ jest.mock("@/utils/logger", () => ({
     log: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
+// The real toggleFavourite writes SQLite and refreshes the store; the test does the refresh.
+jest.mock("../../src/data/library", () => ({
+    toggleFavourite: (assetId: string) => mockToggleFavourite(assetId),
+}));
+
 jest.mock("../../src/data/db", () => ({
     insertListen: (...args: unknown[]) => mockInsertListen(...args),
     updateListenDuration: jest.fn(),
@@ -72,6 +86,7 @@ jest.mock("../../src/data/db", () => ({
 function makeFakePlayer(): FakePlayer {
     const p: FakePlayer = {
         playing: false,
+        currentTime: 0,
         calls: [],
         statusListener: null,
         replace: jest.fn((src: { uri: string }) => {
@@ -151,6 +166,7 @@ beforeEach(() => {
     mockPlayer = makeFakePlayer();
     mockUpdateMetadata = () => Promise.resolve();
     mockMediaListener = null;
+    mockMetadata = [];
     // Fresh modules per test: music-player keeps module-level state.
     jest.isolateModules(() => {
         ({ usePlayerStore: store } = jest.requireActual<{ usePlayerStore: Store }>(
@@ -321,6 +337,82 @@ describe("music-player: media notification", () => {
         await settle();
         mockMediaListener!({ command: "seek", timestamp: 1_700_000_000_000 });
         expect(mockPlayer.calls.some((c) => c.startsWith("seekTo"))).toBe(false);
+    });
+});
+
+describe("music-player: heart button in the notification", () => {
+    /** What toggleFavourite does after its SQLite write: the store gets the refreshed track. */
+    function refreshWithFavourite(id: string, isFavourite: boolean) {
+        const tracks = store
+            .getState()
+            .tracks.map((x) => (x.assetId === id ? { ...x, isFavourite } : x));
+        store.getState().setLibraryTracks(tracks);
+    }
+    const lastRating = () => mockMetadata.at(-1)?.rating;
+
+    it("sends the favourite flag as a heart rating", async () => {
+        store.getState().setQueue([track("1", { isFavourite: true })], 0);
+        await settle();
+        expect(lastRating()).toEqual({ type: "heart", value: true });
+    });
+
+    it("a tap on an empty heart favourites the track and confirms it without restarting it", async () => {
+        store.getState().setQueue([track("1"), track("2")], 0);
+        await settle();
+        mockPlayer.currentTime = 37;
+        mockToggleFavourite.mockImplementationOnce((id) => refreshWithFavourite(id, true));
+
+        mockMediaListener!({
+            command: "setRating",
+            data: { type: "heart", rating: true },
+            timestamp: 0,
+        });
+
+        expect(mockToggleFavourite).toHaveBeenCalledWith("1");
+        expect(lastRating()).toEqual({ type: "heart", value: true });
+        // Only the heart changes: the position is kept and the audio is not replaced again.
+        expect(mockMetadata.at(-1)?.elapsedTime).toBe(37);
+        expect(replaceCount()).toBe(1);
+    });
+
+    it("a tap that matches the saved value only confirms it", async () => {
+        store.getState().setQueue([track("1", { isFavourite: true })], 0);
+        await settle();
+        const sent = mockMetadata.length;
+
+        mockMediaListener!({
+            command: "setRating",
+            data: { type: "heart", rating: true },
+            timestamp: 0,
+        });
+
+        expect(mockToggleFavourite).not.toHaveBeenCalled();
+        expect(mockMetadata).toHaveLength(sent + 1);
+        expect(lastRating()).toEqual({ type: "heart", value: true });
+    });
+
+    it("ignores rating events without a heart value", async () => {
+        store.getState().setQueue([track("1")], 0);
+        await settle();
+        const sent = mockMetadata.length;
+        mockMediaListener!({
+            command: "setRating",
+            data: { type: "fiveStars", rating: 4 },
+            timestamp: 0,
+        });
+        mockMediaListener!({ command: "setRating", timestamp: 0 });
+        expect(mockToggleFavourite).not.toHaveBeenCalled();
+        expect(mockMetadata).toHaveLength(sent);
+    });
+
+    it("updates the heart when the favourite changes in the app", async () => {
+        store.getState().setQueue([track("1")], 0);
+        await settle();
+        mockPlayer.currentTime = 12;
+        refreshWithFavourite("1", true);
+        expect(lastRating()).toEqual({ type: "heart", value: true });
+        expect(mockMetadata.at(-1)?.elapsedTime).toBe(12);
+        expect(replaceCount()).toBe(1);
     });
 });
 
