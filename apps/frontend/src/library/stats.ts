@@ -11,7 +11,7 @@ function top(map: Map<string, number>, limit: number): Bucket[] {
         .slice(0, limit);
 }
 
-/** Distribution of the library by a property (REQ 61). Unanalysed tracks are counted separately. */
+/** Distribution of the library by a property. Unanalysed tracks are counted separately. */
 export function libraryDistribution(
     tracks: MusicTrack[],
     pick: (t: MusicTrack) => string | undefined,
@@ -36,7 +36,7 @@ export type ListeningSummary = {
     topGenres: Bucket[];
 };
 
-/** Listening statistics for a period (REQ 63); artists and genres are ranked by listening time. */
+/** Listening statistics for a period; artists and genres are ranked by listening time. */
 export function summarizeListening(
     aggregates: ListenAggregate[],
     tracks: MusicTrack[],

@@ -24,7 +24,7 @@ export interface SyncResult {
     accepted: { items: number; playlists: number };
 }
 
-/** True when the incoming change should replace the stored one ("last write wins", REQ 60). */
+/** True when the incoming change should replace the stored one ("last write wins"). */
 export function incomingWins(
     incomingUpdatedAt: number,
     storedUpdatedAt: number | undefined

@@ -158,7 +158,7 @@ function OptionSheet({
     );
 }
 
-/** Manual editing of metadata and tags (REQ 39–42). */
+/** Manual editing of metadata and tags. */
 export default function TrackEditScreen() {
     const { assetId } = useLocalSearchParams<{ assetId: string }>();
     const t = useT();
@@ -209,7 +209,7 @@ export default function TrackEditScreen() {
         try {
             // Saved locally right away (an empty artist is allowed: it shows as "Unknown artist";
             // an empty title keeps the current one);
-            // the genre/mood corrections (REQ 41) are uploaded without holding up the screen.
+            // the genre/mood corrections are uploaded without holding up the screen.
             corrections = saveTrackEdits(track.assetId, {
                 title,
                 artist,

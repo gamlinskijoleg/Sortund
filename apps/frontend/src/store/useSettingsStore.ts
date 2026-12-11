@@ -13,7 +13,7 @@ interface SettingsState {
     setThemeMode: (mode: ThemeMode) => void;
 }
 
-/** Interface language and theme (REQ 64–65), persisted in the local SQLite database. */
+/** Interface language and theme, persisted in the local SQLite database. */
 export const useSettingsStore = create<SettingsState>((set) => ({
     language: "uk",
     themeMode: "system",

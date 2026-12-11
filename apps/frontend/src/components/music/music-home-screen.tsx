@@ -36,7 +36,7 @@ import { playQueue } from "../../player/play-queue";
 import { openPlayer, openTrack } from "../../navigation/routes";
 import { useTrackMenu } from "../shared/track-menu";
 
-/** Library browser: search, filters and sorting run locally and work offline (REQ 35–37). */
+/** Library browser: search, filters and sorting run locally and work offline. */
 export default function MusicHomeScreen() {
     const bottomSpace = useBottomSpace();
     useMusicLibrary();

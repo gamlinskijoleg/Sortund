@@ -26,7 +26,7 @@ export interface ModelComparison {
     macroF1Delta: number | null;
 }
 
-/** New metrics must not be worse than the active ones (REQ 75). */
+/** New metrics must not be worse than the active ones. */
 export function compareMetrics(
     candidate: ModelMetrics | null,
     active: ModelMetrics | null
@@ -159,7 +159,7 @@ export class ModelsService implements OnApplicationBootstrap {
         return `v${max + 1}`;
     }
 
-    /** Trains a new version on the approved genre corrections (REQ 73). */
+    /** Trains a new version on the approved genre corrections. */
     async train() {
         const approved = await this.corrections.find({
             where: { field: CorrectionField.Genre, status: CorrectionStatus.Approved },
@@ -247,7 +247,7 @@ export class ModelsService implements OnApplicationBootstrap {
         };
     }
 
-    /** Activates a version only if its metrics are not worse than the active one (REQ 75). */
+    /** Activates a version only if its metrics are not worse than the active one. */
     async activate(id: string) {
         const candidate = await this.versions.findOne({ where: { id } });
         if (!candidate) throw new NotFoundException("Model version not found");

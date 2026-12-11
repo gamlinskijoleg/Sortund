@@ -263,7 +263,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
         });
     }
 
-    /** Sends one push when all of the user's queued tracks are finished (REQ 17). */
+    /** Sends one push when all of the user's queued tracks are finished. */
     private async notifyIfQueueEmpty(userId: string): Promise<void> {
         try {
             const pending = await this.jobs.count({

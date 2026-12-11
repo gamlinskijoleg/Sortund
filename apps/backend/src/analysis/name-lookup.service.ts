@@ -22,7 +22,7 @@ export function lookupKey(item: NameLookupItem): string {
 }
 
 /**
- * Online artist/title check for messy file names (REQ 11). The app parses names offline and sends
+ * Online artist/title check for messy file names. The app parses names offline and sends
  * only the uncertain ones; answers are cached for everyone, so each name reaches the music
  * catalogues once.
  */

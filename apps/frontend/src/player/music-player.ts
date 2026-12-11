@@ -122,7 +122,7 @@ function notificationMetadata(track: MusicTrack, elapsedTime: number): MediaMeta
         artwork: artwork ? { uri: artwork } : undefined,
         duration: track.duration / 1000,
         elapsedTime,
-        // The heart button shows and edits the favourite flag (REQ 49).
+        // The heart button shows and edits the favourite flag.
         rating: { type: RatingType.HEART, value: !!track.isFavourite },
     };
 }

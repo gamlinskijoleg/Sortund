@@ -20,7 +20,7 @@ import {
     type SimilarScore,
 } from "../../library/similar";
 
-/** Tracks from the user's library that sound similar to the selected one (REQ 56–57). */
+/** Tracks from the user's library that sound similar to the selected one. */
 export default function SimilarScreen() {
     const bottomSpace = useBottomSpace();
     const { assetId } = useLocalSearchParams<{ assetId: string }>();
@@ -125,7 +125,7 @@ export default function SimilarScreen() {
                         icon="play"
                         label={t("similar.play")}
                         onPress={() => {
-                            // REQ 57: one action builds a queue from the similar tracks
+                            // One action builds a queue from the similar tracks
                             playQueue(source ? [source, ...queue] : queue, 0, false);
                             openPlayer();
                         }}

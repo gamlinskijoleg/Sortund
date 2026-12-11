@@ -71,7 +71,7 @@ function Tile({
     );
 }
 
-/** Favourites, recently played and playlists (REQ 47–54). */
+/** Favourites, recently played and playlists. */
 export default function LibraryScreen() {
     const bottomSpace = useBottomSpace();
     const t = useT();

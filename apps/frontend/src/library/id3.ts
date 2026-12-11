@@ -1,5 +1,5 @@
 /**
- * Minimal ID3v2.3 / v2.4 tag writer for MP3 files (REQ 42).
+ * Minimal ID3v2.3 / v2.4 tag writer for MP3 files.
  *
  * Existing frames that we do not manage (cover art, lyrics, comments…) are kept byte-for-byte;
  * our text frames are replaced. The tag keeps the original major version (3 is used for new tags).

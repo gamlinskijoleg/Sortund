@@ -47,7 +47,7 @@ function SpinningIcon({ spinning }: { spinning: boolean }) {
     );
 }
 
-/** Account: sync (REQ 8, 58–60), signed-in devices and sign-out. */
+/** Account: sync, signed-in devices and sign-out. */
 export default function AccountScreen() {
     const t = useT();
     const theme = useAppTheme();

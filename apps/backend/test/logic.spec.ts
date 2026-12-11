@@ -19,7 +19,7 @@ const metrics = (accuracy: number, macro_f1: number): ModelMetrics => ({
     labels: [],
 });
 
-describe("compareMetrics (model activation rule, REQ 75)", () => {
+describe("compareMetrics (model activation rule)", () => {
     it("allows activation when there is no active model", () => {
         expect(compareMetrics(metrics(0.5, 0.5), null).canActivate).toBe(true);
     });
@@ -41,7 +41,7 @@ describe("compareMetrics (model activation rule, REQ 75)", () => {
     });
 });
 
-describe("incomingWins (last write wins, REQ 60)", () => {
+describe("incomingWins (last write wins)", () => {
     it("accepts new keys", () => expect(incomingWins(5, undefined)).toBe(true));
     it("accepts newer changes", () => expect(incomingWins(10, 5)).toBe(true));
     it("rejects older or equal changes", () => {

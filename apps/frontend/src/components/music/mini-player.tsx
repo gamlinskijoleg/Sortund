@@ -91,7 +91,7 @@ function Controls({ player }: { player: AudioPlayer }) {
     );
 }
 
-/** Mini player above the tab bar on the tab screens (REQ 46). */
+/** Mini player above the tab bar on the tab screens. */
 export function MiniPlayer() {
     const theme = useAppTheme();
     const t = useT();

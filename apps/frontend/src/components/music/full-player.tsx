@@ -305,7 +305,7 @@ function HeartButton({ active, onPress }: { active: boolean; onPress: () => void
     );
 }
 
-/** Current queue (REQ 44): tap a track to jump to it. */
+/** Current queue: tap a track to jump to it. */
 function QueueSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
     const t = useT();
     const queue = usePlayerStore((s) => s.tracks);

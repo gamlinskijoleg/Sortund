@@ -54,7 +54,7 @@ function WaveBar({ delay }: { delay: number }) {
     );
 }
 
-/** Sign-in and registration (REQ 1–6). */
+/** Sign-in and registration. */
 export default function AuthScreen({ mode }: { mode: "login" | "register" }) {
     const t = useT();
     const theme = useAppTheme();

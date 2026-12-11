@@ -16,7 +16,7 @@ const track = (id: string, extra: Partial<MusicTrack> = {}): MusicTrack => ({
     ...extra,
 });
 
-describe("libraryDistribution (REQ 61)", () => {
+describe("libraryDistribution", () => {
     it("counts tracks per value, puts unanalysed ones under the given label and keeps the top N", () => {
         const tracks = [
             track("1", { genre: "rock" }),
@@ -40,7 +40,7 @@ describe("libraryDistribution (REQ 61)", () => {
     });
 });
 
-describe("summarizeListening (REQ 63)", () => {
+describe("summarizeListening", () => {
     const tracks = [
         track("a", { artist: "X", genre: "rock" }),
         track("b", { artist: "X", genre: "jazz" }),

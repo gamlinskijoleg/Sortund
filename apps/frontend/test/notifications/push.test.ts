@@ -1,4 +1,4 @@
-/** Push registration (REQ 17): no pointless prompts, explicit "unavailable" without FCM. */
+/** Push registration: no pointless prompts, explicit "unavailable" without FCM. */
 import { Platform } from "react-native";
 
 jest.mock("@/utils/logger", () => ({

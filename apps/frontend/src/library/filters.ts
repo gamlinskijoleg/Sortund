@@ -68,7 +68,7 @@ function searchText(track: MusicTrack): string {
     return text;
 }
 
-/** Full-text search over title, artist, album, genre, mood and tags; every word must match (REQ 35). */
+/** Full-text search over title, artist, album, genre, mood and tags; every word must match. */
 export function searchTracks(tracks: MusicTrack[], query: string): MusicTrack[] {
     const words = foldText(query).split(/\s+/).filter(Boolean);
     if (words.length === 0) return tracks;
@@ -103,7 +103,7 @@ export function roundedBpm(track: Pick<MusicTrack, "bpm">): number | undefined {
     return track.bpm ? Math.round(track.bpm) : undefined;
 }
 
-/** Combined filters: values inside one group are OR-ed, groups are AND-ed (REQ 36). */
+/** Combined filters: values inside one group are OR-ed, groups are AND-ed. */
 export function applyFilters(tracks: MusicTrack[], f: LibraryFilters): MusicTrack[] {
     if (activeFilterCount(f) === 0) return tracks;
     return tracks.filter(
@@ -139,7 +139,7 @@ function compareValues(a: string | number | undefined, b: string | number | unde
     return compareText(String(a), String(b));
 }
 
-/** Sorting (REQ 37). Tracks without a value always go last; ties are ordered by title. */
+/** Sorting. Tracks without a value always go last; ties are ordered by title. */
 export function sortTracks(tracks: MusicTrack[], key: SortKey, dir: SortDir): MusicTrack[] {
     const factor = dir === "asc" ? 1 : -1;
     // Each value is computed once per track instead of twice per comparison.

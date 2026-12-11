@@ -30,8 +30,8 @@ export type TrackEdits = {
 };
 
 /**
- * Saves manual edits (REQ 39–40). Edited fields are remembered so a later analysis never overwrites
- * them; genre and mood fixes are sent to the server as training data (REQ 41).
+ * Saves manual edits. Edited fields are remembered so a later analysis never overwrites
+ * them; genre and mood fixes are sent to the server as training data.
  * The local save is synchronous (a failure throws before anything is returned); the returned
  * promise resolves once the corrections were uploaded (true) or could not be (false).
  */

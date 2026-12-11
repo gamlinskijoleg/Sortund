@@ -107,7 +107,7 @@ function RangeInputs({
 }
 
 /**
- * Filters (REQ 36) and sorting (REQ 37) in one sheet; several filters can be combined. Both are a
+ * Filters and sorting in one sheet; several filters can be combined. Both are a
  * draft until "Show": closing the sheet any other way changes nothing.
  */
 export function FilterSheet({

@@ -34,7 +34,7 @@ function Preview({ mode }: { mode: ThemeMode }) {
     );
 }
 
-/** Theme picker (REQ 65): light, dark or following the system. */
+/** Theme picker: light, dark or following the system. */
 export function ThemeSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
     const t = useT();
     const theme = useAppTheme();

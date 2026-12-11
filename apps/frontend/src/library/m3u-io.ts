@@ -5,7 +5,7 @@ import type { MusicTrack, Playlist } from "../data/types";
 import { usePlaylistStore } from "../store/usePlaylistStore";
 import { buildM3U, matchM3UEntries, parseM3U } from "./m3u";
 
-/** Exports a playlist as .m3u and opens the system share sheet (REQ 50). */
+/** Exports a playlist as .m3u and opens the system share sheet. */
 export async function exportPlaylist(playlist: Playlist, tracks: MusicTrack[]) {
     const dir = new Directory(Paths.cache, "playlists");
     if (!dir.exists) dir.create({ intermediates: true });

@@ -117,8 +117,8 @@ async function uploadOne(track: MusicTrack, force: boolean): Promise<UploadOutco
 }
 
 /**
- * Sends tracks for analysis (REQ 13). Each track is marked "queued" immediately; uploads run with
- * limited concurrency. The batch stops at the monthly limit (REQ 20), when the server cannot be
+ * Sends tracks for analysis. Each track is marked "queued" immediately; uploads run with
+ * limited concurrency. The batch stops at the monthly limit, when the server cannot be
  * reached or when the session ends; tracks not sent by then get their previous status back.
  */
 export async function analyzeTracks(tracks: MusicTrack[], options: { force?: boolean } = {}) {
@@ -157,7 +157,7 @@ export async function analyzeTracks(tracks: MusicTrack[], options: { force?: boo
     startPolling();
 }
 
-/** Retries failed tracks (REQ 16): server-side retry when the fragment is still stored, re-upload otherwise. */
+/** Retries failed tracks: server-side retry when the fragment is still stored, re-upload otherwise. */
 export async function retryFailed(tracks: MusicTrack[]) {
     useAnalysisStore.setState({ lastError: null });
     const reupload: MusicTrack[] = [];
@@ -274,7 +274,7 @@ async function pollJobs(): Promise<PollOutcome> {
     return hasSession() ? "continue" : "done";
 }
 
-/** Polls job statuses (REQ 15); errors back off up to 60 s, nothing runs in the background. */
+/** Polls job statuses; errors back off up to 60 s, nothing runs in the background. */
 const jobPoller = createPoller({
     intervalMs: POLL_INTERVAL_MS,
     maxBackoffMs: POLL_MAX_BACKOFF_MS,

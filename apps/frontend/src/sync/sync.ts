@@ -119,7 +119,7 @@ function indexTracks(tracks: MusicTrack[]): Map<string, MusicTrack[]> {
     return byKey;
 }
 
-/** Applies remote data newer than the local copy ("last write wins", REQ 60). */
+/** Applies remote data newer than the local copy ("last write wins"). */
 function applyRemote(remote: SyncResponse) {
     const tracks = getCachedTracks();
     const byKey = indexTracks(tracks);
@@ -244,7 +244,7 @@ function localChanges(remote: SyncResponse) {
 let running: Promise<{ items: number; playlists: number }> | null = null;
 
 /**
- * Two-way sync (REQ 58–60): applies newer remote data and uploads newer local data; conflicts are
+ * Two-way sync: applies newer remote data and uploads newer local data; conflicts are
  * resolved by "last write wins" using modification times. Concurrent calls share one run.
  */
 export function syncNow(): Promise<{ items: number; playlists: number }> {

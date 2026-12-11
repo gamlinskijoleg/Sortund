@@ -1,5 +1,5 @@
 /**
- * Listening history (REQ 62): only real forward progress while playing is counted.
+ * Listening history: only real forward progress while playing is counted.
  */
 import { onPlaybackStatus, restartSession } from "../../src/player/listening-tracker";
 

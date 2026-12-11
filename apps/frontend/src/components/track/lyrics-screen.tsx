@@ -92,7 +92,7 @@ function SyncedList({
     );
 }
 
-/** Full-screen lyrics; time-synced ones highlight and scroll with the song (REQ 38). */
+/** Full-screen lyrics; time-synced ones highlight and scroll with the song. */
 export default function LyricsScreen() {
     const { assetId } = useLocalSearchParams<{ assetId: string }>();
     const t = useT();

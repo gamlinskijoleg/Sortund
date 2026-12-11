@@ -27,7 +27,7 @@ function flush() {
 }
 
 /**
- * Accumulates real listening time per track (REQ 62) from player status updates:
+ * Accumulates real listening time per track from player status updates:
  * only forward progress while playing is counted, seeks are ignored.
  */
 export function onPlaybackStatus(assetId: string, positionSec: number, playing: boolean) {

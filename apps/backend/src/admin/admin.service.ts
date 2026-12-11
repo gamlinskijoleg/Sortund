@@ -18,7 +18,7 @@ export class AdminService {
         private readonly dataSource: DataSource
     ) {}
 
-    // ── Users (REQ 66–68) ────────────────────────────────────────────────────
+    // ── Users ────────────────────────────────────────────────────────────────
 
     async listUsers(search: string | undefined, page: number, pageSize: number) {
         const { items, total } = await this.usersService.list({ search, page, pageSize });
@@ -79,7 +79,7 @@ export class AdminService {
         };
     }
 
-    // ── Queue monitoring (REQ 69–70) ─────────────────────────────────────────
+    // ── Queue monitoring ─────────────────────────────────────────────────────
 
     async queueCounts() {
         const rows = await this.jobs
@@ -147,7 +147,7 @@ export class AdminService {
         return { requeued: result.affected ?? 0 };
     }
 
-    // ── Service statistics (REQ 71) ──────────────────────────────────────────
+    // ── Service statistics ───────────────────────────────────────────────────
 
     async stats(days: number) {
         const since = new Date(Date.now() - days * 86_400_000);

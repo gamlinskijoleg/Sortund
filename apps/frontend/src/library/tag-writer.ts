@@ -45,7 +45,7 @@ function cacheFile(name: string): File {
 }
 
 /**
- * Writes the final metadata into the MP3 file (REQ 42).
+ * Writes the final metadata into the MP3 file.
  *
  * Files the app may change are rewritten directly. Files of other apps (Android's scoped
  * storage) are rewritten through MediaStore after the user allows it in the system dialog.

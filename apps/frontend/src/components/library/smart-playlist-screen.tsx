@@ -304,7 +304,7 @@ function ConditionSheet({
     );
 }
 
-/** Creates or edits a smart playlist defined by conditions (REQ 51–54). */
+/** Creates or edits a smart playlist defined by conditions. */
 export default function SmartPlaylistScreen() {
     const { id } = useLocalSearchParams<{ id?: string }>();
     const t = useT();

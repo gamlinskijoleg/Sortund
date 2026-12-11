@@ -58,7 +58,7 @@ function H2({ children }: { children: string }) {
     return <Text style={[styles.h2, { color: theme.text }]}>{children}</Text>;
 }
 
-/** Listening and library statistics shown as charts and rankings (REQ 61–63). */
+/** Listening and library statistics shown as charts and rankings. */
 export default function StatsScreen() {
     const bottomSpace = useBottomSpace();
     const t = useT();

@@ -20,7 +20,7 @@ interface PlaylistState {
     move: (id: string, from: number, to: number) => void;
 }
 
-/** Regular and smart playlists (REQ 47–48, 51–54), stored locally in SQLite. */
+/** Regular and smart playlists, stored locally in SQLite. */
 export const usePlaylistStore = create<PlaylistState>((set, get) => {
     const find = (id: string) => get().playlists.find((p) => p.id === id);
     const persist = (playlist: Playlist) => {

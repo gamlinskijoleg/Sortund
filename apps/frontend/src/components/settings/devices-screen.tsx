@@ -39,7 +39,7 @@ function DeviceIcon({ type }: { type: string | null }) {
     );
 }
 
-/** Signed-in devices (REQ 8): other sessions can be ended from a session older than 24 h. */
+/** Signed-in devices: other sessions can be ended from a session older than 24 h. */
 export default function DevicesScreen() {
     const t = useT();
     const theme = useAppTheme();

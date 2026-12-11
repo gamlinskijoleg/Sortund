@@ -133,7 +133,7 @@ function readDismissal(): UsageDismissal | null {
     }
 }
 
-/** Sending tracks for analysis and following their status (REQ 13–20, 34). */
+/** Sending tracks for analysis and following their status. */
 export default function AiAnalyzeScreen() {
     const t = useT();
     const theme = useAppTheme();
@@ -212,7 +212,7 @@ export default function AiAnalyzeScreen() {
                   ? groups.failed
                   : groups.done;
 
-    // The notification permission is asked here, when the user starts an analysis (REQ 17).
+    // The notification permission is asked here, when the user starts an analysis.
     const askForPushes = () => void registerForPushNotifications({ askPermission: true });
     const analyze = (list: MusicTrack[], force = false) => {
         askForPushes();
@@ -388,7 +388,7 @@ export default function AiAnalyzeScreen() {
                 )}
             </View>
             {groups.outdated.length > 0 && (
-                // REQ 34: re-analysis after a model update
+                // Re-analysis after a model update
                 <AppButton
                     compact
                     variant="ghost"

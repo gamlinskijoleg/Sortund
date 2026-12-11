@@ -36,7 +36,7 @@ export type { MusicTrack } from "./types";
 
 export type LibrarySectionKey = "favourites" | "playlists" | "recent";
 
-/** Formats supported by the scanner and the analysis service (REQ 10). */
+/** Formats supported by the scanner and the analysis service. */
 export const SUPPORTED_EXTENSIONS = ["mp3", "m4a", "wav", "ogg", "flac"];
 
 function isSupportedFile(filename: string): boolean {
@@ -153,7 +153,7 @@ export type SyncOptions = {
 };
 
 /**
- * Scans the device's Music folder with all its subfolders (REQ 9–12). Only new and modified files are read again;
+ * Scans the device's Music folder with all its subfolders. Only new and modified files are read again;
  * records of deleted files are removed — unless the scan was incomplete, because a removed record also loses
  * favourites, manual edits and playlist membership.
  */
@@ -289,7 +289,7 @@ export async function syncMusicLibrary(
                         }
 
                         // Messy names ("a-ha - Take On Me (Lyrics)", artist "Vibe Music") become a
-                        // clean artist and title; without tags they come from the file name (REQ 11).
+                        // clean artist and title; without tags they come from the file name.
                         const name = parseTrackName({
                             filename,
                             tagTitle: metadata.title,
@@ -383,7 +383,7 @@ export function startLibrarySync(force = false): Promise<void> {
 }
 
 /**
- * Manual rescan from the settings. The quick one reads only new and modified files (REQ 12);
+ * Manual rescan from the settings. The quick one reads only new and modified files;
  * the full one reads every file again (useful when tags were changed by another app).
  */
 export function rescanLibrary(full: boolean): Promise<void> {

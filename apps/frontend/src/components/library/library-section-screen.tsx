@@ -13,7 +13,7 @@ import { getRecentAssetIds } from "../../data/db";
 import { useT } from "../../i18n";
 import { usePlayerStore } from "../../store/usePlayerStore";
 
-/** "Favourites" and "Recently played" lists (REQ 49). */
+/** "Favourites" and "Recently played" lists. */
 export default function LibrarySectionScreen() {
     const bottomSpace = useBottomSpace();
     const t = useT();

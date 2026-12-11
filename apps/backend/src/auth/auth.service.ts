@@ -87,7 +87,7 @@ export class AuthService {
         }
 
         // A locked account is refused before the password is checked: guesses made during the
-        // lock reveal nothing (REQ 5; see login-lockout.ts).
+        // lock reveal nothing (see login-lockout.ts).
         const waitMs = remainingLockMs(user.lockedUntil, new Date());
         if (waitMs > 0) throw tooManyAttempts(waitMs);
 
@@ -159,7 +159,7 @@ export class AuthService {
         return { manageableFrom: manageableFrom(current.createdAt).toISOString(), sessions: views };
     }
 
-    /** Ends another session of the user (REQ 8); the current one ends with `logout`. */
+    /** Ends another session of the user; the current one ends with `logout`. */
     async revokeSession(userId: string, currentSessionId: string, id: string): Promise<void> {
         if (id === currentSessionId) throw new NotFoundException("Use /auth/logout");
         await this.assertMayManage(currentSessionId);
@@ -167,7 +167,7 @@ export class AuthService {
         if (!deleted) throw new NotFoundException("Session not found");
     }
 
-    /** Ends every session of the user except the current one (REQ 8). */
+    /** Ends every session of the user except the current one. */
     async revokeOtherSessions(userId: string, currentSessionId: string): Promise<number> {
         await this.assertMayManage(currentSessionId);
         return this.sessionsService.deleteOthers(userId, currentSessionId);

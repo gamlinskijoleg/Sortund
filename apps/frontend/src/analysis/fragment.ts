@@ -1,5 +1,5 @@
 /**
- * Cuts a ≤ 30-second fragment out of an audio file without decoding it (REQ 14), so only a small
+ * Cuts a ≤ 30-second fragment out of an audio file without decoding it, so only a small
  * part of the track is uploaded. Pure functions over bytes — I/O lives in fragment-io.ts.
  */
 

@@ -11,7 +11,7 @@ export type M3UEntry = {
 /** Text for one playlist line: a line break inside a tag would split the entry. */
 const oneLine = (v: string) => v.replace(/\s*[\r\n]+\s*/g, " ").trim();
 
-/** Extended M3U playlist that other players (VLC, Poweramp, foobar2000…) understand (REQ 50). */
+/** Extended M3U playlist that other players (VLC, Poweramp, foobar2000…) understand. */
 export function buildM3U(name: string, tracks: MusicTrack[]): string {
     const lines = ["#EXTM3U", `#PLAYLIST:${oneLine(name)}`];
     for (const t of tracks) {

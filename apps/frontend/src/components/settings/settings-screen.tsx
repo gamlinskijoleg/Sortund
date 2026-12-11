@@ -28,7 +28,7 @@ import { installedVersion, useUpdateStore } from "../../updates/updater";
 const LANGUAGE_NAMES: Record<Language, string> = { uk: "Українська", en: "English" };
 
 /**
- * Settings (REQ 64–65): the account entry, appearance, library rescan (REQ 12) and updates.
+ * Settings: the account entry, appearance, library rescan and updates.
  * Sync, devices and sign-out live on the account screen.
  */
 export default function SettingsScreen() {

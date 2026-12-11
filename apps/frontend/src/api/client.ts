@@ -150,7 +150,7 @@ function toApiError(res: HttpResult): ApiError {
 let refreshing: Promise<boolean> | null = null;
 
 /**
- * Exchanges the refresh token for a new pair (REQ 7). Concurrent callers share one request,
+ * Exchanges the refresh token for a new pair. Concurrent callers share one request,
  * because the refresh token is single-use on the server. Resolves false when there is no session
  * (or the server rejected it, which ends the session); a server error rejects with ApiError.
  */

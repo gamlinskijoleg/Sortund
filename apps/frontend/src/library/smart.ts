@@ -114,7 +114,7 @@ function matchesGroup(track: MusicTrack, group: SmartGroup): boolean {
 }
 
 /**
- * Smart playlist contents (REQ 51–54). Evaluated against the current library every time,
+ * Smart playlist contents. Evaluated against the current library every time,
  * so the playlist updates itself when tracks are added or re-tagged. Without any filled-in
  * condition nothing matches.
  */

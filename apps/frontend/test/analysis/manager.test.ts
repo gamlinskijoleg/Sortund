@@ -1,4 +1,4 @@
-/** Upload batches, retries and job handling in analysis/manager.ts (REQ 13–20). */
+/** Upload batches, retries and job handling in analysis/manager.ts. */
 import { AppState } from "react-native";
 import type { MusicTrack } from "../../src/data/types";
 

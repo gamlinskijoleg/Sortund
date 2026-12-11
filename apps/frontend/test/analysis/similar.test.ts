@@ -1,4 +1,4 @@
-/** Similar-tracks logic used by the similar screen (REQ 56–57). */
+/** Similar-tracks logic used by the similar screen. */
 import { ApiError, NetworkError } from "../../src/api/client";
 import type { MusicTrack } from "../../src/data/types";
 import { similarCandidates, similarErrorKey, toSimilarTracks } from "../../src/library/similar";

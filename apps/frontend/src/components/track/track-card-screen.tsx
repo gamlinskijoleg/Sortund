@@ -67,7 +67,7 @@ const CATEGORY_ORDER: TagCategory[] = [
     "theme",
 ];
 
-/** The notification permission is asked when the user starts an analysis (REQ 17). */
+/** The notification permission is asked when the user starts an analysis. */
 function startAnalysis(track: MusicTrack, force = false) {
     void registerForPushNotifications({ askPermission: true });
     void analyzeTracks([track], { force });
@@ -170,7 +170,7 @@ function RoundAction({
     );
 }
 
-/** Track card: short summary up front, the full analysis on request (REQ 38). */
+/** Track card: short summary up front, the full analysis on request. */
 export default function TrackCardScreen() {
     const bottomSpace = useBottomSpace();
     const { assetId } = useLocalSearchParams<{ assetId: string }>();
@@ -399,7 +399,7 @@ export default function TrackCardScreen() {
                                     </View>
                                 ))}
                                 {signedIn && (
-                                    // REQ 34: re-analysis on request (after a model update or to
+                                    // Re-analysis on request (after a model update or to
                                     // refresh lyrics and metadata); it bypasses the server cache.
                                     <Pressable
                                         accessibilityRole="button"

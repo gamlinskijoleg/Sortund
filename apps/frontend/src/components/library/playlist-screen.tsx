@@ -75,7 +75,7 @@ export function CollectionHeader({
     );
 }
 
-/** Playlist details: play, reorder, remove tracks, rename, delete, export (REQ 47–48, 50, 53). */
+/** Playlist details: play, reorder, remove tracks, rename, delete, export. */
 export default function PlaylistScreen() {
     const bottomSpace = useBottomSpace();
     const { id } = useLocalSearchParams<{ id: string }>();

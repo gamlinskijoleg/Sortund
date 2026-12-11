@@ -1,4 +1,4 @@
-/** Job-status polling in analysis/manager.ts (REQ 15). */
+/** Job-status polling in analysis/manager.ts. */
 import { AppState, type AppStateStatus } from "react-native";
 
 jest.mock("@/utils/logger", () => ({

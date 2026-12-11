@@ -6,7 +6,7 @@ import { shareTaggedCopy, writeTagsToFile } from "../../library/tag-writer";
 type Translate = (key: TranslationKey, params?: Record<string, string | number>) => string;
 
 /**
- * Writes the track's tags into its file (REQ 42) and reports the outcome. Android asks the user
+ * Writes the track's tags into its file and reports the outcome. Android asks the user
  * before another app's file is changed; without that dialog (older Android) a tagged copy is
  * offered for sharing instead.
  */

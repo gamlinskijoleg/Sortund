@@ -128,7 +128,7 @@ export const authApi = {
         }),
     // Signing out waits for these, so they give up sooner than other requests.
     logout: () => api("/auth/logout", z.unknown(), { method: "POST", timeoutMs: 10_000 }),
-    /** Devices signed in to the account, this one first (REQ 8). */
+    /** Devices signed in to the account, this one first. */
     sessions: () => api("/auth/sessions", sessionListSchema),
     /** Ends another session; 403 with code SESSION_TOO_NEW while this one is under 24 h old. */
     endSession: (id: string) =>

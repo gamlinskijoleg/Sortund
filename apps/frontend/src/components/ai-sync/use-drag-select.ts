@@ -30,7 +30,7 @@ const EDGE = 72;
 const MAX_SPEED = 18;
 
 /**
- * Selecting several rows with one finger (REQ 13–14), like a photo gallery:
+ * Selecting several rows with one finger, like a photo gallery:
  * - hold a row, then drag up or down without lifting the finger;
  * - in selection mode, drag along the check column.
  * The range takes the first row's new state; near the list edges the list scrolls by itself.

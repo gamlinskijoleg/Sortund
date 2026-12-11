@@ -79,7 +79,7 @@ export function readFlacHeader(file: File): Uint8Array {
 export type Fragment = { uri: string; filename: string; cleanup: () => void };
 
 /**
- * Prepares the upload of at most 30 seconds of a track (REQ 14): writes the fragment to the cache
+ * Prepares the upload of at most 30 seconds of a track: writes the fragment to the cache
  * directory and returns its URI. M4A cannot be cut without re-encoding, so the file itself is
  * uploaded when it fits the upload limit.
  */

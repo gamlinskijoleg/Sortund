@@ -179,7 +179,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
         login: (email, password) => signIn(() => authApi.login(normalizeEmail(email), password)),
 
-        // Registration signs the user in immediately (REQ 3).
+        // Registration signs the user in immediately.
         register: (email, password) =>
             signIn(() => authApi.register(normalizeEmail(email), password)),
 
@@ -198,7 +198,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-/** Client-side check mirroring the server rules (REQ 2). */
+/** Client-side check mirroring the server rules. */
 export function validateCredentials(email: string, password: string): AuthErrorCode | null {
     if (!EMAIL_RE.test(email.trim())) return "invalidEmail";
     if (

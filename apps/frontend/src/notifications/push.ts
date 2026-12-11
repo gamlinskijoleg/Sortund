@@ -40,7 +40,7 @@ function easProjectId(): string | undefined {
 let reportedUnavailable = false;
 
 /**
- * Registers the device for "analysis finished" pushes (REQ 17). The permission prompt is shown
+ * Registers the device for "analysis finished" pushes. The permission prompt is shown
  * only with `askPermission` (when the user starts an analysis), never right after sign-in.
  * Failures are non-fatal: polling still shows the results while the app is open.
  */
