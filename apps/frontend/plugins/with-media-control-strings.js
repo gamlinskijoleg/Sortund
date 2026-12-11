@@ -35,7 +35,10 @@ module.exports = function withMediaControlStrings(config) {
                 .join("\n");
             fs.writeFileSync(
                 path.join(dir, "media_control_strings.xml"),
-                `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n${items}\n</resources>\n`
+                `<?xml version="1.0" encoding="utf-8"?>\n` +
+                    // The English originals live in the library, not in the app's values/, so
+                    // Android lint (lintVitalRelease) would call these "extra translations".
+                    `<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="ExtraTranslation">\n${items}\n</resources>\n`
             );
             return cfg;
         },
