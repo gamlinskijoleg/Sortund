@@ -55,14 +55,21 @@ export function isNewer(
     return release.versionCode > installed;
 }
 
-/** First non-empty line of the release notes without Markdown emphasis — shown in the dialog. */
-export function shortNotes(notes: string, maxLength = 200): string {
-    const lines = notes
+/** Conventional Commits prefix such as `feat(frontend): ` or `fix!: `. */
+const COMMIT_PREFIX_RE = /^[a-z]+(\([^)]*\))?!?:\s*/i;
+
+/**
+ * One readable sentence for the dialog: the commit subject from the CI release notes, without
+ * Markdown emphasis, the CI boilerplate lines and the Conventional Commits prefix.
+ */
+export function shortNotes(notes: string): string {
+    const subject = notes
         .split(/\r?\n/)
         .map((l) => l.replace(/[*_`#>]/g, "").trim())
-        .filter((l) => l && !/^android apk built from/i.test(l) && !/^download /i.test(l));
-    const text = lines.join(" ").replace(/\s+/g, " ");
-    return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
+        .find((l) => l && !/^android apk built from/i.test(l) && !/^download /i.test(l));
+    if (!subject) return "";
+    const text = subject.replace(COMMIT_PREFIX_RE, "").replace(/\s+/g, " ").trim();
+    return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function formatMegabytes(bytes: number): string {

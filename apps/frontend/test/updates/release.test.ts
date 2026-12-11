@@ -44,8 +44,15 @@ describe("in-app updater: releases", () => {
     });
 
     it("extracts readable notes", () => {
-        expect(shortNotes(githubRelease.body)).toBe("feat: smart playlists");
-        expect(shortNotes("a".repeat(300), 10)).toBe("aaaaaaaaa…");
+        expect(shortNotes(githubRelease.body)).toBe("Smart playlists");
+        expect(
+            shortNotes(
+                "Android APK built from abc.\n\n**feat(frontend): full player is a layer\n\nThe player is no longer the route.**"
+            )
+        ).toBe("Full player is a layer");
+        expect(shortNotes("**fix!: crash on start**")).toBe("Crash on start");
+        expect(shortNotes("Manual build")).toBe("Manual build");
+        expect(shortNotes("")).toBe("");
         expect(formatMegabytes(42_000_000)).toBe("40.1 MB");
     });
 });

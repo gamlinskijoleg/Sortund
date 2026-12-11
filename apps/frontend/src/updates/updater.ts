@@ -3,13 +3,11 @@ import { Directory, File, Paths } from "expo-file-system";
 import * as IntentLauncher from "expo-intent-launcher";
 import { Platform } from "react-native";
 import { create } from "zustand";
-import { kvGet, kvSet } from "../data/db";
 import { log } from "@/utils/logger";
 import { isNewer, parseRelease, type ReleaseInfo } from "./release";
 
 /** GitHub repository whose "latest" release holds the APK built by CI. */
 const REPO = process.env.EXPO_PUBLIC_UPDATE_REPO ?? "gamlinskijoleg/Sortund";
-const SKIP_KEY = "update.skippedVersionCode";
 const FLAG_GRANT_READ_URI_PERMISSION = 1;
 
 type Status = "idle" | "checking" | "available" | "upToDate" | "downloading" | "error";
@@ -23,7 +21,7 @@ interface UpdateState {
     visible: boolean;
     check: (options?: { manual?: boolean }) => Promise<void>;
     install: () => Promise<void>;
-    dismiss: (skipThisVersion?: boolean) => void;
+    dismiss: () => void;
 }
 
 export function installedVersion(): { name: string; code: string | null } {
@@ -69,13 +67,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
                 set({ status: "upToDate", release, visible: manual });
                 return;
             }
-            // Automatic checks respect "skip this version"; a manual check always shows it.
-            const skipped = Number(kvGet(SKIP_KEY) ?? 0);
-            set({
-                status: "available",
-                release,
-                visible: manual || release.versionCode !== skipped,
-            });
+            set({ status: "available", release, visible: true });
         } catch (error) {
             log.warn("Update check failed", error);
             set({ status: "error", error: String(error), visible: manual });
@@ -114,9 +106,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
         }
     },
 
-    dismiss: (skipThisVersion = false) => {
-        const { release } = get();
-        if (skipThisVersion && release) kvSet(SKIP_KEY, String(release.versionCode));
+    dismiss: () => {
         set({ visible: false, status: get().status === "downloading" ? "downloading" : "idle" });
     },
 }));

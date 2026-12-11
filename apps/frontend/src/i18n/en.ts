@@ -246,17 +246,13 @@ export const en = {
     "settings.rescan": "Update library",
 
     "update.title": "Updates",
-    "update.available": "New version available",
-    "update.versions": "Installed: {current}. New: {next}",
-    "update.size": "Download size: {size}",
-    "update.install": "Download and install",
+    "update.available": "Update available",
+    "update.meta": "Version {version}, size {size}",
+    "update.install": "Update",
     "update.later": "Later",
-    "update.skip": "Skip this version",
     "update.downloading": "Downloading {percent}%",
     "update.failed": "Update failed: {error}",
     "update.upToDate": "You have the latest version ({version}).",
-    "update.permissionHint":
-        "Android will ask you to allow installing apps from Sortund the first time.",
     "update.check": "Check for updates",
     "update.current": "Version {version}",
 

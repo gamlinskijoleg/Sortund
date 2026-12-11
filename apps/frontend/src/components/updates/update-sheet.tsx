@@ -17,6 +17,7 @@ export function UpdateSheet() {
     const hasUpdate =
         !!release && (status === "available" || status === "downloading" || status === "error");
     const title = hasUpdate ? t("update.available") : t("update.title");
+    const notes = release ? shortNotes(release.notes) : "";
 
     return (
         <Sheet visible={visible} onClose={() => store.dismiss()} title={title}>
@@ -29,17 +30,20 @@ export function UpdateSheet() {
 
                 {hasUpdate && release && (
                     <>
-                        <Text style={{ color: theme.text, fontSize: 15 }}>
-                            {t("update.versions", { current, next: release.versionName })}
+                        <Text style={{ color: theme.textMuted, fontSize: 14 }}>
+                            {t("update.meta", {
+                                version: release.versionName,
+                                size: formatMegabytes(release.sizeBytes),
+                            })}
                         </Text>
-                        {!!shortNotes(release.notes) && (
-                            <Text style={{ color: theme.textMuted }}>
-                                {shortNotes(release.notes)}
+                        {!!notes && (
+                            <Text
+                                numberOfLines={2}
+                                style={{ color: theme.text, fontSize: 15, lineHeight: 22 }}
+                            >
+                                {notes}
                             </Text>
                         )}
-                        <Text style={{ color: theme.textSubtle, fontSize: 12 }}>
-                            {t("update.size", { size: formatMegabytes(release.sizeBytes) })}
-                        </Text>
                     </>
                 )}
 
@@ -57,30 +61,18 @@ export function UpdateSheet() {
                 )}
 
                 {hasUpdate ? (
-                    <View style={{ gap: 8 }}>
+                    <View style={{ gap: 4, marginTop: 8 }}>
                         <AppButton
                             icon="download"
                             label={t("update.install")}
                             loading={status === "downloading"}
                             onPress={() => void store.install()}
                         />
-                        <Text style={{ color: theme.textSubtle, fontSize: 12 }}>
-                            {t("update.permissionHint")}
-                        </Text>
-                        <View style={{ flexDirection: "row", gap: 8 }}>
-                            <AppButton
-                                variant="secondary"
-                                label={t("update.later")}
-                                onPress={() => store.dismiss()}
-                                style={{ flex: 1 }}
-                            />
-                            <AppButton
-                                variant="ghost"
-                                label={t("update.skip")}
-                                onPress={() => store.dismiss(true)}
-                                style={{ flex: 1 }}
-                            />
-                        </View>
+                        <AppButton
+                            variant="ghost"
+                            label={t("update.later")}
+                            onPress={() => store.dismiss()}
+                        />
                     </View>
                 ) : (
                     <AppButton
