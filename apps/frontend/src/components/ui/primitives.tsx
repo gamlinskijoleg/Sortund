@@ -148,6 +148,7 @@ export function Chip({
     icon,
     tone = "default",
     onRemove,
+    count,
 }: {
     label: string;
     selected?: boolean;
@@ -156,6 +157,8 @@ export function Chip({
     tone?: "default" | "muted";
     /** Shows a small cross; the whole chip removes it. */
     onRemove?: () => void;
+    /** Quiet number after the label (e.g. how many tracks a filter value has). */
+    count?: number;
 }) {
     const theme = useAppTheme();
     const fg = selected ? theme.inverseText : tone === "muted" ? theme.textSubtle : theme.text;
@@ -165,6 +168,11 @@ export function Chip({
             <Text style={[styles.chipLabel, { color: fg }]} numberOfLines={1}>
                 {label}
             </Text>
+            {count !== undefined && (
+                <Text style={[styles.chipCount, { color: selected ? fg : theme.textSubtle }]}>
+                    {count}
+                </Text>
+            )}
             {onRemove && <MaterialCommunityIcons name="close" size={15} color={fg} />}
         </>
     );
@@ -179,7 +187,7 @@ export function Chip({
     return (
         <Pressable
             accessibilityRole="button"
-            accessibilityLabel={label}
+            accessibilityLabel={count === undefined ? label : `${label}, ${count}`}
             accessibilityState={{ selected: !!selected }}
             onPress={press}
             style={({ pressed }) => [...base, pressScale(pressed)]}
@@ -481,7 +489,13 @@ export function Sheet({
     );
 }
 
-export type MenuItem = { icon: IconName; label: string; onPress: () => void };
+export type MenuItem = {
+    icon?: IconName;
+    label: string;
+    onPress: () => void;
+    /** A choice menu marks the current item with a check on the right. */
+    selected?: boolean;
+};
 
 /**
  * Small popover menu on the right edge (for rarely used actions). By default it hangs below the top
@@ -538,6 +552,9 @@ export function PopoverMenu({
                         key={item.label}
                         accessibilityRole="menuitem"
                         accessibilityLabel={item.label}
+                        accessibilityState={
+                            item.selected === undefined ? undefined : { selected: item.selected }
+                        }
                         onPress={() => {
                             onClose();
                             item.onPress();
@@ -547,8 +564,15 @@ export function PopoverMenu({
                             pressed && { backgroundColor: theme.surfaceStrong },
                         ]}
                     >
-                        <MaterialCommunityIcons name={item.icon} size={20} color={theme.text} />
-                        <Text style={{ color: theme.text, fontSize: 15 }}>{item.label}</Text>
+                        {item.icon && (
+                            <MaterialCommunityIcons name={item.icon} size={20} color={theme.text} />
+                        )}
+                        <Text style={{ flex: 1, color: theme.text, fontSize: 15 }}>
+                            {item.label}
+                        </Text>
+                        {item.selected && (
+                            <MaterialCommunityIcons name="check" size={20} color={theme.text} />
+                        )}
                     </Pressable>
                 ))}
             </View>
@@ -956,6 +980,7 @@ const styles = StyleSheet.create({
         maxWidth: 260,
     },
     chipLabel: { fontSize: 14, fontWeight: "500" },
+    chipCount: { fontSize: 13, opacity: 0.7 },
     fieldLabel: { fontSize: 13 },
     input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, height: 48, fontSize: 16 },
     sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },

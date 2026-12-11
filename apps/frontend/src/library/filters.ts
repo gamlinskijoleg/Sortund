@@ -164,6 +164,10 @@ export type Facets = {
     keys: Facet[];
     years: { min?: number; max?: number };
     bpm: { min?: number; max?: number };
+    /** Decades present in the library, oldest first. */
+    decades: BucketFacet[];
+    /** Tempo presets that have tracks, slowest first. */
+    tempos: BucketFacet[];
 };
 
 /**
@@ -203,5 +207,88 @@ export function collectFacets(tracks: MusicTrack[]): Facets {
         keys: countValues(tracks.map((t) => t.musicalKey)),
         years: bounds(tracks.map(trackYear)),
         bpm: bounds(tracks.map(roundedBpm)),
+        decades: bucketCounts(tracks.map(trackYear), decadeBuckets(tracks.map(trackYear))),
+        tempos: bucketCounts(tracks.map(roundedBpm), TEMPO_BUCKETS),
     };
+}
+
+/** A numeric filter range; a missing bound is open. */
+export type NumberRange = { from?: number; to?: number };
+
+/** A preset range shown as one chip (a decade, a tempo class). */
+export type Bucket = { id: string; from?: number; to?: number };
+export type BucketFacet = Bucket & { count: number };
+
+/** Tempo classes in rounded BPM; the ends are open. */
+export const TEMPO_BUCKETS: Bucket[] = [
+    { id: "slow", to: 89 },
+    { id: "medium", from: 90, to: 119 },
+    { id: "fast", from: 120, to: 149 },
+    { id: "veryFast", from: 150 },
+];
+
+const low = (r: NumberRange) => r.from ?? -Infinity;
+const high = (r: NumberRange) => r.to ?? Infinity;
+const isSet = (r: NumberRange) => r.from != null || r.to != null;
+const finite = (v: number) => (Number.isFinite(v) ? v : undefined);
+const toRange = (lo: number, hi: number): NumberRange => ({ from: finite(lo), to: finite(hi) });
+const bucketRange = (b: Bucket): NumberRange => ({ from: b.from, to: b.to });
+
+/** One bucket per decade that has a year, oldest first (id is the decade's first year). */
+export function decadeBuckets(years: (number | undefined)[]): Bucket[] {
+    const decades = new Set<number>();
+    for (const y of years) if (y) decades.add(Math.floor(y / 10) * 10);
+    return [...decades].sort((a, b) => a - b).map((d) => ({ id: String(d), from: d, to: d + 9 }));
+}
+
+/** Buckets with the number of values inside each; empty buckets are left out. */
+export function bucketCounts(values: (number | undefined)[], buckets: Bucket[]): BucketFacet[] {
+    return buckets
+        .map((b) => ({
+            ...b,
+            count: values.filter((v) => v != null && inRange(v, b.from, b.to)).length,
+        }))
+        .filter((b) => b.count > 0);
+}
+
+/** Ids of the buckets lying wholly inside the range (none when the range is not set). */
+export function bucketsInRange(range: NumberRange, buckets: Bucket[]): string[] {
+    if (!isSet(range)) return [];
+    return buckets.filter((b) => low(b) >= low(range) && high(b) <= high(range)).map((b) => b.id);
+}
+
+/** True when the range is set but is not exactly a run of buckets (typed by hand). */
+export function isCustomRange(range: NumberRange, buckets: Bucket[]): boolean {
+    if (!isSet(range)) return false;
+    const inside = buckets.filter((b) => bucketsInRange(range, buckets).includes(b.id));
+    if (inside.length === 0) return true;
+    const lo = Math.min(...inside.map(low));
+    const hi = Math.max(...inside.map(high));
+    return lo !== low(range) || hi !== high(range);
+}
+
+/**
+ * Range after tapping a bucket chip. Chips select a continuous run: a new chip widens the range
+ * to include it, an end chip of the run shrinks it, a chip in the middle keeps only that chip.
+ * A hand-typed range is replaced by the tapped bucket.
+ */
+export function toggleBucket(range: NumberRange, id: string, buckets: Bucket[]): NumberRange {
+    const bucket = buckets.find((b) => b.id === id);
+    if (!bucket) return range;
+    if (!isSet(range) || isCustomRange(range, buckets)) return bucketRange(bucket);
+    const selectedIds = bucketsInRange(range, buckets);
+    const selected = buckets
+        .filter((b) => selectedIds.includes(b.id))
+        .sort((a, b) => low(a) - low(b));
+    if (!selectedIds.includes(id)) {
+        return toRange(Math.min(low(range), low(bucket)), Math.max(high(range), high(bucket)));
+    }
+    if (selected.length === 1) return {};
+    const first = selected[0];
+    const last = selected[selected.length - 1];
+    const second = selected[1];
+    const beforeLast = selected[selected.length - 2];
+    if (first && second && first.id === id) return toRange(low(second), high(range));
+    if (last && beforeLast && last.id === id) return toRange(low(range), high(beforeLast));
+    return bucketRange(bucket);
 }

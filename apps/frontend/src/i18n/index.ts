@@ -71,6 +71,16 @@ const LANGUAGE_NAMES: Record<Language, Record<string, string>> = {
 
 const VALUE_LABELS: Record<Language, Record<string, string>> = {
     uk: {
+        blues: "блюз",
+        classical: "класика",
+        country: "кантрі",
+        disco: "диско",
+        hiphop: "хіп-хоп",
+        jazz: "джаз",
+        metal: "метал",
+        pop: "поп",
+        reggae: "реггі",
+        rock: "рок",
         energetic: "енергійний",
         happy: "радісний",
         calm: "спокійний",
@@ -97,7 +107,7 @@ const VALUE_LABELS: Record<Language, Record<string, string>> = {
         loneliness: "самотність",
         "self-confidence": "впевненість",
     },
-    en: {},
+    en: { hiphop: "hip-hop" },
 };
 
 /** Human-readable label of a tag value (mood, theme, language code…). */

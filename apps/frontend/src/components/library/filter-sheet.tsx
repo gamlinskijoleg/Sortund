@@ -3,18 +3,143 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { SORT_KEYS, type SortDir, type SortKey } from "../../data/types";
-import { useT, useValueLabel } from "../../i18n";
+import { useT, useValueLabel, type TranslationKey } from "../../i18n";
 import {
     activeFilterCount,
+    bucketsInRange,
     emptyFilters,
+    isCustomRange,
+    toggleBucket,
+    type BucketFacet,
     type Facet,
     type Facets,
     type LibraryFilters,
+    type NumberRange,
 } from "../../library/filters";
 import { useAppTheme } from "../../theme/app-theme";
-import { AppButton, Chip, IconButton, SectionLabel, Sheet } from "../ui/primitives";
+import { AppButton, Chip, PopoverMenu, Sheet, type IconName } from "../ui/primitives";
 
-/** One facet as a heading and a row of chips, always open (no card, no "any" label). */
+const layout = LinearTransition.duration(200);
+
+/** Chips beyond this are folded behind a "N more" chip until the group is opened. */
+const FOLD_AFTER = 8;
+
+/** Words for the order button: they depend on what is sorted ("A-Z", "Newest", "Slowest"). */
+const ORDER_LABELS: Record<SortKey, Record<SortDir, TranslationKey>> = {
+    title: { asc: "sort.az", desc: "sort.za" },
+    artist: { asc: "sort.az", desc: "sort.za" },
+    year: { asc: "sort.older", desc: "sort.newer" },
+    addedAt: { asc: "sort.older", desc: "sort.newer" },
+    bpm: { asc: "sort.slower", desc: "sort.faster" },
+};
+
+/** Outlined pill used by the sort row, so it never looks like a filter chip. */
+function OutlineButton({
+    label,
+    accessibilityLabel,
+    leftIcon,
+    rightIcon,
+    onPress,
+    expanded,
+}: {
+    label: string;
+    accessibilityLabel?: string;
+    leftIcon?: IconName;
+    rightIcon?: IconName;
+    onPress: (pageY: number) => void;
+    expanded?: boolean;
+}) {
+    const theme = useAppTheme();
+    return (
+        <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel ?? label}
+            accessibilityState={expanded === undefined ? undefined : { expanded }}
+            onPress={(e) => onPress(e.nativeEvent.pageY)}
+            style={({ pressed }) => [
+                styles.outline,
+                { borderColor: theme.surfaceStrong },
+                pressed && { backgroundColor: theme.surface },
+            ]}
+        >
+            {leftIcon && (
+                <MaterialCommunityIcons name={leftIcon} size={17} color={theme.textSubtle} />
+            )}
+            <Text style={{ color: theme.text, fontSize: 14, fontWeight: "500" }} numberOfLines={1}>
+                {label}
+            </Text>
+            {rightIcon && (
+                <MaterialCommunityIcons name={rightIcon} size={18} color={theme.textSubtle} />
+            )}
+        </Pressable>
+    );
+}
+
+/** Sorting takes one row: what to sort by (a short menu) and the order. */
+function SortRow({
+    sortKey,
+    sortDir,
+    onChange,
+}: {
+    sortKey: SortKey;
+    sortDir: SortDir;
+    onChange: (key: SortKey, dir: SortDir) => void;
+}) {
+    const t = useT();
+    const theme = useAppTheme();
+    const [menuY, setMenuY] = useState<number | undefined>(undefined);
+    const order = t(ORDER_LABELS[sortKey][sortDir]);
+    return (
+        <View style={[styles.sortRow, { borderBottomColor: theme.surfaceStrong }]}>
+            <Text style={{ flex: 1, color: theme.textSubtle, fontSize: 15 }}>{t("home.sort")}</Text>
+            <OutlineButton
+                label={t(`sort.${sortKey}`)}
+                accessibilityLabel={`${t("home.sort")}: ${t(`sort.${sortKey}`)}`}
+                rightIcon="chevron-down"
+                expanded={menuY !== undefined}
+                onPress={setMenuY}
+            />
+            <OutlineButton
+                label={order}
+                accessibilityLabel={t("sort.order", { dir: order })}
+                leftIcon="swap-vertical"
+                onPress={() => onChange(sortKey, sortDir === "asc" ? "desc" : "asc")}
+            />
+            <PopoverMenu
+                visible={menuY !== undefined}
+                anchorY={menuY}
+                onClose={() => setMenuY(undefined)}
+                items={SORT_KEYS.map((key) => ({
+                    label: t(`sort.${key}`),
+                    selected: key === sortKey,
+                    // A new key starts in its natural order: newest additions first, the rest ascending.
+                    onPress: () =>
+                        onChange(
+                            key,
+                            key === sortKey ? sortDir : key === "addedAt" ? "desc" : "asc"
+                        ),
+                }))}
+            />
+        </View>
+    );
+}
+
+function GroupHead({ title, selected }: { title: string; selected: number }) {
+    const t = useT();
+    const theme = useAppTheme();
+    return (
+        <View style={styles.groupHead}>
+            <Text style={{ color: theme.text, fontSize: 16, fontWeight: "600" }}>{title}</Text>
+            {selected > 0 && (
+                <Text style={{ color: theme.textSubtle, fontSize: 13 }}>
+                    {t("filters.selected", { n: selected })}
+                </Text>
+            )}
+        </View>
+    );
+}
+
+/** One facet: a heading and chips with track counts; long groups fold behind "N more". */
 function ChipGroup({
     title,
     facets,
@@ -28,51 +153,84 @@ function ChipGroup({
     onChange: (values: string[]) => void;
     translate?: (v: string) => string;
 }) {
+    const t = useT();
+    const [open, setOpen] = useState(false);
     if (facets.length === 0) return null;
     const show = (v: string) => (translate ? translate(v) : v);
+    const foldable = facets.length > FOLD_AFTER + 1;
+    // Selected values stay visible in a folded group, so nothing chosen is ever hidden.
+    const visible =
+        open || !foldable
+            ? facets
+            : facets.filter((f, i) => i < FOLD_AFTER || selected.includes(f.value));
+    const hidden = facets.length - visible.length;
     return (
-        <View style={styles.group}>
-            <SectionLabel>{title}</SectionLabel>
+        <Animated.View layout={layout} style={styles.group}>
+            <GroupHead title={title} selected={selected.length} />
             <View style={styles.wrap}>
-                {facets.map((f) => {
+                {visible.map((f, i) => {
                     const active = selected.includes(f.value);
                     return (
-                        <Chip
+                        <Animated.View
                             key={f.value}
-                            label={show(f.value)}
-                            selected={active}
-                            onPress={() =>
-                                onChange(
-                                    active
-                                        ? selected.filter((s) => s !== f.value)
-                                        : [...selected, f.value]
-                                )
-                            }
-                        />
+                            layout={layout}
+                            entering={i >= FOLD_AFTER ? FadeIn.duration(180) : undefined}
+                            exiting={FadeOut.duration(120)}
+                        >
+                            <Chip
+                                label={show(f.value)}
+                                count={f.count}
+                                selected={active}
+                                icon={active ? "check" : undefined}
+                                onPress={() =>
+                                    onChange(
+                                        active
+                                            ? selected.filter((s) => s !== f.value)
+                                            : [...selected, f.value]
+                                    )
+                                }
+                            />
+                        </Animated.View>
                     );
                 })}
+                {foldable && (
+                    <Animated.View layout={layout}>
+                        <Chip
+                            tone="muted"
+                            label={
+                                open ? t("filters.showLess") : t("filters.showMore", { n: hidden })
+                            }
+                            onPress={() => setOpen(!open)}
+                        />
+                    </Animated.View>
+                )}
             </View>
-        </View>
+        </Animated.View>
     );
 }
 
-function RangeInputs({
+/** Preset ranges (decades, tempo classes) as chips, plus "Custom range" with two number fields. */
+function RangeGroup({
     title,
-    from,
-    to,
-    placeholder,
+    buckets,
+    range,
+    bounds,
+    labelFor,
     onChange,
 }: {
     title: string;
-    from?: number;
-    to?: number;
-    placeholder: { min?: number; max?: number };
-    onChange: (from?: number, to?: number) => void;
+    buckets: BucketFacet[];
+    range: NumberRange;
+    bounds: { min?: number; max?: number };
+    labelFor: (b: BucketFacet) => string;
+    onChange: (range: NumberRange) => void;
 }) {
     const t = useT();
     const theme = useAppTheme();
-    if (placeholder.min == null && placeholder.max == null && from == null && to == null)
-        return null;
+    const custom = isCustomRange(range, buckets);
+    const [inputsOpen, setInputsOpen] = useState(custom);
+    if (buckets.length === 0 && range.from == null && range.to == null) return null;
+    const selected = custom ? [] : bucketsInRange(range, buckets);
     const parse = (v: string) =>
         v.trim() === "" || Number.isNaN(Number(v)) ? undefined : Number(v);
     const input = (
@@ -95,20 +253,52 @@ function RangeInputs({
         />
     );
     return (
-        <View style={styles.group}>
-            <SectionLabel>{title}</SectionLabel>
-            <View style={styles.range}>
-                {input(from, placeholder.min, t("filters.from"), (v) => onChange(parse(v), to))}
-                <Text style={{ color: theme.textSubtle, fontSize: 14 }}>{t("filters.to")}</Text>
-                {input(to, placeholder.max, t("filters.to"), (v) => onChange(from, parse(v)))}
+        <Animated.View layout={layout} style={styles.group}>
+            <GroupHead title={title} selected={custom ? 1 : selected.length} />
+            <View style={styles.wrap}>
+                {buckets.map((b) => {
+                    const active = selected.includes(b.id);
+                    return (
+                        <Chip
+                            key={b.id}
+                            label={labelFor(b)}
+                            count={b.count}
+                            selected={active}
+                            icon={active ? "check" : undefined}
+                            onPress={() => onChange(toggleBucket(range, b.id, buckets))}
+                        />
+                    );
+                })}
+                <Chip
+                    tone="muted"
+                    label={t("filters.custom")}
+                    selected={custom}
+                    icon={custom ? "check" : undefined}
+                    onPress={() => setInputsOpen(!inputsOpen)}
+                />
             </View>
-        </View>
+            {inputsOpen && (
+                <Animated.View
+                    entering={FadeIn.duration(180)}
+                    exiting={FadeOut.duration(120)}
+                    style={styles.range}
+                >
+                    {input(range.from, bounds.min, t("filters.from"), (v) =>
+                        onChange({ from: parse(v), to: range.to })
+                    )}
+                    <Text style={{ color: theme.textSubtle, fontSize: 14 }}>{t("filters.to")}</Text>
+                    {input(range.to, bounds.max, t("filters.to"), (v) =>
+                        onChange({ from: range.from, to: parse(v) })
+                    )}
+                </Animated.View>
+            )}
+        </Animated.View>
     );
 }
 
 /**
- * Filters and sorting in one sheet; several filters can be combined. Both are a
- * draft until "Show": closing the sheet any other way changes nothing.
+ * Sorting and filters in one sheet; several filters can be combined. Both are a draft until
+ * "Show": closing the sheet any other way changes nothing.
  */
 export function FilterSheet({
     visible,
@@ -136,30 +326,34 @@ export function FilterSheet({
     const [draft, setDraft] = useState<LibraryFilters>(value);
     const [sortKey, setSortKey] = useState<SortKey>(initialSortKey);
     const [sortDir, setSortDir] = useState<SortDir>(initialSortDir);
-    const onSortChange = (key: SortKey, dir: SortDir) => {
-        setSortKey(key);
-        setSortDir(dir);
+
+    const decadeLabel = (b: BucketFacet) => {
+        const year = Number(b.id);
+        const y = year >= 1930 && year < 2000 ? String(year).slice(2) : String(year);
+        return t(year < 2000 ? "filters.decadeOld" : "filters.decadeNew", { y });
+    };
+    const tempoLabel = (b: BucketFacet) => {
+        switch (b.id) {
+            case "slow":
+                return t("filters.tempo.slow");
+            case "medium":
+                return t("filters.tempo.medium");
+            case "fast":
+                return t("filters.tempo.fast");
+            default:
+                return t("filters.tempo.veryFast");
+        }
     };
 
-    const rareSet =
-        draft.keys.length +
-        (draft.yearFrom != null || draft.yearTo != null ? 1 : 0) +
-        (draft.bpmFrom != null || draft.bpmTo != null ? 1 : 0);
-    const [moreOpen, setMoreOpen] = useState(rareSet > 0);
-
-    const hasMain =
+    const hasAny =
         facets.genres.length +
             facets.moods.length +
             facets.languages.length +
-            facets.themes.length >
+            facets.themes.length +
+            facets.keys.length +
+            facets.decades.length +
+            facets.tempos.length >
         0;
-    const hasRare =
-        facets.keys.length > 0 ||
-        facets.years.min != null ||
-        facets.years.max != null ||
-        facets.bpm.min != null ||
-        facets.bpm.max != null ||
-        rareSet > 0;
 
     return (
         <Sheet
@@ -167,58 +361,37 @@ export function FilterSheet({
             onClose={onClose}
             title={t("filters.title")}
             tall
+            headerRight={
+                activeFilterCount(draft) > 0 ? (
+                    <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setDraft(emptyFilters)}
+                        hitSlop={8}
+                        style={styles.reset}
+                    >
+                        <Text style={{ color: theme.textSubtle, fontSize: 15 }}>
+                            {t("common.reset")}
+                        </Text>
+                    </Pressable>
+                ) : undefined
+            }
             footer={
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                    {activeFilterCount(draft) > 0 && (
-                        <AppButton
-                            label={t("common.reset")}
-                            variant="secondary"
-                            onPress={() => setDraft(emptyFilters)}
-                        />
-                    )}
-                    <AppButton
-                        label={t("filters.show", { n: countFor(draft) })}
-                        onPress={() => onApply(draft, sortKey, sortDir)}
-                        style={{ flex: 1 }}
-                    />
-                </View>
+                <AppButton
+                    label={t("filters.show", { n: countFor(draft) })}
+                    onPress={() => onApply(draft, sortKey, sortDir)}
+                />
             }
         >
+            <SortRow
+                sortKey={sortKey}
+                sortDir={sortDir}
+                onChange={(key, dir) => {
+                    setSortKey(key);
+                    setSortDir(dir);
+                }}
+            />
             <View style={styles.groups}>
-                <View style={styles.group}>
-                    <View style={styles.sortHead}>
-                        <SectionLabel>{t("home.sort")}</SectionLabel>
-                        <IconButton
-                            icon={sortDir === "asc" ? "sort-ascending" : "sort-descending"}
-                            size={20}
-                            label={t(sortDir === "asc" ? "sort.asc" : "sort.desc")}
-                            onPress={() =>
-                                onSortChange(sortKey, sortDir === "asc" ? "desc" : "asc")
-                            }
-                        />
-                    </View>
-                    <View style={styles.wrap}>
-                        {SORT_KEYS.map((key) => (
-                            <Chip
-                                key={key}
-                                label={t(`sort.${key}`)}
-                                selected={key === sortKey}
-                                onPress={() =>
-                                    onSortChange(
-                                        key,
-                                        key === sortKey
-                                            ? sortDir
-                                            : key === "addedAt"
-                                              ? "desc"
-                                              : "asc"
-                                    )
-                                }
-                            />
-                        ))}
-                    </View>
-                </View>
-
-                {!hasMain && (
+                {!hasAny && (
                     <Text style={{ color: theme.textMuted, paddingVertical: 4 }}>
                         {t("filters.none")}
                     </Text>
@@ -227,6 +400,7 @@ export function FilterSheet({
                     title={t("filters.genre")}
                     facets={facets.genres}
                     selected={draft.genres}
+                    translate={label}
                     onChange={(genres) => setDraft({ ...draft, genres })}
                 />
                 <ChipGroup
@@ -250,75 +424,55 @@ export function FilterSheet({
                     translate={label}
                     onChange={(themes) => setDraft({ ...draft, themes })}
                 />
-
-                {hasRare && (
-                    <Animated.View layout={LinearTransition.duration(200)} style={styles.group}>
-                        <Pressable
-                            accessibilityRole="button"
-                            accessibilityState={{ expanded: moreOpen }}
-                            onPress={() => setMoreOpen(!moreOpen)}
-                            style={styles.moreRow}
-                        >
-                            <Text style={{ color: theme.text, fontSize: 15, fontWeight: "600" }}>
-                                {rareSet > 0
-                                    ? t("filters.moreCount", { n: rareSet })
-                                    : t("filters.more")}
-                            </Text>
-                            <MaterialCommunityIcons
-                                name={moreOpen ? "chevron-up" : "chevron-down"}
-                                size={20}
-                                color={theme.textSubtle}
-                            />
-                        </Pressable>
-                        {moreOpen && (
-                            <Animated.View
-                                entering={FadeIn.duration(180)}
-                                exiting={FadeOut.duration(120)}
-                                style={styles.groups}
-                            >
-                                <ChipGroup
-                                    title={t("filters.key")}
-                                    facets={facets.keys}
-                                    selected={draft.keys}
-                                    onChange={(keys) => setDraft({ ...draft, keys })}
-                                />
-                                <RangeInputs
-                                    title={t("filters.year")}
-                                    from={draft.yearFrom}
-                                    to={draft.yearTo}
-                                    placeholder={facets.years}
-                                    onChange={(yearFrom, yearTo) =>
-                                        setDraft({ ...draft, yearFrom, yearTo })
-                                    }
-                                />
-                                <RangeInputs
-                                    title={t("filters.bpm")}
-                                    from={draft.bpmFrom}
-                                    to={draft.bpmTo}
-                                    placeholder={facets.bpm}
-                                    onChange={(bpmFrom, bpmTo) =>
-                                        setDraft({ ...draft, bpmFrom, bpmTo })
-                                    }
-                                />
-                            </Animated.View>
-                        )}
-                    </Animated.View>
-                )}
+                <RangeGroup
+                    title={t("filters.decade")}
+                    buckets={facets.decades}
+                    range={{ from: draft.yearFrom, to: draft.yearTo }}
+                    bounds={facets.years}
+                    labelFor={decadeLabel}
+                    onChange={(r) => setDraft({ ...draft, yearFrom: r.from, yearTo: r.to })}
+                />
+                <RangeGroup
+                    title={t("filters.bpm")}
+                    buckets={facets.tempos}
+                    range={{ from: draft.bpmFrom, to: draft.bpmTo }}
+                    bounds={facets.bpm}
+                    labelFor={tempoLabel}
+                    onChange={(r) => setDraft({ ...draft, bpmFrom: r.from, bpmTo: r.to })}
+                />
+                <ChipGroup
+                    title={t("filters.key")}
+                    facets={facets.keys}
+                    selected={draft.keys}
+                    onChange={(keys) => setDraft({ ...draft, keys })}
+                />
             </View>
         </Sheet>
     );
 }
 
 const styles = StyleSheet.create({
-    groups: { gap: 20, paddingTop: 6 },
-    group: { gap: 10 },
-    sortHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    moreRow: {
+    sortRow: {
         flexDirection: "row",
         alignItems: "center",
-        justifyContent: "space-between",
-        minHeight: 44,
+        gap: 8,
+        paddingTop: 4,
+        paddingBottom: 16,
+        borderBottomWidth: StyleSheet.hairlineWidth,
     },
+    outline: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        height: 36,
+        paddingHorizontal: 12,
+        borderRadius: 18,
+        borderWidth: 1,
+        maxWidth: 170,
+    },
+    groups: { gap: 24, paddingTop: 20 },
+    group: { gap: 12 },
+    groupHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
     wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     range: { flexDirection: "row", alignItems: "center", gap: 10 },
     rangeInput: {
@@ -329,4 +483,5 @@ const styles = StyleSheet.create({
         paddingHorizontal: 12,
         fontSize: 15,
     },
+    reset: { height: 44, justifyContent: "center", paddingHorizontal: 8 },
 });

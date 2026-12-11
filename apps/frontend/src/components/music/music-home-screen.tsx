@@ -4,7 +4,6 @@ import {
     ActivityIndicator,
     FlatList,
     Pressable,
-    ScrollView,
     StyleSheet,
     Text,
     TextInput,
@@ -13,7 +12,7 @@ import {
 import { AppScreen } from "../app-screen";
 import { useMusicLibrary } from "../../data/music";
 import type { SortDir, SortKey } from "../../data/types";
-import { useT, useValueLabel } from "../../i18n";
+import { useT } from "../../i18n";
 import {
     activeFilterCount,
     applyFilters,
@@ -29,7 +28,7 @@ import { useDebouncedValue } from "../../hooks/use-debounced-value";
 import { useAppTheme } from "../../theme/app-theme";
 import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
 import { FilterSheet } from "../library/filter-sheet";
-import { Chip, EmptyState, IconButton, ProfileButton, ScreenTitle } from "../ui/primitives";
+import { CountBadge, EmptyState, IconButton, ProfileButton, ScreenTitle } from "../ui/primitives";
 import { PlayRow } from "../shared/play-row";
 import { useBottomSpace } from "./mini-player";
 import { playQueue } from "../../player/play-queue";
@@ -43,7 +42,6 @@ export default function MusicHomeScreen() {
     const theme = useAppTheme();
     const t = useT();
     const trackMenu = useTrackMenu();
-    const label = useValueLabel();
     const tracks = usePlayerStore((s) => s.libraryTracks);
     const isLoading = usePlayerStore((s) => s.isLibraryLoading);
     const email = useAuthStore((s) => s.user?.email);
@@ -63,59 +61,6 @@ export default function MusicHomeScreen() {
     );
     const filterCount = activeFilterCount(filters);
     const sortChanged = sortKey !== "title" || sortDir !== "asc";
-
-    const without = (key: "genres" | "moods" | "languages" | "themes" | "keys", value: string) =>
-        setFilters({ ...filters, [key]: filters[key].filter((x) => x !== value) });
-    const range = (from?: number, to?: number, suffix = "") =>
-        from != null && to != null
-            ? `${from} ${t("filters.to")} ${to}${suffix}`
-            : from != null
-              ? `${t("filters.from")} ${from}${suffix}`
-              : `${t("filters.to")} ${to}${suffix}`;
-
-    const activeChips: { key: string; text: string; remove: () => void }[] = [
-        ...filters.genres.map((g) => ({
-            key: `g${g}`,
-            text: g,
-            remove: () => without("genres", g),
-        })),
-        ...filters.moods.map((m) => ({
-            key: `m${m}`,
-            text: label(m),
-            remove: () => without("moods", m),
-        })),
-        ...filters.languages.map((l) => ({
-            key: `l${l}`,
-            text: label(l),
-            remove: () => without("languages", l),
-        })),
-        ...filters.themes.map((th) => ({
-            key: `t${th}`,
-            text: label(th),
-            remove: () => without("themes", th),
-        })),
-        ...filters.keys.map((k) => ({ key: `k${k}`, text: k, remove: () => without("keys", k) })),
-        ...(filters.yearFrom != null || filters.yearTo != null
-            ? [
-                  {
-                      key: "year",
-                      text: range(filters.yearFrom, filters.yearTo),
-                      remove: () =>
-                          setFilters({ ...filters, yearFrom: undefined, yearTo: undefined }),
-                  },
-              ]
-            : []),
-        ...(filters.bpmFrom != null || filters.bpmTo != null
-            ? [
-                  {
-                      key: "bpm",
-                      text: range(filters.bpmFrom, filters.bpmTo, " BPM"),
-                      remove: () =>
-                          setFilters({ ...filters, bpmFrom: undefined, bpmTo: undefined }),
-                  },
-              ]
-            : []),
-    ];
 
     const header = (
         <View style={{ paddingHorizontal: 16, gap: 14, paddingBottom: 8 }}>
@@ -153,34 +98,22 @@ export default function MusicHomeScreen() {
                     onPress={() => setFiltersOpen(true)}
                     style={({ pressed }) => [
                         styles.filterBtn,
-                        { backgroundColor: filterCount ? theme.accent : theme.surface },
+                        { backgroundColor: theme.surface },
                         pressed && { transform: [{ scale: 0.94 }] },
                     ]}
                 >
-                    <MaterialCommunityIcons
-                        name="tune-variant"
-                        size={22}
-                        color={filterCount ? theme.inverseText : theme.text}
-                    />
-                    {filterCount === 0 && sortChanged && (
-                        <View style={[styles.dot, { backgroundColor: theme.text }]} />
+                    <MaterialCommunityIcons name="tune-variant" size={22} color={theme.text} />
+                    {filterCount > 0 ? (
+                        <View style={styles.badge}>
+                            <CountBadge n={filterCount} />
+                        </View>
+                    ) : (
+                        sortChanged && (
+                            <View style={[styles.dot, { backgroundColor: theme.text }]} />
+                        )
                     )}
                 </Pressable>
             </View>
-
-            {activeChips.length > 0 && (
-                <ScrollView
-                    showsVerticalScrollIndicator={false}
-                    showsHorizontalScrollIndicator={false}
-                    horizontal
-                    style={{ marginHorizontal: -16 }}
-                    contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
-                >
-                    {activeChips.map((c) => (
-                        <Chip key={c.key} label={c.text} onRemove={c.remove} />
-                    ))}
-                </ScrollView>
-            )}
 
             <PlayRow
                 info={t("common.tracks", { n: visible.length })}
@@ -278,4 +211,5 @@ const styles = StyleSheet.create({
         justifyContent: "center",
     },
     dot: { position: "absolute", top: 10, right: 10, width: 7, height: 7, borderRadius: 4 },
+    badge: { position: "absolute", top: -2, right: -2 },
 });

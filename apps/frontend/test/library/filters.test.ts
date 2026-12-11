@@ -1,10 +1,15 @@
 import type { MusicTrack } from "../../src/data/types";
 import {
     applyFilters,
+    bucketsInRange,
     collectFacets,
+    decadeBuckets,
     emptyFilters,
+    isCustomRange,
     searchTracks,
     sortTracks,
+    TEMPO_BUCKETS,
+    toggleBucket,
 } from "../../src/library/filters";
 
 const t = (over: Partial<MusicTrack>): MusicTrack => ({
@@ -108,7 +113,71 @@ describe("facets", () => {
             keys: [],
             years: {},
             bpm: {},
+            decades: [],
+            tempos: [],
         });
+    });
+
+    it("counts decades and tempo classes", () => {
+        const f = collectFacets([
+            t({ year: 1994, bpm: 80 }),
+            t({ year: 1999, bpm: 128.4 }),
+            t({ year: 2012, bpm: 89.6 }),
+        ]);
+        expect(f.decades).toEqual([
+            { id: "1990", from: 1990, to: 1999, count: 2 },
+            { id: "2010", from: 2010, to: 2019, count: 1 },
+        ]);
+        // 89.6 rounds to 90, so it is "medium" like the track card shows it.
+        expect(f.tempos.map((b) => [b.id, b.count])).toEqual([
+            ["slow", 1],
+            ["medium", 1],
+            ["fast", 1],
+        ]);
+    });
+});
+
+describe("range presets", () => {
+    const decades = decadeBuckets([1975, 1985, 1995, 2005]);
+
+    it("selects a decade, widens to a run and shrinks from its ends", () => {
+        let r = toggleBucket({}, "1980", decades);
+        expect(r).toEqual({ from: 1980, to: 1989 });
+        r = toggleBucket(r, "2000", decades);
+        expect(r).toEqual({ from: 1980, to: 2009 });
+        expect(bucketsInRange(r, decades)).toEqual(["1980", "1990", "2000"]);
+        r = toggleBucket(r, "1980", decades);
+        expect(r).toEqual({ from: 1990, to: 2009 });
+        r = toggleBucket(r, "2000", decades);
+        expect(r).toEqual({ from: 1990, to: 1999 });
+        expect(toggleBucket(r, "1990", decades)).toEqual({});
+    });
+
+    it("keeps only the tapped chip from the middle of a run", () => {
+        expect(toggleBucket({ from: 1970, to: 2009 }, "1990", decades)).toEqual({
+            from: 1990,
+            to: 1999,
+        });
+    });
+
+    it("treats a hand-typed range as custom and replaces it on tap", () => {
+        expect(isCustomRange({ from: 1985, to: 2003 }, decades)).toBe(true);
+        expect(isCustomRange({ from: 1980, to: 1999 }, decades)).toBe(false);
+        expect(isCustomRange({}, decades)).toBe(false);
+        expect(toggleBucket({ from: 1985, to: 2003 }, "1970", decades)).toEqual({
+            from: 1970,
+            to: 1979,
+        });
+    });
+
+    it("handles open-ended tempo classes", () => {
+        let r = toggleBucket({}, "slow", TEMPO_BUCKETS);
+        expect(r).toEqual({ to: 89 });
+        r = toggleBucket(r, "medium", TEMPO_BUCKETS);
+        expect(r).toEqual({ from: undefined, to: 119 });
+        expect(bucketsInRange(r, TEMPO_BUCKETS)).toEqual(["slow", "medium"]);
+        expect(toggleBucket({}, "veryFast", TEMPO_BUCKETS)).toEqual({ from: 150 });
+        expect(isCustomRange({ from: 100 }, TEMPO_BUCKETS)).toBe(true);
     });
 });
 
