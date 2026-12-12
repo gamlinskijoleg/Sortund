@@ -47,9 +47,9 @@ updates:
           # typescript-eslint does not support TypeScript 7 yet ("does not support TS 7.0").
           - dependency-name: "typescript"
             versions: [">=7"]
-          # Types follow the Node major the backend runs on (node:24-alpine).
+          # Types follow the Node major the project runs on (.node-version, node:26-alpine).
           - dependency-name: "@types/node"
-            versions: [">=25"]
+            versions: [">=27"]
           # The Expo SDK pins these together: one SDK upgrade moves them all at once (`npx expo install
           # expo@^<N> --fix`), which Dependabot cannot do; it would bump them one by one out of step.
           - dependency-name: "expo"

@@ -1,12 +1,14 @@
 # ─── Stage 1: Build ───────────────────────────────────────────────────────────
-FROM node:24-alpine AS builder
-
-RUN corepack enable && corepack prepare pnpm@11.5.0 --activate
+FROM node:26-alpine AS builder
 
 WORKDIR /app
 
 # Copy workspace manifests first (better layer caching)
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+
+# Node 25+ no longer ships corepack: install it from npm (pinned), then let it install the pnpm
+# version named in package.json "packageManager", so that version is set in one place only.
+RUN npm install --global corepack@0.37.0 && corepack enable && corepack install
 COPY tsconfig.base.json ./
 COPY packages/eslint-config/package.json ./packages/eslint-config/
 COPY packages/jest-config/package.json    ./packages/jest-config/
@@ -32,7 +34,7 @@ WORKDIR /app
 RUN pnpm --filter backend deploy --prod --legacy /out
 
 # ─── Stage 2: Production ──────────────────────────────────────────────────────
-FROM node:24-alpine AS runner
+FROM node:26-alpine AS runner
 
 # Same layout as in the repository: dist/src next to public/
 WORKDIR /app/apps/backend

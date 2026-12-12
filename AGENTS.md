@@ -48,10 +48,8 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
 
 ## 3. Dependencies (pnpm 11, hoisted node_modules)
 
-- Node 24.9+ (LTS 24, as in CI and the backend image). NestJS 12 packages are ESM-only; the backend's
-  Jest loads them through `require(esm)` with `--experimental-vm-modules` (in its `test` script), which
-  fails on Node 22.
-
+- Node 26 (Active LTS), the major in `.node-version`: CI reads that file (`node-version-file`), the
+  backend image is `node:26-alpine`, `@types/node` stays on the same major. Change all three together.
 - Every dependency must be declared in the right `package.json` **and** in `pnpm-lock.yaml`. CI and the
   Docker build use `--frozen-lockfile`; a package that only exists in your local `node_modules`
   compiles locally and breaks the deploy (this already happened with `@types/multer`).
