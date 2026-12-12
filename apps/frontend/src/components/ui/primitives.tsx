@@ -855,6 +855,9 @@ export function Mosaic({
     );
 }
 
+/** Height of the equaliser and of its bars at full scale. */
+const EQ_HEIGHT = 14;
+
 function EqBar({
     delay,
     color,
@@ -870,22 +873,39 @@ function EqBar({
     const h = useSharedValue(restHeight);
     useEffect(() => {
         if (paused) {
-            h.value = withTiming(restHeight, { duration: 200 });
+            h.set(withTiming(restHeight, { duration: 200 }));
             return;
         }
-        h.value = withDelay(
-            delay,
-            withRepeat(
-                withSequence(
-                    withTiming(14, { duration: 380, easing: Easing.inOut(Easing.quad) }),
-                    withTiming(4, { duration: 380, easing: Easing.inOut(Easing.quad) })
-                ),
-                -1
+        h.set(
+            withDelay(
+                delay,
+                withRepeat(
+                    withSequence(
+                        withTiming(EQ_HEIGHT, { duration: 380, easing: Easing.inOut(Easing.quad) }),
+                        withTiming(4, { duration: 380, easing: Easing.inOut(Easing.quad) })
+                    ),
+                    -1
+                )
             )
         );
     }, [paused, delay, h, restHeight]);
-    const style = useAnimatedStyle(() => ({ height: h.value }));
-    return <Animated.View style={[{ width: 3, borderRadius: 1, backgroundColor: color }, style]} />;
+    // Scaling a full-height bar from its bottom edge instead of animating `height`: a transform
+    // needs no layout pass, and this loop runs every frame while a track plays.
+    const style = useAnimatedStyle(() => ({ transform: [{ scaleY: h.get() / EQ_HEIGHT }] }));
+    return (
+        <Animated.View
+            style={[
+                {
+                    width: 3,
+                    height: EQ_HEIGHT,
+                    borderRadius: 1,
+                    backgroundColor: color,
+                    transformOrigin: "bottom",
+                },
+                style,
+            ]}
+        />
+    );
 }
 
 /** Animated equaliser marking the track that is playing. */
@@ -1078,7 +1098,7 @@ const styles = StyleSheet.create({
     },
     toggle: { width: 50, height: 30, borderRadius: 15, padding: 3, justifyContent: "center" },
     knob: { width: 24, height: 24, borderRadius: 12 },
-    eq: { flexDirection: "row", alignItems: "flex-end", gap: 2, height: 14, width: 14 },
+    eq: { flexDirection: "row", alignItems: "flex-end", gap: 2, height: EQ_HEIGHT, width: 14 },
     avatar: {
         width: 36,
         height: 36,

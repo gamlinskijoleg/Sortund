@@ -13,6 +13,7 @@ import { usePlayerStore } from "../../store/usePlayerStore";
 import { useUiStore } from "../../store/useUiStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { FullPlayer } from "./full-player";
+import { PlayerSurfaceContext } from "./player-surface";
 import {
     FOLLOWING_FINGER,
     pullCommits,
@@ -134,7 +135,13 @@ export function PlayerSheet() {
                         sheetStyle,
                     ]}
                 >
-                    <FullPlayer onClose={closePlayer} sheetGesture={pullDown} scrollY={scrollY} />
+                    <PlayerSurfaceContext.Provider value>
+                        <FullPlayer
+                            onClose={closePlayer}
+                            sheetGesture={pullDown}
+                            scrollY={scrollY}
+                        />
+                    </PlayerSurfaceContext.Provider>
                 </Animated.View>
             </GestureDetector>
         </View>

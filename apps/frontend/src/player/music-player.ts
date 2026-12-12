@@ -26,8 +26,12 @@ import { log } from "@/utils/logger";
 import { isRecord } from "../utils/guards";
 import { onPlaybackStatus, restartSession } from "./listening-tracker";
 
-/** How often the player reports progress (progress bars, listening history). */
-const STATUS_INTERVAL_MS = 250;
+/**
+ * How often the player reports progress (progress bars, lyrics, listening history). Every report
+ * wakes the JS thread, also in the background, so it is no more often than the UI needs: the
+ * time labels show whole seconds.
+ */
+const STATUS_INTERVAL_MS = 500;
 /** A position this far from where the notification expects it means the user seeked. */
 const SEEK_TOLERANCE_S = 1;
 

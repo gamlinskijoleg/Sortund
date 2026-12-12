@@ -7,6 +7,7 @@ import { useT } from "../../i18n";
 import { artistLabel, formatDuration } from "../../library/track-utils";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
+import { useCoveredByPlayer } from "../music/player-surface";
 import { Cover, Equalizer, IconButton } from "../ui/primitives";
 
 export const TRACK_ROW_HEIGHT = 64;
@@ -18,9 +19,11 @@ export const TRACK_ROW_HEIGHT = 64;
 function PlayingOverlay({ player }: { player: AudioPlayer }) {
     const theme = useAppTheme();
     const { playing } = useAudioPlayerStatus(player);
+    // Under the opened full player the row is not visible: the loop would only burn the battery.
+    const covered = useCoveredByPlayer();
     return (
         <View style={[styles.coverOverlay, { backgroundColor: theme.coverScrim }]}>
-            <Equalizer paused={!playing} color={theme.onScrim} />
+            <Equalizer paused={!playing || covered} color={theme.onScrim} />
         </View>
     );
 }
