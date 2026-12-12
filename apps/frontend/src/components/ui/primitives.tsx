@@ -586,9 +586,9 @@ export function ConfidenceBar({ value, height = 4 }: { value: number; height?: n
     const target = Math.round(Math.max(0, Math.min(1, value)) * 100);
     const width = useSharedValue(0);
     useEffect(() => {
-        width.value = withTiming(target, { duration: 700, easing: Easing.out(Easing.cubic) });
+        width.set(withTiming(target, { duration: 700, easing: Easing.out(Easing.cubic) }));
     }, [target, width]);
-    const fill = useAnimatedStyle(() => ({ width: `${width.value}%` }));
+    const fill = useAnimatedStyle(() => ({ width: `${width.get()}%` }));
     return (
         <View
             style={[
@@ -744,9 +744,9 @@ export function Toggle({
     const theme = useAppTheme();
     const x = useSharedValue(value ? 20 : 0);
     useEffect(() => {
-        x.value = withTiming(value ? 20 : 0, { duration: 180 });
+        x.set(withTiming(value ? 20 : 0, { duration: 180 }));
     }, [value, x]);
-    const knob = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+    const knob = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
     return (
         <Pressable
             accessibilityRole="switch"

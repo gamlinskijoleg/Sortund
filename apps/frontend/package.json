@@ -63,5 +63,10 @@
         "jest-expo": "~58.0.15",
         "typescript-eslint": "^8.75.0"
     },
-    "private": true
+    "private": true,
+    "reanimated": {
+        "staticFeatureFlags": {
+            "ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS": true
+        }
+    }
 }

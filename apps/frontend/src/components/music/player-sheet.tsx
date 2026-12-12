@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { BackHandler, StyleSheet, View, useWindowDimensions } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
@@ -54,17 +54,16 @@ export function PlayerSheet() {
     // Below the screen, neither open nor dragged: unmount. That is the end of a collapse, or a
     // swipe on the mini player that slid back (or never left the bottom edge).
     const idle = !open && !peek;
-    const onHidden = () => {
+    const onHidden = useCallback(() => {
         const ui = useUiStore.getState();
         if (ui.playerExpanded || ui.playerPeek) return;
         setMounted(false);
-    };
+    }, []);
     useAnimatedReaction(
         () => idle && sheetOffset.get() >= height - 1,
         (gone, wasGone) => {
             if (gone && wasGone !== true) scheduleOnRN(onHidden);
-        },
-        [idle, height]
+        }
     );
 
     // A track that disappears (library rescan) leaves nothing to show.

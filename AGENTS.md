@@ -69,6 +69,11 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
   `expo start`. CI type-checks without them, so routes must still type-check as plain strings.
 - Every UI string goes through `useT()` / `t()`; add the key to **both** `src/i18n/en.ts` and
   `src/i18n/uk.ts` (the Ukrainian dictionary is type-checked against the English keys).
+- Reanimated shared values: always `.get()` / `.set()`, never `.value`. The app is built with the React
+  Compiler, which treats `x.value` inside a closure as a memo dependency and reads it during render
+  (Reanimated warns, and the value is read on every re-render). No dependency arrays for
+  `useAnimatedStyle` / `useAnimatedReaction` (web only). `ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS` is on
+  (`reanimated.staticFeatureFlags` in `apps/frontend/package.json`, native: a new APK).
 - Colours come from `useAppTheme()` (light/dark/system) - no hard-coded colours in screens.
 - Local SQLite schema changes: append a new entry to `MIGRATIONS` in `src/data/db.ts`
   (never edit an existing migration - installed apps have already run it).

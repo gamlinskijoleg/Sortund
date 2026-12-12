@@ -94,15 +94,17 @@ function Check({ on, visible }: { on: boolean; visible: boolean }) {
     const theme = useAppTheme();
     const progress = useSharedValue(visible ? 1 : 0);
     useEffect(() => {
-        progress.value = withTiming(visible ? 1 : 0, {
-            duration: 220,
-            easing: Easing.out(Easing.cubic),
-        });
+        progress.set(
+            withTiming(visible ? 1 : 0, {
+                duration: 220,
+                easing: Easing.out(Easing.cubic),
+            })
+        );
     }, [visible, progress]);
-    const slot = useAnimatedStyle(() => ({ width: progress.value * CHECK_SLOT }));
+    const slot = useAnimatedStyle(() => ({ width: progress.get() * CHECK_SLOT }));
     const mark = useAnimatedStyle(() => ({
-        opacity: progress.value,
-        transform: [{ translateX: (progress.value - 1) * CHECK_SLOT }],
+        opacity: progress.get(),
+        transform: [{ translateX: (progress.get() - 1) * CHECK_SLOT }],
     }));
     return (
         // The negative margin cancels the row gap while the slot is collapsed.

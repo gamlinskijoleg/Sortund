@@ -30,17 +30,14 @@ function SpinningIcon({ spinning }: { spinning: boolean }) {
     const rotation = useSharedValue(0);
     useEffect(() => {
         if (spinning) {
-            rotation.value = 0;
-            rotation.value = withRepeat(
-                withTiming(360, { duration: 900, easing: Easing.linear }),
-                -1
-            );
+            rotation.set(0);
+            rotation.set(withRepeat(withTiming(360, { duration: 900, easing: Easing.linear }), -1));
         } else {
             cancelAnimation(rotation);
-            rotation.value = withTiming(0, { duration: 200 });
+            rotation.set(withTiming(0, { duration: 200 }));
         }
     }, [spinning, rotation]);
-    const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
+    const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.get()}deg` }] }));
     return (
         <Animated.View style={style}>
             <MaterialCommunityIcons name="sync" size={21} color={theme.text} />

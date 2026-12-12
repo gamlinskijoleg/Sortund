@@ -54,14 +54,14 @@ const PlaybackSlider = React.memo(
         const [slidingMs, setSlidingMs] = useState<number | null>(null);
 
         useEffect(() => {
-            played.value = playedMs;
-            total.value = totalMs;
+            played.set(playedMs);
+            total.set(totalMs);
         }, [playedMs, totalMs, played, total]);
 
         const finish = (ms: number) => {
             player.seekTo(ms / 1000).catch(() => undefined);
             setTimeout(() => {
-                sliding.value = false;
+                sliding.set(false);
                 setSlidingMs(null);
             }, 120);
         };
@@ -69,28 +69,28 @@ const PlaybackSlider = React.memo(
         const gesture = usePanGesture({
             minDistance: 0,
             onBegin: (e) => {
-                sliding.value = true;
-                dragMs.value = Math.max(0, Math.min(e.x / width.value, 1)) * total.value;
-                scheduleOnRN(setSlidingMs, dragMs.value);
+                sliding.set(true);
+                dragMs.set(Math.max(0, Math.min(e.x / width.get(), 1)) * total.get());
+                scheduleOnRN(setSlidingMs, dragMs.get());
             },
             onUpdate: (e) => {
-                dragMs.value = Math.max(0, Math.min(e.x / width.value, 1)) * total.value;
-                scheduleOnRN(setSlidingMs, dragMs.value);
+                dragMs.set(Math.max(0, Math.min(e.x / width.get(), 1)) * total.get());
+                scheduleOnRN(setSlidingMs, dragMs.get());
             },
             onFinalize: () => {
-                scheduleOnRN(finish, dragMs.value);
+                scheduleOnRN(finish, dragMs.get());
             },
         });
 
         const percent = () => {
             "worklet";
-            const ms = sliding.value ? dragMs.value : played.value;
-            return total.value > 0 ? Math.min(100, (ms / total.value) * 100) : 0;
+            const ms = sliding.get() ? dragMs.get() : played.get();
+            return total.get() > 0 ? Math.min(100, (ms / total.get()) * 100) : 0;
         };
         const fill = useAnimatedStyle(() => ({ width: `${percent()}%` }));
         const knob = useAnimatedStyle(() => ({
             left: `${percent()}%`,
-            transform: [{ scale: withTiming(sliding.value ? 1.4 : 1, { duration: 120 }) }],
+            transform: [{ scale: withTiming(sliding.get() ? 1.4 : 1, { duration: 120 }) }],
         }));
 
         return (
@@ -115,7 +115,7 @@ const PlaybackSlider = React.memo(
                             player.seekTo(ms / 1000).catch(() => undefined);
                         }}
                         onLayout={(e) => {
-                            width.value = e.nativeEvent.layout.width;
+                            width.set(e.nativeEvent.layout.width);
                         }}
                         style={styles.sliderHit}
                     >
@@ -183,12 +183,14 @@ function Artwork({ player, uri, size }: { player: AudioPlayer; uri?: string; siz
     const playing = useIsPlaying(player);
     const scale = useSharedValue(1);
     useEffect(() => {
-        scale.value = withTiming(playing ? 1 : 0.86, {
-            duration: 450,
-            easing: Easing.out(Easing.cubic),
-        });
+        scale.set(
+            withTiming(playing ? 1 : 0.86, {
+                duration: 450,
+                easing: Easing.out(Easing.cubic),
+            })
+        );
     }, [playing, scale]);
-    const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+    const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
     return (
         <Animated.View style={[styles.artShadow, { shadowColor: theme.shadow }, style]}>
             <Cover uri={uri} size={size} radius={14} />
@@ -274,7 +276,7 @@ function HeartButton({ active, onPress }: { active: boolean; onPress: () => void
     const theme = useAppTheme();
     const t = useT();
     const scale = useSharedValue(1);
-    const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+    const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
     return (
         <Pressable
             accessibilityRole="button"

@@ -32,20 +32,22 @@ function WaveBar({ delay }: { delay: number }) {
     const theme = useAppTheme();
     const h = useSharedValue(10);
     useEffect(() => {
-        h.value = withDelay(
-            delay,
-            withRepeat(
-                withSequence(
-                    withTiming(44, { duration: 600, easing: Easing.inOut(Easing.quad) }),
-                    withTiming(10, { duration: 600, easing: Easing.inOut(Easing.quad) })
-                ),
-                -1
+        h.set(
+            withDelay(
+                delay,
+                withRepeat(
+                    withSequence(
+                        withTiming(44, { duration: 600, easing: Easing.inOut(Easing.quad) }),
+                        withTiming(10, { duration: 600, easing: Easing.inOut(Easing.quad) })
+                    ),
+                    -1
+                )
             )
         );
     }, [delay, h]);
     const style = useAnimatedStyle(() => ({
-        height: h.value,
-        opacity: 0.4 + (h.value / 44) * 0.6,
+        height: h.get(),
+        opacity: 0.4 + (h.get() / 44) * 0.6,
     }));
     return (
         <Animated.View
