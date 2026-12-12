@@ -101,15 +101,21 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
 
 Single workflow `.github/workflows/pipeline.yml` (push to `main`; PRs run only `changes` + `ci`):
 
-| Push to `main` touching                                      | Jobs                                 | Result                                                                      |
-| ------------------------------------------------------------ | ------------------------------------ | --------------------------------------------------------------------------- |
-| anything                                                     | `ci`                                 | lint (ESLint, ruff), `black --check`, type-check, tests                     |
-| `apps/frontend/**`, `packages/**`, frontend deps in lockfile | `android-build` -> `android-release` | Signed APK -> GitHub Releases `android-vX.Y.Z` (in-app updater picks it up) |
-| `apps/backend/**`, `packages/**`, backend deps in lockfile   | `backend-build` -> `backend-deploy`  | Image `:<sha>` -> `sortund-backend` on the server, health-checked           |
-| `apps/ai-worker/**`                                          | `worker-build` -> `worker-deploy`    | Image `:<sha>` -> `ai-worker` on the server, health-checked                 |
+| Push to `main` touching                                      | Jobs                                 | Result                                                                                       |
+| ------------------------------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------- |
+| anything                                                     | `ci`                                 | lint (ESLint, ruff), `black --check`, type-check, tests, dependency audit                    |
+| `apps/frontend/**`, `packages/**`, frontend deps in lockfile | `android-build` -> `android-release` | Signed APK -> GitHub Releases `android-vX.Y.Z` (in-app updater picks it up), APK size report |
+| `apps/backend/**`, `packages/**`, backend deps in lockfile   | `backend-build` -> `backend-deploy`  | Image `:<sha>` -> `sortund-backend` on the server, health-checked                            |
+| `apps/ai-worker/**`                                          | `worker-build` -> `worker-deploy`    | Image `:<sha>` -> `ai-worker` on the server, health-checked                                  |
 
 - Release/deploy jobs `need: ci` - a red CI means no APK release and no deploy (the APK is still
   attached to the run as an artifact). Change detection: `.github/scripts/detect-changes.py`.
+- `ci` also runs ruff/Black on `ops/` and `.github/scripts/` (Python there follows the worker's rules) and
+  `.github/scripts/audit-deps.py`: backend `pnpm audit --prod` (high/critical fail) and pip-audit of the
+  worker's runtime deps (any finding fails). Fix by updating the dependency; accept an advisory without a
+  fix only via `AUDIT_IGNORE` in `pipeline.yml`, with a comment why. The frontend is not audited (Expo
+  build tooling only).
+- Dependabot (`.github/dependabot.yml`): weekly grouped PRs, no majors, Expo-SDK packages excluded.
 - A deploy whose container fails the health check restarts the previous image (rollback). Backend
   migrations have already run at that point - keep them backward compatible with the previous release.
 - Editing `pipeline.yml` or `detect-changes.py` rebuilds and redeploys everything.

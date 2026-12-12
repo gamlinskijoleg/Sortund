@@ -104,8 +104,8 @@ where it only runs the checks):
 
 | Job                                  | Runs when                                                    | Result                                                                                           |
 | ------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `ci`                                 | always                                                       | lint (ESLint, ruff), `black --check`, type-check, tests (Jest + pytest)                          |
-| `android-build` -> `android-release` | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | Signed release APK published on the **Releases** page (`android-v1.0.<code>`)                    |
+| `ci`                                 | always                                                       | lint (ESLint, ruff), `black --check`, type-check, tests (Jest + pytest), dependency audit        |
+| `android-build` -> `android-release` | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | Signed release APK published on the **Releases** page (`android-v1.0.<code>`), size report       |
 | `backend-build` -> `backend-deploy`  | `apps/backend/**`, `packages/**`, backend deps in lockfile   | Image `sortund-backend:<sha>` -> restarted on the server, health-checked, rolled back on failure |
 | `worker-build` -> `worker-deploy`    | `apps/ai-worker/**`                                          | Image `ai-worker:<sha>` -> restarted on the server, health-checked, rolled back on failure       |
 
@@ -115,6 +115,22 @@ parallel with `ci`, but nothing is published or deployed unless `ci` passed. Aft
 image is also tagged `:latest`; the server keeps the previous image for rollback. Changing the workflow
 itself rebuilds and redeploys everything. Manual run: _Actions -> CI/CD -> Run workflow_ (choose what to
 build).
+
+Checks beyond lint and tests, all in `ci` (so they also gate releases and deploys):
+
+1. ruff and Black also cover the server scripts in `ops/` and the CI helpers in `.github/scripts/`
+   (each folder has a `pyproject.toml` that extends the worker's rules).
+2. Dependency audit (`.github/scripts/audit-deps.py`, report on the run's summary page):
+   `pnpm audit --prod` for the backend fails on high and critical advisories, pip-audit over the
+   worker's locked runtime dependencies fails on any finding. The frontend is not audited: its findings are all in
+   Expo's build tooling, which is not in the APK. An advisory with no fix yet can be accepted by id in
+   `AUDIT_IGNORE` in the workflow. If the audit service is unreachable, the step only warns.
+3. `android-build` writes an APK report to the run's summary page (`.github/scripts/apk-report.py`): size
+   and change against the latest release, size by part, the largest files and the manifest permissions.
+
+Dependabot (`.github/dependabot.yml`) opens one grouped PR per week for each of npm, uv, Docker base
+images and GitHub Actions. Major versions are left out (they are updated by hand), and so are the
+packages pinned by the Expo SDK (`npx expo install --fix`).
 
 Images: the backend image holds only the backend's production dependencies (`pnpm deploy --prod`), not
 the whole workspace. The worker image is `python:3.11-slim` and runs on its system Python 3.11.x

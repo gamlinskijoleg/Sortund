@@ -12,8 +12,10 @@ and conservatively mark every JS app as changed.
 
 import os
 import re
+import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 ALL = ("frontend", "backend", "worker")
 WORKFLOW = ".github/workflows/pipeline.yml"
@@ -38,8 +40,9 @@ IMPORTERS = {
 
 
 def git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], check=True, capture_output=True, text=True
+    exe = shutil.which("git") or "git"
+    return subprocess.run(  # noqa: S603 - git with arguments built in this file
+        [exe, *args], check=True, capture_output=True, text=True
     ).stdout
 
 
@@ -86,18 +89,12 @@ def detect(base: str, head: str) -> dict[str, bool]:
     if WORKFLOW in files or SCRIPT in files:
         return dict.fromkeys(ALL, True)
 
-    result = {
-        t: any(f.startswith(PATHS[t]) or f in PATHS[t] for f in files) for t in ALL
-    }
+    result = {t: any(f.startswith(PATHS[t]) or f in PATHS[t] for f in files) for t in ALL}
 
     if "pnpm-lock.yaml" in files:
         old_imp, old_rest = split_lockfile(lockfile_at(base))
         new_imp, new_rest = split_lockfile(lockfile_at(head))
-        changed = {
-            k
-            for k in old_imp.keys() | new_imp.keys()
-            if old_imp.get(k) != new_imp.get(k)
-        }
+        changed = {k for k in old_imp.keys() | new_imp.keys() if old_imp.get(k) != new_imp.get(k)}
         shared = any(k.startswith("packages/") for k in changed)
         for target, names in IMPORTERS.items():
             if shared or changed & set(names):
@@ -109,13 +106,13 @@ def detect(base: str, head: str) -> dict[str, bool]:
 
 
 def main() -> None:
-    base, head = (sys.argv[1:3] + ["", ""])[:2]
+    base, head = [*sys.argv[1:3], "", ""][:2]
     result = detect(base, head or "HEAD")
     lines = [f"{k}={'true' if v else 'false'}" for k, v in result.items()]
     print("\n".join(lines))
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
-        with open(out, "a", encoding="utf-8") as fh:
+        with Path(out).open("a", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
 
 

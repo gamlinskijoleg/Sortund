@@ -1,0 +1,79 @@
+# Weekly dependency update PRs, one grouped PR per ecosystem so there is no flood of small ones.
+# PRs run only `changes` + `ci`; merging one into main deploys like any other push (see AGENTS.md).
+# Major versions are left out on purpose: they are done by hand, one commit each, with code changes.
+version: 2
+
+updates:
+    # JS monorepo (pnpm workspace: root, apps/backend, apps/frontend, packages/*).
+    - package-ecosystem: npm
+      directory: /
+      schedule:
+          interval: weekly
+          day: monday
+      open-pull-requests-limit: 3
+      commit-message:
+          prefix: "build(deps)"
+      groups:
+          npm:
+              patterns: ["*"]
+      ignore:
+          - dependency-name: "*"
+            update-types: ["version-update:semver-major"]
+          # The Expo SDK pins these together; update them with `npx expo install --fix`.
+          - dependency-name: "expo"
+          - dependency-name: "expo-*"
+          - dependency-name: "@expo/*"
+          - dependency-name: "jest-expo"
+          - dependency-name: "eslint-config-expo"
+          - dependency-name: "react"
+          - dependency-name: "react-dom"
+          - dependency-name: "@types/react"
+          - dependency-name: "react-native"
+          - dependency-name: "react-native-*"
+          - dependency-name: "@react-native/*"
+
+    # AI worker (uv.lock).
+    - package-ecosystem: uv
+      directory: /apps/ai-worker
+      schedule:
+          interval: weekly
+          day: monday
+      open-pull-requests-limit: 2
+      commit-message:
+          prefix: "build(deps)"
+      groups:
+          uv:
+              patterns: ["*"]
+      ignore:
+          - dependency-name: "*"
+            update-types: ["version-update:semver-major"]
+
+    # Base images of the backend and the worker.
+    - package-ecosystem: docker
+      directories: [/apps/backend, /apps/ai-worker]
+      schedule:
+          interval: weekly
+          day: monday
+      commit-message:
+          prefix: "build(deps)"
+      groups:
+          docker:
+              patterns: ["*"]
+      ignore:
+          - dependency-name: "node"
+            update-types: ["version-update:semver-major"]
+          # The worker is locked to Python 3.11 (requires-python in apps/ai-worker/pyproject.toml).
+          - dependency-name: "python"
+            versions: [">=3.12"]
+
+    # Actions in pipeline.yml. A merged update rebuilds and redeploys everything.
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: weekly
+          day: monday
+      commit-message:
+          prefix: "ci(deps)"
+      groups:
+          actions:
+              patterns: ["*"]

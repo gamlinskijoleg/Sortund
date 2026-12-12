@@ -2,7 +2,7 @@ name: CI/CD
 
 # One pipeline for the whole monorepo:
 #
-#   changes ──┬─ ci (lint, types, tests, black) ─────────────┬─ android-release  (GitHub Release)
+#   changes ──┬─ ci (lint, types, tests, audit) ─────────────┬─ android-release  (GitHub Release)
 #             ├─ android-build (APK, in parallel with ci) ───┘
 #             ├─ backend-build (image :sha) ─────────────────── backend-deploy   (needs ci)
 #             └─ worker-build  (image :sha) ─────────────────── worker-deploy    (needs ci)
@@ -95,10 +95,11 @@ jobs:
             - name: Install Node dependencies
               run: pnpm install --frozen-lockfile
 
+            # Same as the worker image: libsndfile only, no ffmpeg (m4a is decoded with PyAV).
             - name: Install system dependencies
               run: |
                   sudo apt-get update
-                  sudo apt-get install -y libsndfile1 ffmpeg libasound2-dev
+                  sudo apt-get install -y libsndfile1
 
             - name: Lint
               run: pnpm lint
@@ -107,11 +108,30 @@ jobs:
               working-directory: apps/ai-worker
               run: uv run black --check .
 
+            # Server scripts (ops/) and CI helpers (.github/scripts/) use the worker's tools and rules;
+            # each folder has its own pyproject.toml, which Black needs explicitly (otherwise 88 columns).
+            - name: Lint server and CI scripts
+              working-directory: apps/ai-worker
+              run: |
+                  uv run ruff check ../../ops ../../.github/scripts
+                  uv run black --check --config ../../ops/pyproject.toml ../../ops
+                  uv run black --check --config ../../.github/scripts/pyproject.toml ../../.github/scripts
+
             - name: Type-check
               run: pnpm check-types
 
             - name: Tests
               run: pnpm test
+
+            # Known vulnerabilities in what the server runs: backend (high and critical fail) and the
+            # worker's runtime dependencies (any finding fails). The report is on the run's summary page.
+            # An advisory without a fix yet can be accepted by id here, with a comment saying why.
+            - name: Audit dependencies
+              env:
+                  AUDIT_IGNORE: ""
+              run: |
+                  python3 .github/scripts/audit-deps.py node
+                  python3 .github/scripts/audit-deps.py python
 
     # ── Android ──────────────────────────────────────────────────────────────────────────────
     android-build:
@@ -221,6 +241,16 @@ jobs:
                   mkdir -p dist
                   cp apps/frontend/android/app/build/outputs/apk/release/app-release.apk "dist/Sortund-${SORTUND_VERSION_NAME}.apk"
                   ls -lh dist
+
+            # Size by part, largest files and manifest permissions on the run's summary page, with the
+            # change against the latest release, so a new permission or a size jump is noticed early.
+            - name: APK size report
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  PREV=$(gh release view --repo "$GITHUB_REPOSITORY" --json assets \
+                    --jq '[.assets[] | select(.name | endswith(".apk")) | .size][0] // empty' 2>/dev/null || true)
+                  python3 .github/scripts/apk-report.py "dist/Sortund-${SORTUND_VERSION_NAME}.apk" "$PREV"
 
             # Kept as a build artifact (downloadable from the run page) even if CI fails —
             # handy for testing, but it is NOT published to the in-app updater in that case.

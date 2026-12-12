@@ -1,0 +1,13 @@
+# CI helper scripts: same formatting and lint rules as the AI worker (checked by the ci job).
+[tool.black]
+line-length = 120
+target-version = ['py311']
+
+[tool.ruff]
+extend = "../../apps/ai-worker/pyproject.toml"
+
+[tool.ruff.lint.per-file-ignores]
+"*.py" = [
+    "INP001",  # scripts are run directly, not imported
+    "T201",    # they report to the console
+]
