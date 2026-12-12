@@ -44,6 +44,9 @@ updates:
             versions: [">=10"]
           - dependency-name: "@eslint/js"
             versions: [">=10"]
+          # typescript-eslint does not support TypeScript 7 yet ("does not support TS 7.0").
+          - dependency-name: "typescript"
+            versions: [">=7"]
           # Types follow the Node major the backend runs on (node:24-alpine).
           - dependency-name: "@types/node"
             versions: [">=25"]
