@@ -2,7 +2,6 @@ import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-    Alert,
     KeyboardAvoidingView,
     Platform,
     Pressable,
@@ -47,6 +46,7 @@ import { GENRES, KEYS, LANGUAGES, MOODS, THEMES, withLibraryValues } from "../..
 import { usePlaylistStore } from "../../store/usePlaylistStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
+import { showToast } from "../../feedback/feedback-store";
 
 const FIELDS: SmartField[] = [
     "genre",
@@ -403,7 +403,7 @@ export default function SmartPlaylistScreen() {
     const allowLeave = useUnsavedChangesPrompt(snapshot !== initialSnapshot, saveRef);
     const save = () => {
         if (!canSave) {
-            Alert.alert(t("common.error"), t("unsaved.cannotSave"));
+            showToast(t("unsaved.cannotSave"), "error");
             return;
         }
         allowLeave();

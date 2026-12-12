@@ -171,18 +171,22 @@ export async function syncMusicLibrary(
     }
     isSyncingLibrary = true;
     try {
+        const { setStatus } = useScanStore.getState();
         const permission = await requestPermissionsAsync(false, ["audio"]);
         if (!permission.granted) {
-            log.error("Access to audio files denied.");
+            log.warn("Access to audio files denied.");
+            setStatus({ kind: "denied", canAskAgain: permission.canAskAgain });
             return;
         }
 
         const { albums, complete: albumsComplete } = await findMusicAlbums();
         let scanComplete = albumsComplete;
         if (albums.length === 0) {
-            log.error("No audio found in the Music folder.");
+            log.warn("No audio found in the Music folder.");
+            setStatus({ kind: "empty" });
             return;
         }
+        setStatus({ kind: "ok" });
 
         // One bulk MediaStore query per album returns ids, names and modification times; reading
         // them per asset would cost a native call (and a ContentResolver query) for every file.

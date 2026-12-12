@@ -1,7 +1,7 @@
-import { Alert } from "react-native";
 import type { MusicTrack } from "../../data/types";
 import type { TranslationKey } from "../../i18n";
 import { shareTaggedCopy, writeTagsToFile } from "../../library/tag-writer";
+import { showToast, showDialog } from "../../feedback/feedback-store";
 
 type Translate = (key: TranslationKey, params?: Record<string, string | number>) => string;
 
@@ -12,23 +12,27 @@ type Translate = (key: TranslationKey, params?: Record<string, string | number>)
  */
 export async function writeTagsWithFeedback(track: MusicTrack, t: Translate): Promise<void> {
     const failed = (error: unknown) =>
-        Alert.alert(t("common.error"), t("track.writeTagsFailed", { error: String(error) }));
+        showToast(t("track.writeTagsFailed", { error: String(error) }), "error");
     try {
         const outcome = await writeTagsToFile(track);
         if (outcome.kind === "written") {
-            Alert.alert(t("common.done"), t("track.writeTagsDone"));
+            showToast(t("track.writeTagsDone"), "success");
         } else if (outcome.kind === "unsupported") {
-            Alert.alert(t("common.error"), t("track.writeTagsMp3Only"));
+            showToast(t("track.writeTagsMp3Only"), "error");
         } else if (outcome.kind === "denied") {
-            Alert.alert(t("track.writeTags"), t("track.writeTagsDenied"));
+            showToast(t("track.writeTagsDenied"));
         } else {
-            Alert.alert(t("track.writeTags"), t("track.writeTagsCopy"), [
-                { text: t("common.cancel"), style: "cancel" },
-                {
-                    text: t("common.share"),
-                    onPress: () => void shareTaggedCopy(outcome.uri).catch(failed),
-                },
-            ]);
+            showDialog({
+                title: t("track.writeTags"),
+                message: t("track.writeTagsCopy"),
+                buttons: [
+                    { label: t("common.cancel"), style: "cancel" },
+                    {
+                        label: t("common.share"),
+                        onPress: () => void shareTaggedCopy(outcome.uri).catch(failed),
+                    },
+                ],
+            });
         }
     } catch (error) {
         failed(error);

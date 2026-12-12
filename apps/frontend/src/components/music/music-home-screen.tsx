@@ -34,11 +34,13 @@ import { useBottomSpace } from "./mini-player";
 import { playQueue } from "../../player/play-queue";
 import { openPlayer, openTrack } from "../../navigation/routes";
 import { useTrackMenu } from "../shared/track-menu";
+import { LibraryAccessBanner, LibraryEmptyState, useRecheckAccessOnResume } from "./library-status";
 
 /** Library browser: search, filters and sorting run locally and work offline. */
 export default function MusicHomeScreen() {
     const bottomSpace = useBottomSpace();
     useMusicLibrary();
+    useRecheckAccessOnResume();
     const theme = useAppTheme();
     const t = useT();
     const trackMenu = useTrackMenu();
@@ -115,6 +117,8 @@ export default function MusicHomeScreen() {
                 </Pressable>
             </View>
 
+            {tracks.length > 0 && <LibraryAccessBanner />}
+
             <PlayRow
                 info={t("common.tracks", { n: visible.length })}
                 disabled={!visible.length}
@@ -154,11 +158,10 @@ export default function MusicHomeScreen() {
                             <ActivityIndicator color={theme.text} />
                             <Text style={{ color: theme.textMuted }}>{t("home.loading")}</Text>
                         </View>
+                    ) : tracks.length ? (
+                        <EmptyState icon="magnify" text={t("home.noResults")} />
                     ) : (
-                        <EmptyState
-                            icon={tracks.length ? "magnify" : "music-off"}
-                            text={tracks.length ? t("home.noResults") : t("home.empty")}
-                        />
+                        <LibraryEmptyState />
                     )
                 }
                 contentContainerStyle={{ paddingBottom: bottomSpace }}

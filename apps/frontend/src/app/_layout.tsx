@@ -19,6 +19,7 @@ import { deleteUnusedCovers } from "../library/playlist-cover";
 import { listenForAnalysisPushes } from "../notifications/push";
 import { registerSessionHooks } from "../session/session-hooks";
 import { UpdateSheet } from "../components/updates/update-sheet";
+import { FeedbackHost } from "../components/ui/feedback-host";
 import { useUpdateStore } from "../updates/updater";
 import { useUiStore } from "../store/useUiStore";
 import { useAppTheme, useResolvedScheme } from "../theme/app-theme";
@@ -91,6 +92,7 @@ export default function RootLayout() {
                 </View>
                 <PlayerSheet />
                 <UpdateSheet />
+                <FeedbackHost />
             </SafeAreaProvider>
         </GestureHandlerRootView>
     );

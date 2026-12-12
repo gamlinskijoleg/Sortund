@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { AppScreen } from "../app-screen";
 import {
     AppButton,
@@ -25,6 +25,7 @@ import { useAuthStore } from "../../store/useAuthStore";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
+import { showToast } from "../../feedback/feedback-store";
 
 function Tile({
     icon,
@@ -110,12 +111,12 @@ export default function LibraryScreen() {
         try {
             const result = await importPlaylist(tracks);
             if (!result) return;
-            Alert.alert(
-                result.playlist.name,
-                t("playlist.imported", { n: result.matched, m: result.missing })
+            showToast(
+                `${result.playlist.name}: ${t("playlist.imported", { n: result.matched, m: result.missing })}`,
+                "success"
             );
         } catch {
-            Alert.alert(t("common.error"), t("playlist.importFailed"));
+            showToast(t("playlist.importFailed"), "error");
         }
     };
 

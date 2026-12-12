@@ -3,7 +3,6 @@ import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
-    Alert,
     KeyboardAvoidingView,
     Platform,
     Pressable,
@@ -36,6 +35,7 @@ import { useT, useValueLabel } from "../../i18n";
 import { useAppTheme } from "../../theme/app-theme";
 import { writeTagsWithFeedback } from "./write-tags";
 import { canWriteTags, ensureWriteAccess } from "../../library/tag-writer";
+import { showToast } from "../../feedback/feedback-store";
 
 function Select({
     label,
@@ -202,7 +202,7 @@ export default function TrackEditScreen() {
             yearNumber !== undefined &&
             (!Number.isInteger(yearNumber) || yearNumber < 1000 || yearNumber > 2100)
         ) {
-            Alert.alert(t("common.error"), t("edit.invalidYear"));
+            showToast(t("edit.invalidYear"), "error");
             return;
         }
         let corrections: Promise<boolean>;
@@ -221,7 +221,7 @@ export default function TrackEditScreen() {
                 removedTags,
             });
         } catch (error) {
-            Alert.alert(t("common.error"), String(error));
+            showToast(String(error), "error");
             return;
         }
         if (writeFile) {
@@ -235,7 +235,7 @@ export default function TrackEditScreen() {
         allowLeave();
         router.back();
         void corrections.then((sent) => {
-            if (sent) Alert.alert(t("common.done"), t("edit.correctionSent"));
+            if (sent) showToast(t("edit.correctionSent"), "success");
         });
     };
     useEffect(() => {
@@ -262,7 +262,7 @@ export default function TrackEditScreen() {
         setWriteFile(true);
         if ((await ensureWriteAccess(track)) === "denied") {
             setWriteFile(false);
-            Alert.alert(t("edit.writeToFile"), t("track.writeTagsDenied"));
+            showToast(t("track.writeTagsDenied"));
         }
     };
 

@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, {
     cancelAnimation,
     Easing,
@@ -23,6 +23,7 @@ import { useSettingsStore } from "../../store/useSettingsStore";
 import { syncNow, useLastSync } from "../../sync/sync";
 import { useAppTheme } from "../../theme/app-theme";
 import { log } from "../../utils/logger";
+import { showToast } from "../../feedback/feedback-store";
 
 function SpinningIcon({ spinning }: { spinning: boolean }) {
     const theme = useAppTheme();
@@ -84,9 +85,9 @@ export default function AccountScreen() {
         try {
             await syncNow();
         } catch (error) {
-            Alert.alert(
-                t("common.error"),
-                t(error instanceof NetworkError ? "auth.network" : "auth.serverError")
+            showToast(
+                t(error instanceof NetworkError ? "auth.network" : "auth.serverError"),
+                "error"
             );
         } finally {
             setSyncing(false);

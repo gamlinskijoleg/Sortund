@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useMemo, useState } from "react";
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { AppScreen } from "../app-screen";
 import { TrackListItem } from "../shared/track-list-item";
@@ -28,6 +28,7 @@ import type { MusicTrack, Playlist } from "../../data/types";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
 import { useAppTheme } from "../../theme/app-theme";
+import { showToast, showDialog } from "../../feedback/feedback-store";
 
 /** Cover and name, then the track count / total time with shuffle and play. */
 export function CollectionHeader({
@@ -137,18 +138,22 @@ export default function PlaylistScreen() {
 
     const store = usePlaylistStore.getState();
     const confirmDelete = () =>
-        Alert.alert(t("common.delete"), t("playlist.deleteConfirm", { name: playlist.name }), [
-            { text: t("common.cancel"), style: "cancel" },
-            {
-                text: t("common.delete"),
-                style: "destructive",
-                onPress: () => {
-                    setDeleted(playlist);
-                    router.back();
-                    store.remove(playlist.id);
+        showDialog({
+            title: t("common.delete"),
+            message: t("playlist.deleteConfirm", { name: playlist.name }),
+            buttons: [
+                { label: t("common.cancel"), style: "cancel" },
+                {
+                    label: t("common.delete"),
+                    style: "destructive",
+                    onPress: () => {
+                        setDeleted(playlist);
+                        router.back();
+                        store.remove(playlist.id);
+                    },
                 },
-            },
-        ]);
+            ],
+        });
 
     const changeCover = async () => {
         try {
@@ -157,7 +162,7 @@ export default function PlaylistScreen() {
             store.setCover(playlist.id, uri);
         } catch (error) {
             log.warn("Failed to set the playlist cover", error);
-            Alert.alert(t("common.error"), t("playlist.coverFailed"));
+            showToast(t("playlist.coverFailed"), "error");
         }
         deleteUnusedCovers(usePlaylistStore.getState().playlists.map((p) => p.coverUri));
     };

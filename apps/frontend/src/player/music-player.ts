@@ -18,6 +18,7 @@ import {
 import { Image } from "react-native";
 import appIcon from "../../assets/icon.png";
 import { toggleFavourite } from "../data/library";
+import { showToast } from "../feedback/feedback-store";
 import type { MusicTrack } from "../data/types";
 import { t } from "../i18n";
 import { artistLabel } from "../library/track-utils";
@@ -73,6 +74,9 @@ async function configureSession() {
 /** What the notification was last told. It extrapolates the position itself while playing. */
 let reported: { state: PlaybackState; position: number; rate: number; at: number } | null = null;
 
+/** Error of the current source already shown to the user (ExoPlayer repeats it in later updates). */
+let reportedError: string | null = null;
+
 /** Updates the notification on play/pause/buffering, rate changes and seeks — not on every tick. */
 function reportPlaybackState(status: AudioStatus) {
     const state = status.isBuffering
@@ -98,6 +102,7 @@ function playTrack(player: AudioPlayer, track: MusicTrack) {
     void configureSession(); // no-op once it succeeded
     restartSession(); // every play request is a new listen, also of the same track
     reported = null;
+    reportedError = null;
     try {
         // Scanned URIs are already encoded; rows from very old versions may hold raw paths.
         const uri = track.sourceUri.includes("%") ? track.sourceUri : encodeURI(track.sourceUri);
@@ -106,6 +111,7 @@ function playTrack(player: AudioPlayer, track: MusicTrack) {
         player.play();
     } catch (error) {
         log.error("Player: failed to start the track", error);
+        showToast(t("player.playbackFailed"), "error");
         return;
     }
 
@@ -155,6 +161,11 @@ function onHeartTapped(data: unknown) {
 function onStatus(player: AudioPlayer, status: AudioStatus) {
     const store = usePlayerStore.getState();
     if (!store.activeTrack) return; // nothing was started yet
+    if (status.error && status.error !== reportedError) {
+        reportedError = status.error;
+        log.warn("Player: playback error", status.error);
+        showToast(t("player.playbackFailed"), "error");
+    }
     reportPlaybackState(status);
     onPlaybackStatus(store.activeTrack.assetId, status.currentTime, status.playing);
     if (!status.didJustFinish) return;

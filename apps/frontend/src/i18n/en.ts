@@ -31,6 +31,12 @@ export const en = {
     "home.empty": "No audio files found in the Music folder.",
     "home.loading": "Scanning your music",
     "home.noResults": "Nothing matches your search and filters.",
+    "home.accessDenied":
+        "Sortund has no access to your music files. Allow access to audio so the app can find your tracks.",
+    "home.accessLost": "Access to music files was taken away, so these tracks cannot be played.",
+    "home.allowAccess": "Allow access",
+    "home.openSettings": "Open settings",
+    "home.scanAgain": "Scan again",
 
     "sort.title": "Title",
     "sort.artist": "Artist",
@@ -306,6 +312,7 @@ export const en = {
     "player.previous": "Previous track",
     "player.upNext": "Up next",
     "player.queueEmpty": "The queue is empty.",
+    "player.playbackFailed": "Could not play this track. The file may have been moved or deleted.",
     "player.queue": "Queue",
     "player.repeatOff": "Repeat off",
     "player.repeatAll": "Repeat queue",

@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { AppScreen } from "../app-screen";
 import {
     AppButton,
@@ -21,6 +21,7 @@ import { hoursUntil, lastSeen } from "../../session/devices";
 import { useSettingsStore } from "../../store/useSettingsStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { log } from "../../utils/logger";
+import { showToast } from "../../feedback/feedback-store";
 
 type Confirm = { kind: "one"; session: DeviceSession } | { kind: "all" };
 
@@ -98,9 +99,9 @@ export default function DevicesScreen() {
         } catch (error) {
             // SESSION_TOO_NEW: the list below shows the waiting time after the reload.
             if (!(error instanceof ApiError && error.code === "SESSION_TOO_NEW")) {
-                Alert.alert(
-                    t("common.error"),
-                    t(error instanceof NetworkError ? "auth.network" : "auth.serverError")
+                showToast(
+                    t(error instanceof NetworkError ? "auth.network" : "auth.serverError"),
+                    "error"
                 );
             }
         } finally {

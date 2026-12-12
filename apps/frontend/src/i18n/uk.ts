@@ -33,6 +33,12 @@ export const uk: Record<keyof typeof en, string> = {
     "home.empty": "У папці «Music» не знайдено аудіофайлів.",
     "home.loading": "Скануємо вашу музику",
     "home.noResults": "Нічого не знайдено за пошуком і фільтрами.",
+    "home.accessDenied":
+        "Sortund не має доступу до ваших музичних файлів. Дозвольте доступ до аудіо, щоб застосунок знайшов треки.",
+    "home.accessLost": "Доступ до музичних файлів відкликано, тож ці треки не відтворюються.",
+    "home.allowAccess": "Дозволити доступ",
+    "home.openSettings": "Відкрити налаштування",
+    "home.scanAgain": "Сканувати ще раз",
 
     "sort.title": "Назва",
     "sort.artist": "Виконавець",
@@ -308,6 +314,7 @@ export const uk: Record<keyof typeof en, string> = {
     "player.previous": "Попередній трек",
     "player.upNext": "Далі в черзі",
     "player.queueEmpty": "Черга порожня.",
+    "player.playbackFailed": "Не вдалося відтворити трек. Можливо, файл перемістили або видалили.",
     "player.queue": "Черга",
     "player.repeatOff": "Повтор вимкнено",
     "player.repeatAll": "Повтор черги",

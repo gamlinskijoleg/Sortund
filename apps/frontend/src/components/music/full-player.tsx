@@ -2,15 +2,7 @@ import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useAudioPlayerStatus, type AudioPlayer } from "expo-audio";
 import { router } from "expo-router";
 import React, { useEffect, useState } from "react";
-import {
-    Alert,
-    FlatList,
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
-    useWindowDimensions,
-} from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import {
     GestureDetector,
     ScrollView as GestureScrollView,
@@ -41,6 +33,7 @@ import { Cover, EmptyState, IconButton, PopoverMenu, Sheet, type IconName } from
 import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
 import { AddToPlaylistSheet } from "../track/add-to-playlist-sheet";
 import { writeTagsWithFeedback } from "../track/write-tags";
+import { showToast } from "../../feedback/feedback-store";
 
 /** Seek step of the slider for screen readers (swipe up / down). */
 const A11Y_SEEK_STEP_MS = 10_000;
@@ -599,9 +592,7 @@ export function FullPlayer({
                 visible={playlistOpen}
                 assetIds={[activeTrack.assetId]}
                 onClose={() => setPlaylistOpen(false)}
-                onAdded={(name) =>
-                    Alert.alert(t("common.done"), t("track.addedToPlaylist", { name }))
-                }
+                onAdded={(name) => showToast(t("track.addedToPlaylist", { name }), "success")}
             />
         </AppScreen>
     );

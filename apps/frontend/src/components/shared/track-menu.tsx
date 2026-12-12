@@ -1,12 +1,12 @@
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { Alert } from "react-native";
 import type { MusicTrack } from "../../data/types";
 import { toggleFavourite } from "../../data/library";
 import { useT } from "../../i18n";
 import { openTrack } from "../../navigation/routes";
 import { AddToPlaylistSheet } from "../track/add-to-playlist-sheet";
 import { PopoverMenu } from "../ui/primitives";
+import { showToast } from "../../feedback/feedback-store";
 
 /**
  * The "⋮" menu of a track row: the same quick actions everywhere a list shows tracks.
@@ -71,9 +71,7 @@ export function useTrackMenu() {
                 visible={!!playlistFor}
                 assetIds={playlistFor ? [playlistFor] : []}
                 onClose={() => setPlaylistFor(null)}
-                onAdded={(name) =>
-                    Alert.alert(t("common.done"), t("track.addedToPlaylist", { name }))
-                }
+                onAdded={(name) => showToast(t("track.addedToPlaylist", { name }), "success")}
             />
         </>
     );

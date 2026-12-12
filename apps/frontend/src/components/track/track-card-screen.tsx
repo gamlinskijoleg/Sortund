@@ -1,15 +1,7 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useState } from "react";
-import {
-    ActivityIndicator,
-    Alert,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
-} from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { AppScreen } from "../app-screen";
 import {
     AppButton,
@@ -44,6 +36,7 @@ import { useAppTheme } from "../../theme/app-theme";
 import { playQueue } from "../../player/play-queue";
 import { useBottomSpace } from "../music/mini-player";
 import { openPlayer } from "../../navigation/routes";
+import { showToast } from "../../feedback/feedback-store";
 
 const CATEGORY_TITLES: Partial<Record<TagCategory, TranslationKey>> = {
     genre: "track.genre",
@@ -580,9 +573,7 @@ export default function TrackCardScreen() {
                 visible={playlistOpen}
                 assetIds={[track.assetId]}
                 onClose={() => setPlaylistOpen(false)}
-                onAdded={(name) =>
-                    Alert.alert(t("common.done"), t("track.addedToPlaylist", { name }))
-                }
+                onAdded={(name) => showToast(t("track.addedToPlaylist", { name }), "success")}
             />
         </AppScreen>
     );

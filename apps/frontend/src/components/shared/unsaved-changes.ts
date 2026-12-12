@@ -1,7 +1,7 @@
 import { usePreventRemove } from "expo-router";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import { Alert } from "react-native";
 import { useT } from "../../i18n";
+import { showDialog } from "../../feedback/feedback-store";
 
 /**
  * Asks before leaving a form with unsaved changes (header ✕, system back, swipe):
@@ -18,18 +18,22 @@ export function useUnsavedChangesPrompt(
     const t = useT();
     const disableRef = useRef<() => void>(() => undefined);
     const disable = usePreventRemove(dirty, ({ repeat }) => {
-        Alert.alert(t("unsaved.title"), t("unsaved.message"), [
-            { text: t("unsaved.keepEditing"), style: "cancel" },
-            {
-                text: t("unsaved.discard"),
-                style: "destructive",
-                onPress: () => {
-                    disableRef.current();
-                    repeat();
+        showDialog({
+            title: t("unsaved.title"),
+            message: t("unsaved.message"),
+            buttons: [
+                { label: t("unsaved.keepEditing"), style: "cancel" },
+                {
+                    label: t("unsaved.discard"),
+                    style: "destructive",
+                    onPress: () => {
+                        disableRef.current();
+                        repeat();
+                    },
                 },
-            },
-            { text: t("common.save"), onPress: () => saveRef.current?.() },
-        ]);
+                { label: t("common.save"), onPress: () => saveRef.current?.() },
+            ],
+        });
     });
     useEffect(() => {
         disableRef.current = disable;
