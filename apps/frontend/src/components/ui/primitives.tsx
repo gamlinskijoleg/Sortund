@@ -825,11 +825,15 @@ export function Mosaic({
     uris,
     size,
     radius = 8,
+    coverUri,
 }: {
     uris: (string | undefined)[];
     size: number;
     radius?: number;
+    /** A custom cover picked by the user; shown instead of the mosaic. */
+    coverUri?: string;
 }) {
+    if (coverUri) return <Cover uri={coverUri} size={size} radius={radius} />;
     const half = size / 2;
     const cells = [0, 1, 2, 3].map((i) => uris[i % Math.max(1, uris.length)]);
     if (uris.length < 2) return <Cover uri={uris[0]} size={size} radius={radius} />;

@@ -2,7 +2,7 @@ import { Stack } from "expo-router";
 import { setOptions } from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { View } from "react-native";
+import { Appearance, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -15,6 +15,7 @@ import { onLibraryScanned, startLibrarySync } from "../data/music";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useAuthStore } from "../store/useAuthStore";
 import { usePlaylistStore } from "../store/usePlaylistStore";
+import { deleteUnusedCovers } from "../library/playlist-cover";
 import { listenForAnalysisPushes } from "../notifications/push";
 import { registerSessionHooks } from "../session/session-hooks";
 import { UpdateSheet } from "../components/updates/update-sheet";
@@ -40,6 +41,13 @@ export default function RootLayout() {
     const theme = useAppTheme();
     // While the full player covers the app, screen readers must not reach the screen below it.
     const playerExpanded = useUiStore((s) => s.playerExpanded);
+    const themeMode = useSettingsStore((s) => s.themeMode);
+
+    // Native screens (the cover crop screen, system dialogs) pick light or dark resources from the
+    // native night mode, which follows the system unless the app's own choice is passed down.
+    useEffect(() => {
+        Appearance.setColorScheme(themeMode === "system" ? "unspecified" : themeMode);
+    }, [themeMode]);
 
     useEffect(() => {
         initPlayer();
@@ -47,6 +55,8 @@ export default function RootLayout() {
         const unsubscribeScan = onLibraryScanned(() => usePlaylistStore.getState().load());
         void startLibrarySync();
         usePlaylistStore.getState().load();
+        // Covers of playlists deleted here or by sync since the last start.
+        deleteUnusedCovers(usePlaylistStore.getState().playlists.map((p) => p.coverUri));
         void useAuthStore.getState().restore();
         // Release builds look for a newer APK on GitHub a few seconds after start.
         const updateTimer = __DEV__

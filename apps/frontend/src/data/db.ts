@@ -91,6 +91,8 @@ const MIGRATIONS: string[] = [
     `ALTER TABLE tracks ADD COLUMN syncedLyrics TEXT;`,
     // v7 — pending online check of a messy file name (JSON request; NULL when not needed)
     `ALTER TABLE tracks ADD COLUMN nameLookup TEXT;`,
+    // v8 - custom playlist cover picked by the user (local file URI; not synchronised)
+    `ALTER TABLE playlists ADD COLUMN coverUri TEXT;`,
 ];
 
 let initialized = false;
@@ -575,6 +577,7 @@ type PlaylistRow = {
     createdAt: number;
     updatedAt: number;
     deleted: number;
+    coverUri: string | null;
 };
 
 export function getPlaylists(includeDeleted = false): Playlist[] {
@@ -603,6 +606,7 @@ export function getPlaylists(includeDeleted = false): Playlist[] {
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
         deleted: !!r.deleted,
+        coverUri: r.coverUri ?? undefined,
     }));
 }
 
@@ -615,8 +619,13 @@ export function savePlaylist(p: Playlist, options: { deleted?: boolean } = {}) {
     initDatabase();
     db.withTransactionSync(() => {
         db.runSync(
-            `INSERT OR REPLACE INTO playlists (id, name, isSmart, rules, sortBy, sortDir, limitCount, createdAt, updatedAt, deleted)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            // An upsert, not INSERT OR REPLACE: the local-only coverUri must survive saves and sync.
+            `INSERT INTO playlists (id, name, isSmart, rules, sortBy, sortDir, limitCount, createdAt, updatedAt, deleted)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, isSmart = excluded.isSmart,
+                rules = excluded.rules, sortBy = excluded.sortBy, sortDir = excluded.sortDir,
+                limitCount = excluded.limitCount, createdAt = excluded.createdAt,
+                updatedAt = excluded.updatedAt, deleted = excluded.deleted`,
             p.id,
             p.name,
             p.isSmart ? 1 : 0,
@@ -644,9 +653,22 @@ export function savePlaylist(p: Playlist, options: { deleted?: boolean } = {}) {
 export function markPlaylistDeleted(id: string) {
     initDatabase();
     db.withTransactionSync(() => {
-        db.runSync("UPDATE playlists SET deleted = 1, updatedAt = ? WHERE id = ?", Date.now(), id);
+        db.runSync(
+            "UPDATE playlists SET deleted = 1, coverUri = NULL, updatedAt = ? WHERE id = ?",
+            Date.now(),
+            id
+        );
         db.runSync("DELETE FROM playlist_tracks WHERE playlistId = ?", id);
     });
+}
+
+/**
+ * Sets or clears the custom cover. updatedAt stays: the cover is not synchronised, so it must not
+ * win "last write wins" against a real edit made on another device.
+ */
+export function setPlaylistCover(id: string, coverUri: string | null) {
+    initDatabase();
+    db.runSync("UPDATE playlists SET coverUri = ? WHERE id = ?", coverUri, id);
 }
 
 // ── Listening history ──────────────────────────────────────────────────────

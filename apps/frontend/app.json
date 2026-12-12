@@ -60,6 +60,29 @@
                 }
             ],
             "expo-image",
+            [
+                "expo-image-picker",
+                {
+                    "cameraPermission": false,
+                    "photosPermission": "Allow $(PRODUCT_NAME) to use your photos as playlist covers.",
+                    "colors": {
+                        "cropToolbarColor": "#ffffff",
+                        "cropToolbarIconColor": "#0a0a0a",
+                        "cropToolbarActionTextColor": "#0a0a0a",
+                        "cropBackButtonIconColor": "#0a0a0a",
+                        "cropBackgroundColor": "#ffffff"
+                    },
+                    "dark": {
+                        "colors": {
+                            "cropToolbarColor": "#000000",
+                            "cropToolbarIconColor": "#fafafa",
+                            "cropToolbarActionTextColor": "#fafafa",
+                            "cropBackButtonIconColor": "#fafafa",
+                            "cropBackgroundColor": "#000000"
+                        }
+                    }
+                }
+            ],
             "expo-sqlite",
             "expo-font",
             "expo-status-bar",

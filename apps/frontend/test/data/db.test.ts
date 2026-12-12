@@ -176,6 +176,38 @@ describe("lyrics", () => {
     });
 });
 
+describe("playlist covers", () => {
+    const base = { name: "P", isSmart: false, trackIds: [], createdAt: 1, updatedAt: 1 };
+
+    it("keeps the custom cover when the playlist is saved again (e.g. by sync)", () => {
+        const { db } = load();
+        db.savePlaylist({ id: "p", ...base });
+        db.setPlaylistCover("p", "file:///covers/p_1.jpg");
+
+        db.savePlaylist({ id: "p", ...base, name: "Renamed", updatedAt: 2 });
+
+        expect(db.getPlaylists()[0]).toMatchObject({
+            name: "Renamed",
+            updatedAt: 2,
+            coverUri: "file:///covers/p_1.jpg",
+        });
+    });
+
+    it("does not touch updatedAt, and clears the cover with the playlist", () => {
+        const { db } = load();
+        db.savePlaylist({ id: "p", ...base });
+        db.setPlaylistCover("p", "file:///covers/p_1.jpg");
+        expect(db.getPlaylists()[0]!.updatedAt).toBe(1);
+
+        db.setPlaylistCover("p", null);
+        expect(db.getPlaylists()[0]!.coverUri).toBeUndefined();
+
+        db.setPlaylistCover("p", "file:///covers/p_2.jpg");
+        db.markPlaylistDeleted("p");
+        expect(db.getPlaylists(true)[0]!.coverUri).toBeUndefined();
+    });
+});
+
 describe("batched writes", () => {
     it("deletes tracks together with their playlist entries", async () => {
         const { db } = load();

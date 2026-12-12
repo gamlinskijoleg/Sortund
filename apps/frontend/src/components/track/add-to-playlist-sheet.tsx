@@ -106,6 +106,7 @@ export function AddToPlaylistSheet({
                         <Mosaic
                             uris={p.trackIds.slice(0, 4).map((id) => artwork.get(id))}
                             size={48}
+                            coverUri={p.coverUri}
                         />
                         <View style={{ flex: 1 }}>
                             <Text

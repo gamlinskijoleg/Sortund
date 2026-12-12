@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { randomUUID } from "expo-crypto";
-import { getPlaylists, markPlaylistDeleted, savePlaylist } from "../data/db";
+import { getPlaylists, markPlaylistDeleted, savePlaylist, setPlaylistCover } from "../data/db";
 import type { Playlist, SmartRules, SortDir, SortKey } from "../data/types";
 import { typedKeys } from "../utils/guards";
 
@@ -15,6 +15,8 @@ interface PlaylistState {
     ) => Playlist;
     update: (id: string, changes: Partial<Omit<Playlist, "id" | "createdAt">>) => void;
     remove: (id: string) => void;
+    /** Sets (a file URI) or clears (null) the custom cover; not a synchronised edit. */
+    setCover: (id: string, coverUri: string | null) => void;
     addTracks: (id: string, assetIds: string[]) => void;
     removeTrack: (id: string, assetId: string) => void;
     move: (id: string, from: number, to: number) => void;
@@ -74,6 +76,11 @@ export const usePlaylistStore = create<PlaylistState>((set, get) => {
 
         remove: (id) => {
             markPlaylistDeleted(id);
+            get().load();
+        },
+
+        setCover: (id, coverUri) => {
+            setPlaylistCover(id, coverUri);
             get().load();
         },
 

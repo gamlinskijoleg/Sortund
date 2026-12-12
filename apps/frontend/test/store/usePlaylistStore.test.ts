@@ -9,6 +9,11 @@ jest.mock("../../src/data/db", () => ({
     getPlaylists: () => mockRows.map((p) => ({ ...p, trackIds: [...p.trackIds] })),
     savePlaylist: (p: Playlist) => mockSave(p),
     markPlaylistDeleted: jest.fn(),
+    setPlaylistCover: (id: string, coverUri: string | null) => {
+        mockRows = mockRows.map((p) =>
+            p.id === id ? { ...p, coverUri: coverUri ?? undefined } : p
+        );
+    },
 }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "new-id" }));
 
@@ -53,5 +58,17 @@ describe("usePlaylistStore: no-op edits are not written", () => {
         usePlaylistStore.getState().update("p1", { name: "Trip" });
         expect(mockSave).toHaveBeenCalledTimes(1);
         expect(usePlaylistStore.getState().playlists[0]!.name).toBe("Trip");
+    });
+});
+
+describe("usePlaylistStore: covers", () => {
+    it("sets a cover without a synchronised write", () => {
+        usePlaylistStore.getState().setCover("p1", "file:///covers/p1_1.jpg");
+
+        expect(mockSave).not.toHaveBeenCalled();
+        expect(usePlaylistStore.getState().playlists[0]!.coverUri).toBe("file:///covers/p1_1.jpg");
+
+        usePlaylistStore.getState().setCover("p1", null);
+        expect(usePlaylistStore.getState().playlists[0]!.coverUri).toBeUndefined();
     });
 });

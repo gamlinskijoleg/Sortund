@@ -106,6 +106,8 @@ export type Playlist = {
     createdAt: number;
     updatedAt: number;
     deleted?: boolean;
+    /** Custom cover picked by the user (file URI); local only, the mosaic is shown without it. */
+    coverUri?: string;
 };
 
 export const SMART_FIELDS = [

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useMemo, useState } from "react";
-import { Alert, FlatList, StyleSheet, Text, View } from "react-native";
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { AppScreen } from "../app-screen";
 import { TrackListItem } from "../shared/track-list-item";
@@ -22,6 +22,8 @@ import { playQueue } from "../../player/play-queue";
 import { useListeningTime, useT } from "../../i18n";
 import { evaluateSmartPlaylist } from "../../library/smart";
 import { exportPlaylist } from "../../library/m3u-io";
+import { deleteUnusedCovers, pickPlaylistCover } from "../../library/playlist-cover";
+import { log } from "../../utils/logger";
 import type { MusicTrack, Playlist } from "../../data/types";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
@@ -32,10 +34,16 @@ export function CollectionHeader({
     kicker,
     title,
     tracks,
+    coverUri,
+    onCoverPress,
 }: {
     kicker: string;
     title: string;
     tracks: MusicTrack[];
+    /** Custom cover shown instead of the mosaic of the first tracks. */
+    coverUri?: string;
+    /** Makes the cover a button (changing a playlist's cover). */
+    onCoverPress?: () => void;
 }) {
     const t = useT();
     const theme = useAppTheme();
@@ -44,13 +52,23 @@ export function CollectionHeader({
     return (
         <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
             <View style={styles.hero}>
-                <View style={[styles.heroCover, { shadowColor: theme.shadow }]}>
+                <Pressable
+                    disabled={!onCoverPress}
+                    onPress={onCoverPress}
+                    accessibilityRole={onCoverPress ? "button" : undefined}
+                    accessibilityLabel={onCoverPress ? t("playlist.changeCover") : undefined}
+                    style={({ pressed }) => [
+                        styles.heroCover,
+                        { shadowColor: theme.shadow, opacity: pressed ? 0.8 : 1 },
+                    ]}
+                >
                     <Mosaic
                         uris={tracks.slice(0, 4).map((x) => x.artwork)}
                         size={132}
                         radius={12}
+                        coverUri={coverUri}
                     />
-                </View>
+                </Pressable>
                 <View style={{ flex: 1, paddingBottom: 4 }}>
                     <Text style={[styles.kicker, { color: theme.textSubtle }]}>{kicker}</Text>
                     <Text
@@ -132,6 +150,22 @@ export default function PlaylistScreen() {
             },
         ]);
 
+    const changeCover = async () => {
+        try {
+            const uri = await pickPlaylistCover(playlist.id);
+            if (!uri) return;
+            store.setCover(playlist.id, uri);
+        } catch (error) {
+            log.warn("Failed to set the playlist cover", error);
+            Alert.alert(t("common.error"), t("playlist.coverFailed"));
+        }
+        deleteUnusedCovers(usePlaylistStore.getState().playlists.map((p) => p.coverUri));
+    };
+    const resetCover = () => {
+        store.setCover(playlist.id, null);
+        deleteUnusedCovers(usePlaylistStore.getState().playlists.map((p) => p.coverUri));
+    };
+
     const menu: MenuItem[] = [
         {
             icon: "pencil-outline",
@@ -141,6 +175,20 @@ export default function PlaylistScreen() {
                 setRenameOpen(true);
             },
         },
+        {
+            icon: "image-edit-outline",
+            label: t("playlist.changeCover"),
+            onPress: () => void changeCover(),
+        },
+        ...(playlist.coverUri
+            ? [
+                  {
+                      icon: "image-remove" as const,
+                      label: t("playlist.resetCover"),
+                      onPress: resetCover,
+                  },
+              ]
+            : []),
         ...(playlist.isSmart
             ? [
                   {
@@ -199,6 +247,8 @@ export default function PlaylistScreen() {
                             )}
                             title={playlist.name}
                             tracks={tracks}
+                            coverUri={playlist.coverUri}
+                            onCoverPress={() => void changeCover()}
                         />
                         {editing && (
                             <Text

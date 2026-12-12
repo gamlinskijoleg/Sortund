@@ -227,7 +227,11 @@ export default function LibraryScreen() {
                                 pressed && { backgroundColor: theme.surface },
                             ]}
                         >
-                            <Mosaic uris={items.slice(0, 4).map((x) => x.artwork)} size={52} />
+                            <Mosaic
+                                uris={items.slice(0, 4).map((x) => x.artwork)}
+                                size={52}
+                                coverUri={p.coverUri}
+                            />
                             <View style={{ flex: 1 }}>
                                 <Text
                                     style={{ color: theme.text, fontSize: 15, fontWeight: "500" }}
