@@ -5,34 +5,34 @@ description = "AI Worker"
 readme = "README.md"
 requires-python = ">=3.11.9,<3.12"
 dependencies = [
-    "fastapi>=0.100.0",
-    "uvicorn>=0.22.0",
-    "python-multipart>=0.0.6",
-    "python-dotenv>=1.0.0",
+    "fastapi>=0.166.0",
+    "uvicorn>=0.56.0",
+    "python-multipart>=0.0.34",
+    "python-dotenv>=1.2.4",
     "numpy>=1.23.5",
     "librosa>=0.10.0",
-    "onnxruntime>=1.15.0",
-    "shazamio>=0.5.1",
-    "ytmusicapi>=1.0.2",
+    "onnxruntime>=1.32.0",
+    "shazamio>=0.9.0",
+    "ytmusicapi>=1.12.4",
     "soundfile",
     "huggingface_hub",
     "musicbrainzngs>=0.7.1",
-    "pydantic-settings>=2.0.0",
+    "pydantic-settings>=2.16.4",
     "faster-whisper>=1.2.1",
     "langdetect>=1.0.9",
     "aiohttp>=3.9",
-    "tokenizers>=0.22.2",
+    "tokenizers>=0.23.3",
     "av>=18.1.1",
 ]
 
 [dependency-groups]
 dev = [
-    "black==26.5.1",  # one formatter version for CI, lint-staged and editors
-    "pytest>=7.4.0",
-    "pytest-asyncio>=0.21.1",
+    "black==26.12.0",  # one formatter version for CI, lint-staged and editors
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "pytest-cov>=4.1.0",
-    "pytest-mock>=3.11.1",
-    "httpx>=0.24.1",
+    "pytest-mock>=3.17.0",
+    "httpx>=0.29.0",
     "ruff>=0.17.6",
 ]
 
