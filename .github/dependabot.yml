@@ -69,6 +69,9 @@ updates:
               patterns: ["*"]
               update-types: [major]
       ignore:
+          # Only even (LTS) Node majors: odd ones are supported for a few months only.
+          - dependency-name: "node"
+            versions: ["23.x", "25.x", "27.x", "29.x"]
           # The worker is locked to Python 3.11 (requires-python in apps/ai-worker/pyproject.toml and
           # uv.lock); moving to a newer Python is a manual change of both plus the image.
           - dependency-name: "python"

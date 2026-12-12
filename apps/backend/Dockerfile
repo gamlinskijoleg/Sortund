@@ -1,5 +1,5 @@
 # ─── Stage 1: Build ───────────────────────────────────────────────────────────
-FROM node:22-alpine AS builder
+FROM node:24-alpine AS builder
 
 RUN corepack enable && corepack prepare pnpm@11.5.0 --activate
 
@@ -32,7 +32,7 @@ WORKDIR /app
 RUN pnpm --filter backend deploy --prod --legacy /out
 
 # ─── Stage 2: Production ──────────────────────────────────────────────────────
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 
 # Same layout as in the repository: dist/src next to public/
 WORKDIR /app/apps/backend
