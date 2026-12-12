@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useAudioPlayerStatus, type AudioPlayer } from "expo-audio";
 import { usePathname } from "expo-router";
 import React from "react";

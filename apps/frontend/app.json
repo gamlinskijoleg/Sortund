@@ -18,7 +18,32 @@
                 "backgroundColor": "#000000",
                 "foregroundImage": "./assets/adaptive-icon.png",
                 "monochromeImage": "./assets/adaptive-icon.png"
-            }
+            },
+            "blockedPermissions": [
+                "android.permission.RECORD_AUDIO",
+                "android.permission.SYSTEM_ALERT_WINDOW",
+                "android.permission.READ_MEDIA_IMAGES",
+                "android.permission.READ_MEDIA_VIDEO",
+                "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+                "android.permission.USE_BIOMETRIC",
+                "android.permission.USE_FINGERPRINT",
+                "android.permission.READ_APP_BADGE",
+                "com.sec.android.provider.badge.permission.READ",
+                "com.sec.android.provider.badge.permission.WRITE",
+                "com.htc.launcher.permission.READ_SETTINGS",
+                "com.htc.launcher.permission.UPDATE_SHORTCUT",
+                "com.sonyericsson.home.permission.BROADCAST_BADGE",
+                "com.sonymobile.home.permission.PROVIDER_INSERT_BADGE",
+                "com.anddoes.launcher.permission.UPDATE_COUNT",
+                "com.majeur.launcher.permission.UPDATE_BADGE",
+                "com.huawei.android.launcher.permission.CHANGE_BADGE",
+                "com.huawei.android.launcher.permission.READ_SETTINGS",
+                "com.huawei.android.launcher.permission.WRITE_SETTINGS",
+                "com.oppo.launcher.permission.READ_SETTINGS",
+                "com.oppo.launcher.permission.WRITE_SETTINGS",
+                "me.everything.badger.permission.BADGE_COUNT_READ",
+                "me.everything.badger.permission.BADGE_COUNT_WRITE"
+            ]
         },
         "ios": {
             "bundleIdentifier": "com.sortund"
@@ -41,9 +66,10 @@
             [
                 "expo-audio",
                 {
-                    "microphonePermission": "Allow $(PRODUCT_NAME) to access your microphone.",
+                    "microphonePermission": false,
                     "enableBackgroundPlayback": true,
-                    "enableBackgroundRecording": false
+                    "enableBackgroundRecording": false,
+                    "recordAudioAndroid": false
                 }
             ],
             [
@@ -83,6 +109,12 @@
                     }
                 }
             ],
+            [
+                "expo-media-library",
+                {
+                    "granularPermissions": ["audio"]
+                }
+            ],
             "expo-sqlite",
             "expo-font",
             "expo-status-bar",
@@ -92,7 +124,8 @@
             "expo-notifications",
             "./plugins/with-release-signing",
             "./plugins/with-dev-variant",
-            "./plugins/with-media-control-strings"
+            "./plugins/with-media-control-strings",
+            "./plugins/with-locale-filters"
         ],
         "experiments": {
             "typedRoutes": true,

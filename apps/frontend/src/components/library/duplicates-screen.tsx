@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import React from "react";
 import { SectionList, StyleSheet, Text, View } from "react-native";
 import { AppScreen } from "../app-screen";
