@@ -38,6 +38,12 @@ updates:
               patterns: ["jest", "@jest/*", "@types/jest", "ts-jest", "jest-*"]
               update-types: [major]
       ignore:
+          # ESLint 10 breaks eslint-plugin-react (pulled in by eslint-config-expo): its rules call
+          # context.getFilename(), removed in 10. Lift this once eslint-config-expo supports ESLint 10.
+          - dependency-name: "eslint"
+            versions: [">=10"]
+          - dependency-name: "@eslint/js"
+            versions: [">=10"]
           # Types follow the Node major the backend runs on (node:24-alpine).
           - dependency-name: "@types/node"
             versions: [">=25"]
