@@ -1,6 +1,7 @@
-# Weekly dependency update PRs, one grouped PR per ecosystem so there is no flood of small ones.
-# PRs run only `changes` + `ci`; merging one into main deploys like any other push (see AGENTS.md).
-# Major versions are left out on purpose: they are done by hand, one commit each, with code changes.
+# Weekly dependency update PRs, grouped so there is no flood of small ones: per ecosystem, one PR with
+# minor and patch updates and a separate one with major updates. A major update may need code changes;
+# keeping it apart means it never holds back the safe ones. PRs run only `changes` + `ci`; merging one
+# into main deploys like any other push (see AGENTS.md).
 version: 2
 
 updates:
@@ -16,10 +17,13 @@ updates:
       groups:
           npm:
               patterns: ["*"]
+              update-types: [minor, patch]
+          npm-major:
+              patterns: ["*"]
+              update-types: [major]
       ignore:
-          - dependency-name: "*"
-            update-types: ["version-update:semver-major"]
-          # The Expo SDK pins these together; update them with `npx expo install --fix`.
+          # The Expo SDK pins these together: one SDK upgrade moves them all at once (`npx expo install
+          # expo@^<N> --fix`), which Dependabot cannot do; it would bump them one by one out of step.
           - dependency-name: "expo"
           - dependency-name: "expo-*"
           - dependency-name: "@expo/*"
@@ -44,9 +48,10 @@ updates:
       groups:
           uv:
               patterns: ["*"]
-      ignore:
-          - dependency-name: "*"
-            update-types: ["version-update:semver-major"]
+              update-types: [minor, patch]
+          uv-major:
+              patterns: ["*"]
+              update-types: [major]
 
     # Base images of the backend and the worker.
     - package-ecosystem: docker
@@ -59,10 +64,13 @@ updates:
       groups:
           docker:
               patterns: ["*"]
+              update-types: [minor, patch]
+          docker-major:
+              patterns: ["*"]
+              update-types: [major]
       ignore:
-          - dependency-name: "node"
-            update-types: ["version-update:semver-major"]
-          # The worker is locked to Python 3.11 (requires-python in apps/ai-worker/pyproject.toml).
+          # The worker is locked to Python 3.11 (requires-python in apps/ai-worker/pyproject.toml and
+          # uv.lock); moving to a newer Python is a manual change of both plus the image.
           - dependency-name: "python"
             versions: [">=3.12"]
 
@@ -77,3 +85,7 @@ updates:
       groups:
           actions:
               patterns: ["*"]
+              update-types: [minor, patch]
+          actions-major:
+              patterns: ["*"]
+              update-types: [major]

@@ -115,7 +115,9 @@ Single workflow `.github/workflows/pipeline.yml` (push to `main`; PRs run only `
   worker's runtime deps (any finding fails). Fix by updating the dependency; accept an advisory without a
   fix only via `AUDIT_IGNORE` in `pipeline.yml`, with a comment why. The frontend is not audited (Expo
   build tooling only).
-- Dependabot (`.github/dependabot.yml`): weekly grouped PRs, no majors, Expo-SDK packages excluded.
+- Dependabot (`.github/dependabot.yml`): weekly grouped PRs per ecosystem, minor/patch and major
+  apart; Expo-SDK packages excluded (upgrade the SDK with `npx expo install`). Merging one deploys.
+- A ruleset on `main` forbids force-push and branch deletion: never rewrite pushed history.
 - A deploy whose container fails the health check restarts the previous image (rollback). Backend
   migrations have already run at that point - keep them backward compatible with the previous release.
 - Editing `pipeline.yml` or `detect-changes.py` rebuilds and redeploys everything.

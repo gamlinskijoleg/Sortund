@@ -128,9 +128,13 @@ Checks beyond lint and tests, all in `ci` (so they also gate releases and deploy
 3. `android-build` writes an APK report to the run's summary page (`.github/scripts/apk-report.py`): size
    and change against the latest release, size by part, the largest files and the manifest permissions.
 
-Dependabot (`.github/dependabot.yml`) opens one grouped PR per week for each of npm, uv, Docker base
-images and GitHub Actions. Major versions are left out (they are updated by hand), and so are the
-packages pinned by the Expo SDK (`npx expo install --fix`).
+Dependabot (`.github/dependabot.yml`) checks npm, uv, Docker base images and GitHub Actions every week.
+For each it opens one grouped PR with minor and patch updates and a separate one with major updates
+(those may need code changes, so they never hold back the safe ones). Left out: the packages pinned by
+the Expo SDK, which move together in one SDK upgrade (`npx expo install expo@^<N> --fix`), and Python
+newer than 3.11 for the worker image (locked by `requires-python`). Security alerts and Dependabot
+security update PRs are enabled in the repository settings. A ruleset on `main` forbids force-push and
+deleting the branch.
 
 Images: the backend image holds only the backend's production dependencies (`pnpm deploy --prod`), not
 the whole workspace. The worker image is `python:3.11-slim` and runs on its system Python 3.11.x
