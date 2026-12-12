@@ -119,7 +119,8 @@ build).
 Images: the backend image holds only the backend's production dependencies (`pnpm deploy --prod`), not
 the whole workspace. The worker image is `python:3.11-slim` and runs on its system Python 3.11.x
 (`requires-python = ">=3.11.9,<3.12"`, CI tests on 3.11.9); uv is pinned by version and digest in
-`apps/ai-worker/Dockerfile` and keeps no download cache in the image.
+`apps/ai-worker/Dockerfile` and keeps no download cache in the image. It has no system ffmpeg: `.m4a`
+(AAC) is decoded with PyAV, which bundles the FFmpeg libraries.
 
 Server layout (`olegserver`): containers `sortund-backend`, `sortund-postgres` and `ai-worker` share the
 `sortund-net` Docker network; only the backend is public, through Tailscale Funnel

@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import onnxruntime as ort
 from huggingface_hub import snapshot_download
-from transformers import AutoTokenizer, PreTrainedTokenizerBase
+from tokenizers import Tokenizer
 
 from app.core.settings import settings
 from app.ml.features import NUM_AUDIOSET_CLASSES, ast_input_from_waveform, split_ast_windows
@@ -19,13 +19,17 @@ logger = logging.getLogger("sortund-ai-pipeline")
 LOCAL_MODEL_DIR = Path(__file__).resolve().parent / "model"
 HF_MODEL_REPO = "gamlinskijoleg/sortund-models"
 TEXT_MODEL_FILE = Path("text_zero_shot") / "model.onnx"
+TOKENIZER_FILE = "tokenizer.json"
+TOKENIZER_PAD = "<pad>"
+# Longest premise + hypothesis pair in tokens; the premise (lyrics) is cut, the hypothesis is kept.
+MAX_TOKENS = 256
 AUDIO_MODEL_FILE = Path("audio_tagger") / "model.onnx"
 
 
 @dataclass
 class _LoadedModels:
     text_session: ort.InferenceSession | None = None
-    text_tokenizer: PreTrainedTokenizerBase | None = None
+    text_tokenizer: Tokenizer | None = None
     audio_session: ort.InferenceSession | None = None
 
 
@@ -56,6 +60,22 @@ def _model_dir() -> Path | None:
     return downloaded
 
 
+class TokenizerPadError(RuntimeError):
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"{TOKENIZER_PAD} is not in the vocabulary of {path}")
+
+
+def load_tokenizer(path: Path) -> Tokenizer:
+    """The NLI model's fast tokenizer, set up like ``tokenizer(..., truncation="only_first", padding=True)``."""
+    tokenizer = Tokenizer.from_file(str(path))
+    pad_id = tokenizer.token_to_id(TOKENIZER_PAD)
+    if pad_id is None:
+        raise TokenizerPadError(path)
+    tokenizer.enable_truncation(max_length=MAX_TOKENS, strategy="only_first")
+    tokenizer.enable_padding(pad_id=pad_id, pad_token=TOKENIZER_PAD)
+    return tokenizer
+
+
 def load_onnx_models() -> None:
     """Loads ONNX models into memory. If files are missing, downloads them from the HF Model Hub."""
     model_dir = _model_dir()
@@ -73,7 +93,7 @@ def load_onnx_models() -> None:
             _models.text_session = ort.InferenceSession(
                 str(text_path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
-            _models.text_tokenizer = AutoTokenizer.from_pretrained(text_path.parent)
+            _models.text_tokenizer = load_tokenizer(text_path.parent / TOKENIZER_FILE)
             logger.info("Text zero-shot ONNX successfully loaded.")
         except Exception:
             logger.exception("Error initializing text model")
@@ -107,7 +127,6 @@ def zero_shot(
     premise: str,
     hypotheses: dict[str, str],
     template: str = "This music is {}.",
-    max_length: int = 256,
 ) -> dict[str, float]:
     """Multi-label zero-shot classification: entailment probability (0..1) for every hypothesis."""
     session, tokenizer = _models.text_session, _models.text_tokenizer
@@ -116,17 +135,10 @@ def zero_shot(
 
     labels = list(hypotheses.keys())
     try:
-        inputs = tokenizer(
-            [premise] * len(labels),
-            [template.format(hypotheses[label]) for label in labels],
-            return_tensors="np",
-            truncation="only_first",
-            padding=True,
-            max_length=max_length,
-        )
+        encodings = tokenizer.encode_batch([(premise, template.format(hypotheses[label])) for label in labels])
         feed = {
-            "input_ids": np.asarray(inputs["input_ids"], dtype=np.int64),
-            "attention_mask": np.asarray(inputs["attention_mask"], dtype=np.int64),
+            "input_ids": np.array([e.ids for e in encodings], dtype=np.int64),
+            "attention_mask": np.array([e.attention_mask for e in encodings], dtype=np.int64),
         }
         outputs: Any = session.run(None, feed)
         logits = np.asarray(outputs[0], dtype=np.float64)

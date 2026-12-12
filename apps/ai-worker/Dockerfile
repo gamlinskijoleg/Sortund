@@ -3,10 +3,10 @@ FROM python:3.11-slim
 # Install uv (pinned: version and digest)
 COPY --from=ghcr.io/astral-sh/uv:0.11.23@sha256:d0a0a753ab981624b49c97abc98821c1c09f4ca69d1ef5cee69c501be3d88479 /uv /uvx /bin/
 
-# Install system dependencies
+# Install system dependencies. No ffmpeg: formats libsndfile cannot read (AAC in .m4a) are decoded
+# with the FFmpeg libraries bundled in PyAV (app/ml/features.py), Shazam decodes in its Rust core.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libsndfile1 \
-    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # Create user

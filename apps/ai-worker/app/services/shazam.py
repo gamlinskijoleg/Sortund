@@ -1,17 +1,33 @@
+import asyncio
 import logging
 
 from shazamio import Shazam
 
+from app.ml.features import needs_av, wav_bytes_via_av
 from app.schemas.analysis import Recognition
 
 logger = logging.getLogger("sortund-ai-pipeline")
 shazam_client = Shazam()
 
+# Longest audio handed to Shazam after our own decoding (the uploads are fragments or whole tracks).
+MAX_DECODED_SECONDS = 600.0
+
+
+async def _signature_source(file_path: str) -> str | bytes:
+    """What Shazam's core can read itself: the file path, or the audio decoded to WAV.
+
+    Its Linux build decodes MP3, FLAC, OGG and WAV natively but runs the ffmpeg program for anything
+    else (AAC in .m4a); the image has no ffmpeg, so those files are decoded here with PyAV.
+    """
+    if not await asyncio.to_thread(needs_av, file_path):
+        return file_path
+    return await asyncio.to_thread(wav_bytes_via_av, file_path, MAX_DECODED_SECONDS)
+
 
 async def recognize_via_shazam_local(file_path: str) -> Recognition | None:
     """Recognises the track by its acoustic fingerprint via the Shazam API."""
     try:
-        out = await shazam_client.recognize(file_path)
+        out = await shazam_client.recognize(await _signature_source(file_path))
         track = out.get("track") if out else None
         if track:
             return Recognition(

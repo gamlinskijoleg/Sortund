@@ -91,6 +91,11 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
   feature vector changes, rebuild `base_dataset.npz` and retrain (`apps/ai-worker/scripts/`) and bump
   the model version. Activation is allowed only if accuracy and macro-F1 are not worse (REQ 75).
 - Thresholds in `app/core/settings.py` were calibrated on GTZAN - re-check on real tracks when changing.
+- The worker image has no system ffmpeg and no `transformers`: libsndfile reads MP3/FLAC/OGG/WAV, AAC
+  (`.m4a`) is decoded with PyAV (`app/ml/features.py`, 16-bit PCM like the old ffmpeg path, so features
+  are unchanged) and handed to Shazam as WAV (its Linux core runs the ffmpeg program for AAC). The AST
+  fbank is computed with numpy, the NLI tokenizer with `tokenizers`. Do not add code that shells out to
+  ffmpeg.
 
 ## 6. CI/CD and the server
 

@@ -14,7 +14,6 @@ dependencies = [
     "onnxruntime>=1.15.0",
     "shazamio>=0.5.1",
     "ytmusicapi>=1.0.2",
-    "transformers>=4.30.0",
     "soundfile",
     "huggingface_hub",
     "musicbrainzngs>=0.7.1",
@@ -22,6 +21,8 @@ dependencies = [
     "faster-whisper>=1.2.1",
     "langdetect>=1.0.9",
     "aiohttp>=3.9",
+    "tokenizers>=0.22.2",
+    "av>=18.1.1",
 ]
 
 [dependency-groups]

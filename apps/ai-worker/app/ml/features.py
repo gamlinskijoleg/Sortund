@@ -10,12 +10,15 @@ classifier always sees features computed in exactly the same way.
 
 from __future__ import annotations
 
+import io
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 
+import av
 import librosa
 import numpy as np
-from transformers.audio_utils import mel_filter_bank, spectrogram, window_function
+import soundfile as sf
 
 from app.core.taxonomy import PITCH_CLASSES
 
@@ -33,17 +36,34 @@ NUM_AUDIOSET_CLASSES = 527
 NUM_DSP_FEATURES = 67
 FEATURE_SIZE = NUM_AUDIOSET_CLASSES + NUM_DSP_FEATURES
 
-_MEL_FILTERS = mel_filter_bank(
-    num_frequency_bins=257,
-    num_mel_filters=128,
-    min_frequency=20,
-    max_frequency=SAMPLE_RATE // 2,
-    sampling_rate=SAMPLE_RATE,
-    norm=None,
-    mel_scale="kaldi",
-    triangularize_in_mel_space=True,
-)
-_WINDOW = window_function(400, "hann", periodic=False)
+# Kaldi-style log-mel fbank, the input the AST tagger was trained on (same numbers as the feature
+# extractor of the original model, within float rounding): 25 ms frames every 10 ms, 512-point FFT,
+# 128 triangular filters spaced on the Kaldi mel scale between 20 Hz and Nyquist.
+FBANK_FRAME = 400
+FBANK_HOP = 160
+FBANK_FFT = 512
+FBANK_MELS = 128
+FBANK_LOW_HZ = 20.0
+PREEMPHASIS = 0.97
+MEL_FLOOR = 1.192092955078125e-07  # float32 epsilon, as in Kaldi
+
+
+def _kaldi_mel(hz: np.ndarray | float) -> np.ndarray:
+    return 1127.0 * np.log(1.0 + np.asarray(hz, dtype=np.float64) / 700.0)
+
+
+def kaldi_mel_filters() -> np.ndarray:
+    """Triangular filters (FFT bins x mel bands), triangles built in mel space as Kaldi does."""
+    bin_mels = _kaldi_mel(np.linspace(0, SAMPLE_RATE / 2, FBANK_FFT // 2 + 1))
+    edges = np.linspace(_kaldi_mel(FBANK_LOW_HZ), _kaldi_mel(SAMPLE_RATE / 2), FBANK_MELS + 2)
+    low, centre, high = edges[:-2, None], edges[1:-1, None], edges[2:, None]
+    rising = (bin_mels - low) / (centre - low)
+    falling = (high - bin_mels) / (high - centre)
+    return np.maximum(0.0, np.minimum(rising, falling)).T
+
+
+_MEL_FILTERS = kaldi_mel_filters()
+_WINDOW = np.hanning(FBANK_FRAME)  # symmetric Hann window
 
 # Krumhansl–Schmuckler key profiles.
 _MAJOR_PROFILE = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
@@ -64,28 +84,86 @@ class DspSummary:
     vector: np.ndarray
 
 
+# Signed 16-bit PCM spans -32768..32767.
+_PCM16_SCALE = 32768.0
+
+
+def _decode_with_av(path: str, max_seconds: float) -> tuple[np.ndarray, int]:
+    """Decodes formats libsndfile cannot read (AAC in .m4a) with the FFmpeg libraries bundled in PyAV.
+
+    Returns mono float audio at the file's own sample rate. Like the ffmpeg command line that librosa
+    used before (through audioread), it decodes to 16-bit PCM, so AAC overshoot above full scale is
+    clipped per channel, and then averages the channels, as librosa does: features stay the same.
+    """
+    chunks: list[np.ndarray] = []
+    with av.open(path) as container:
+        stream = container.streams.audio[0]
+        rate = stream.rate
+        limit = int(max_seconds * rate)
+        # Planar keeps the channels apart, so they can be averaged like librosa.to_mono.
+        resampler = av.AudioResampler(format="s16p", layout=stream.layout.name, rate=rate)
+        decoded = 0
+        for frame in container.decode(stream):
+            for out in resampler.resample(frame):
+                samples = out.to_ndarray().astype(np.float32).mean(axis=0) / _PCM16_SCALE
+                chunks.append(samples)
+                decoded += samples.size
+            if decoded >= limit:
+                break
+    y = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
+    return y[:limit].astype(np.float32), rate
+
+
 def load_audio(path: str, max_seconds: float = MAX_ANALYSIS_SECONDS) -> np.ndarray:
-    """Loads mono audio at 16 kHz, limited to the first ``max_seconds`` seconds."""
-    y, _ = librosa.load(path, sr=SAMPLE_RATE, mono=True, duration=max_seconds)
+    """Loads mono audio at 16 kHz, limited to the first ``max_seconds`` seconds.
+
+    MP3, FLAC, OGG and WAV are read by libsndfile (through librosa); anything else goes through PyAV,
+    so the image needs no system ffmpeg.
+    """
+    if needs_av(path):
+        y, rate = _decode_with_av(path, max_seconds)
+        y = librosa.resample(y, orig_sr=rate, target_sr=SAMPLE_RATE) if rate != SAMPLE_RATE else y
+    else:
+        y, _ = librosa.load(path, sr=SAMPLE_RATE, mono=True, duration=max_seconds)
     return y.astype(np.float32)
+
+
+def needs_av(path: str) -> bool:
+    """True for files libsndfile cannot open (AAC in .m4a and other FFmpeg-only formats)."""
+    if not Path(path).is_file():
+        return False  # the regular reader reports the missing file
+    try:
+        sf.info(path)
+    except sf.LibsndfileError:
+        return True
+    return False
+
+
+def wav_bytes_via_av(path: str, max_seconds: float) -> bytes:
+    """The file as a mono 16-bit WAV (native sample rate), for consumers that read WAV but not AAC."""
+    y, rate = _decode_with_av(path, max_seconds)
+    buffer = io.BytesIO()
+    sf.write(buffer, y, rate, format="WAV", subtype="PCM_16")
+    return buffer.getvalue()
+
+
+def log_mel_fbank(waveform: np.ndarray) -> np.ndarray:
+    """Kaldi fbank (frames x 128): DC removal and pre-emphasis per frame, Hann window, power spectrum."""
+    n_frames = 1 + (len(waveform) - FBANK_FRAME) // FBANK_HOP if len(waveform) >= FBANK_FRAME else 0
+    if n_frames == 0:
+        return np.zeros((0, FBANK_MELS), dtype=np.float32)
+    index = np.arange(FBANK_FRAME)[None, :] + FBANK_HOP * np.arange(n_frames)[:, None]
+    frames = waveform[index].astype(np.float64)
+    frames -= frames.mean(axis=1, keepdims=True)
+    first = frames[:, :1] * (1.0 - PREEMPHASIS)
+    frames = np.concatenate([first, frames[:, 1:] - PREEMPHASIS * frames[:, :-1]], axis=1)
+    power = np.abs(np.fft.rfft(frames * _WINDOW, n=FBANK_FFT)) ** 2
+    return np.log(np.maximum(power @ _MEL_FILTERS, MEL_FLOOR)).astype(np.float32)
 
 
 def ast_input_from_waveform(waveform: np.ndarray) -> np.ndarray:
     """Builds the normalised log-mel fbank (1024 x 128) the AST model expects."""
-    fbank = spectrogram(
-        np.squeeze(waveform),
-        _WINDOW,
-        frame_length=400,
-        hop_length=160,
-        fft_length=512,
-        power=2.0,
-        center=False,
-        preemphasis=0.97,
-        mel_filters=_MEL_FILTERS,
-        log_mel="log",
-        mel_floor=1.192092955078125e-07,
-        remove_dc_offset=True,
-    ).T
+    fbank = log_mel_fbank(np.squeeze(waveform))
     n_frames = fbank.shape[0]
     if n_frames < AST_MAX_FRAMES:
         fbank = np.pad(fbank, ((0, AST_MAX_FRAMES - n_frames), (0, 0)))
