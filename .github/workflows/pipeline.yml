@@ -77,13 +77,13 @@ jobs:
               uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
             - name: Setup Node.js
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version: 22
                   cache: "pnpm"
 
             - name: Setup uv (for Python)
-              uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+              uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
               with:
                   enable-cache: true
                   cache-dependency-glob: "apps/ai-worker/uv.lock"
@@ -164,19 +164,19 @@ jobs:
               uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
             - name: Setup Node.js
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version: 22
                   cache: "pnpm"
 
             - name: Setup Java
-              uses: actions/setup-java@v5
+              uses: actions/setup-java@v6
               with:
                   distribution: temurin
                   java-version: 17
 
             - name: Setup Gradle (with cache)
-              uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+              uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
             - name: Install dependencies
               run: pnpm install --frozen-lockfile
@@ -184,7 +184,7 @@ jobs:
             # Most of the build time is C++ compilation of native modules (Reanimated, Worklets,
             # gesture handler, Expo modules…). ccache keeps compiled objects between runs.
             - name: Setup ccache
-              uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+              uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
               with:
                   key: android-arm64
                   max-size: 2G
@@ -255,7 +255,7 @@ jobs:
             # Kept as a build artifact (downloadable from the run page) even if CI fails —
             # handy for testing, but it is NOT published to the in-app updater in that case.
             - name: Upload APK artifact
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: apk
                   path: dist/*.apk
@@ -272,13 +272,13 @@ jobs:
         env:
             VERSION_NAME: ${{ needs.android-build.outputs.version }}
         steps:
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               with:
                   name: apk
                   path: dist
 
             - name: Publish GitHub release
-              uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+              uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
               with:
                   tag_name: android-v${{ env.VERSION_NAME }}
                   name: Sortund ${{ env.VERSION_NAME }}
