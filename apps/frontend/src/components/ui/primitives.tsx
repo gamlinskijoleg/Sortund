@@ -22,15 +22,14 @@ import {
 } from "react-native";
 import Animated, {
     Easing,
+    type SharedValue,
     useAnimatedStyle,
     useSharedValue,
-    withDelay,
-    withRepeat,
-    withSequence,
     withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT } from "../../i18n";
+import { EQ_HEIGHT, EQ_REST, EQ_STEP_MS, equalizerHeights } from "../../player/equalizer-pattern";
 import { useAppTheme } from "../../theme/app-theme";
 
 export type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
@@ -855,43 +854,10 @@ export function Mosaic({
     );
 }
 
-/** Height of the equaliser and of its bars at full scale. */
-const EQ_HEIGHT = 14;
-
-function EqBar({
-    delay,
-    color,
-    paused,
-    restHeight,
-}: {
-    delay: number;
-    color: string;
-    paused?: boolean;
-    /** Height while paused: uneven bars stay recognisable instead of turning into dots. */
-    restHeight: number;
-}) {
-    const h = useSharedValue(restHeight);
-    useEffect(() => {
-        if (paused) {
-            h.set(withTiming(restHeight, { duration: 200 }));
-            return;
-        }
-        h.set(
-            withDelay(
-                delay,
-                withRepeat(
-                    withSequence(
-                        withTiming(EQ_HEIGHT, { duration: 380, easing: Easing.inOut(Easing.quad) }),
-                        withTiming(4, { duration: 380, easing: Easing.inOut(Easing.quad) })
-                    ),
-                    -1
-                )
-            )
-        );
-    }, [paused, delay, h, restHeight]);
-    // Scaling a full-height bar from its bottom edge instead of animating `height`: a transform
-    // needs no layout pass, and this loop runs every frame while a track plays.
-    const style = useAnimatedStyle(() => ({ transform: [{ scaleY: h.get() / EQ_HEIGHT }] }));
+function EqBar({ height, color }: { height: SharedValue<number>; color: string }) {
+    // Scaling a full-height bar from its bottom edge instead of changing `height`: a transform
+    // needs no layout pass.
+    const style = useAnimatedStyle(() => ({ transform: [{ scaleY: height.get() / EQ_HEIGHT }] }));
     return (
         <Animated.View
             style={[
@@ -908,16 +874,39 @@ function EqBar({
     );
 }
 
-/** Animated equaliser marking the track that is playing. */
+/**
+ * Equaliser marking the track that is playing. The bars jump between heights a few times a
+ * second (`equalizer-pattern.ts`) rather than animating every frame, which kept the whole window
+ * redrawing at the screen's refresh rate.
+ */
 export function Equalizer({ paused, color }: { paused?: boolean; color?: string }) {
     const theme = useAppTheme();
     const t = useT();
     const c = color ?? theme.text;
+    const first = useSharedValue(EQ_REST[0]);
+    const second = useSharedValue(EQ_REST[1]);
+    const third = useSharedValue(EQ_REST[2]);
+    useEffect(() => {
+        const bars = [first, second, third];
+        if (paused) {
+            bars.forEach((bar, i) =>
+                bar.set(withTiming(EQ_REST[i] ?? EQ_HEIGHT, { duration: 200 }))
+            );
+            return;
+        }
+        let tick = 0;
+        const timer = setInterval(() => {
+            const heights = equalizerHeights(tick);
+            tick += 1;
+            bars.forEach((bar, i) => bar.set(heights[i] ?? EQ_HEIGHT));
+        }, EQ_STEP_MS);
+        return () => clearInterval(timer);
+    }, [paused, first, second, third]);
     return (
         <View style={styles.eq} accessibilityLabel={t("player.nowPlaying")}>
-            <EqBar delay={0} color={c} paused={paused} restHeight={8} />
-            <EqBar delay={250} color={c} paused={paused} restHeight={13} />
-            <EqBar delay={500} color={c} paused={paused} restHeight={6} />
+            <EqBar height={first} color={c} />
+            <EqBar height={second} color={c} />
+            <EqBar height={third} color={c} />
         </View>
     );
 }
