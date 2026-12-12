@@ -141,6 +141,27 @@ It sends new error lines of the three containers, and containers that stopped or
 themselves, to Telegram (bot token and chat id in `~/sortund/alert.env`, chmod 600). It is copied to
 the server by hand: `scp ops/sortund_alerts.py olegserver:sortund/`.
 
+### Database backups
+
+`ops/sortund_backup.py` runs from the same crontab once a day
+(`30 3 * * * /usr/bin/python3 $HOME/sortund/sortund_backup.py >> $HOME/sortund/backups.log 2>&1`).
+It dumps the database with `pg_dump -Fc` inside `sortund-postgres` (credentials come from the
+container's own environment) into `~/sortund/backups/sortund-<UTC time>.dump` (chmod 600), checks the
+dump with `pg_restore --list`, keeps the newest 14 dumps plus the newest dump of each of the last 6
+months, and sends a Telegram message (same bot as the alerts) when a backup fails. It imports helpers
+from `sortund_alerts.py`, so copy both: `scp ops/sortund_backup.py ops/sortund_alerts.py olegserver:sortund/`.
+The dumps stay on the server's disk: they protect against bad migrations and deleted data, not against
+losing the disk.
+
+Restore (stop the backend first so nothing writes during the restore):
+
+```bash
+docker stop sortund-backend
+docker exec -i sortund-postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' \
+    < ~/sortund/backups/sortund-<time>.dump
+docker start sortund-backend
+```
+
 APK signing uses the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`; without them the APK is signed with the debug key.
 The version code is the workflow run number + 100 (the offset continues the numbering of the old

@@ -33,9 +33,7 @@ CONTAINERS = ("sortund-backend", "ai-worker", "sortund-postgres")
 # so for them the error lines are picked by their text.
 ERROR_PATTERNS: dict[str, re.Pattern[str] | None] = {
     "sortund-backend": None,
-    "ai-worker": re.compile(
-        r"\[(ERROR|CRITICAL)\]|^ERROR:|^Traceback|^\w+(Error|Exception):"
-    ),
+    "ai-worker": re.compile(r"\[(ERROR|CRITICAL)\]|^ERROR:|^Traceback|^\w+(Error|Exception):"),
     "sortund-postgres": re.compile(r"\b(ERROR|FATAL|PANIC):"),
 }
 ERR_PRIORITY = 3
@@ -99,16 +97,10 @@ def is_error(container: str, entry: dict, text: str) -> bool:
 def new_error_lines(state: dict) -> list[str]:
     """Error lines since the stored cursor; advances the cursor."""
     args = [tool("journalctl"), "--no-pager", "-o", "json"]
-    args += (
-        [f"--after-cursor={state['cursor']}"]
-        if state.get("cursor")
-        else [f"--since={state['since']}"]
-    )
+    args += [f"--after-cursor={state['cursor']}"] if state.get("cursor") else [f"--since={state['since']}"]
     args += [f"CONTAINER_NAME={name}" for name in CONTAINERS]
     # Fixed arguments plus the cursor journalctl itself returned.
-    out = subprocess.run(
-        args, capture_output=True, text=True, check=True
-    ).stdout  # noqa: S603
+    out = subprocess.run(args, capture_output=True, text=True, check=True).stdout  # noqa: S603
 
     lines = []
     for raw in out.splitlines():
@@ -139,17 +131,13 @@ def container_problems(state: dict) -> list[str]:
             text=True,
             check=False,
         )
-        status, restarts, container_id = [*result.stdout.split(), "missing", "0", ""][
-            :3
-        ]
+        status, restarts, container_id = [*result.stdout.split(), "missing", "0", ""][:3]
         previous = known.get(name, {})
         down = status != "running"
         if down and previous.get("down") and not previous.get("reported"):
             problems.append(f"{name} is {status}")
         # A new container id means a deploy, which starts the restart count from zero again.
-        if previous.get("id") == container_id and int(restarts) > int(
-            previous.get("restarts", 0)
-        ):
+        if previous.get("id") == container_id and int(restarts) > int(previous.get("restarts", 0)):
             problems.append(f"{name} restarted by itself (restart #{restarts})")
         known[name] = {
             "down": down,
@@ -167,9 +155,7 @@ def compose(problems: list[str], lines: list[str]) -> str:
         used = sum(len(p) + 1 for p in parts)
         for i, line in enumerate(lines):
             if used + len(line) + 1 > MAX_MESSAGE_CHARS:
-                parts.append(
-                    f"… and {len(lines) - i} more (journalctl -p err --since '-10min')"
-                )
+                parts.append(f"… and {len(lines) - i} more (journalctl -p err --since '-10min')")
                 break
             parts.append(line)
             used += len(line) + 1
@@ -177,9 +163,7 @@ def compose(problems: list[str], lines: list[str]) -> str:
 
 
 def send(token: str, chat_id: str, text: str) -> None:
-    data = urllib.parse.urlencode(
-        {"chat_id": chat_id, "text": text, "disable_web_page_preview": "true"}
-    )
+    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text, "disable_web_page_preview": "true"})
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     with urllib.request.urlopen(url, data=data.encode(), timeout=20) as response:
         response.read()
@@ -194,13 +178,9 @@ def main() -> int:
         text = compose(problems, lines)
         token, chat_id = env.get("TELEGRAM_BOT_TOKEN"), env.get("TELEGRAM_CHAT_ID")
         if not token or not chat_id:
-            sys.stderr.write(
-                f"TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID missing in alert.env:\n{text}\n"
-            )
+            sys.stderr.write(f"TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID missing in alert.env:\n{text}\n")
             return 1
-        send(
-            token, chat_id, text
-        )  # state is saved only after a successful send: nothing is lost
+        send(token, chat_id, text)  # state is saved only after a successful send: nothing is lost
     save_state(state)
     return 0
 

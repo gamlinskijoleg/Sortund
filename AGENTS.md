@@ -113,8 +113,10 @@ Single workflow `.github/workflows/pipeline.yml` (push to `main`; PRs run only `
   never print their values). ONNX models: `~/sortund/models` (mounted read-only into the worker).
 - Logs: containers use the journald log driver (`journalctl CONTAINER_NAME=...`). Telegram alerts:
   `ops/sortund_alerts.py` from cron, secrets in `~/sortund/alert.env`; after changing the script copy it
-  to the server (`scp ops/sortund_alerts.py olegserver:sortund/`). Backend errors must go to stderr
-  (NestJS Logger.error does); worker errors are matched by `[ERROR]` / `Traceback`.
+  to the server (`scp ops/sortund_alerts.py olegserver:sortund/`). Daily Postgres dumps:
+  `ops/sortund_backup.py` from cron into `~/sortund/backups` (imports `sortund_alerts.py`, copy both).
+  Backend errors must go to stderr (NestJS Logger.error does); worker errors are matched by
+  `[ERROR]` / `Traceback`.
 - APK signing key: repository secrets `ANDROID_KEYSTORE_*` / `ANDROID_KEY_*`. **Never replace the key** -
   phones would refuse to update the app.
 - Unauthenticated GitHub API calls are limited to 60/hour - poll workflow runs at most every few minutes.
