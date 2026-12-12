@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useAudioPlayerStatus, type AudioPlayer } from "expo-audio";
 import { usePathname } from "expo-router";
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -16,6 +16,14 @@ import { useUiStore } from "../../store/useUiStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { Cover } from "../ui/primitives";
 import { NAV_HEIGHT, TAB_ROUTES } from "./music-bottom-nav";
+import {
+    FOLLOWING_FINGER,
+    pullCommits,
+    setPlayerPeek,
+    settleSheet,
+    sheetOffset,
+    sheetTarget,
+} from "./player-sheet-motion";
 
 const BAR_HEIGHT = 60;
 const GAP = 8;
@@ -99,13 +107,30 @@ export function MiniPlayer() {
     const track = usePlayerStore((s) => s.activeTrack);
     const player = usePlayerStore((s) => s.playerInstance);
     const visible = useMiniPlayerVisible();
+    const { height } = useWindowDimensions();
 
-    // Swiping the bar up expands it, like tapping it.
+    // Swiping the bar up pulls the full player out from the bottom edge after the finger; released
+    // far or fast enough it opens, otherwise it slides back down.
     const swipeUp = usePanGesture({
         activeOffsetY: -10,
         failOffsetX: [-20, 20],
+        onActivate: () => {
+            sheetTarget.set(FOLLOWING_FINGER);
+            sheetOffset.set(height);
+            scheduleOnRN(setPlayerPeek, true);
+        },
+        onUpdate: (e) => {
+            sheetOffset.set(Math.min(height, Math.max(0, height + e.translationY)));
+        },
         onDeactivate: (e) => {
-            if (e.translationY < -20) scheduleOnRN(openPlayer);
+            if (pullCommits(-e.translationY, -e.velocityY, height)) {
+                settleSheet(0, e.velocityY);
+                scheduleOnRN(openPlayer);
+            } else {
+                // The sheet slides back and unmounts once it is below the screen.
+                settleSheet(height, e.velocityY);
+                scheduleOnRN(setPlayerPeek, false);
+            }
         },
     });
 

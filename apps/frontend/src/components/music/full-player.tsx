@@ -439,6 +439,9 @@ export function FullPlayer({
             <GestureScrollView
                 simultaneousWith={sheetGesture}
                 scrollEnabled={scrollable}
+                // No overscroll stretch or bounce: a pull at the top moves the whole sheet.
+                overScrollMode="never"
+                bounces={false}
                 showsVerticalScrollIndicator={scrollable}
                 scrollEventThrottle={16}
                 onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)}
