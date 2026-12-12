@@ -350,7 +350,9 @@ jobs:
                   script: |
                       set -e
                       REPO="${{ secrets.DOCKERHUB_USERNAME }}/sortund-backend"
-                      IMAGE="$REPO:${{ github.sha }}"
+                      # Braces matter: the server's login shell is zsh, where "$REPO:c..." applies the :c
+                      # modifier (a commit sha starting with c lost ":c" and the image was not found).
+                      IMAGE="${REPO}:${{ github.sha }}"
                       for f in backend.env postgres.env; do
                         test -f ~/sortund/$f || { echo "~/sortund/$f is missing"; exit 1; }
                       done
@@ -417,7 +419,7 @@ jobs:
             - name: Tag the deployed image as latest
               run: |
                   REPO="${{ secrets.DOCKERHUB_USERNAME }}/sortund-backend"
-                  docker buildx imagetools create -t "$REPO:latest" "$REPO:${{ github.sha }}"
+                  docker buildx imagetools create -t "${REPO}:latest" "${REPO}:${{ github.sha }}"
 
             - name: Disconnect Tailscale
               if: always()
@@ -474,7 +476,9 @@ jobs:
                   script: |
                       set -e
                       REPO="${{ secrets.DOCKERHUB_USERNAME }}/ai-worker"
-                      IMAGE="$REPO:${{ github.sha }}"
+                      # Braces matter: the server's login shell is zsh, where "$REPO:c..." applies the :c
+                      # modifier (a commit sha starting with c lost ":c" and the image was not found).
+                      IMAGE="${REPO}:${{ github.sha }}"
                       test -f ~/sortund/worker.env || { echo "~/sortund/worker.env is missing"; exit 1; }
                       docker network create sortund-net 2>/dev/null || true
                       mkdir -p "$HOME/sortund/models"
@@ -519,7 +523,7 @@ jobs:
             - name: Tag the deployed image as latest
               run: |
                   REPO="${{ secrets.DOCKERHUB_USERNAME }}/ai-worker"
-                  docker buildx imagetools create -t "$REPO:latest" "$REPO:${{ github.sha }}"
+                  docker buildx imagetools create -t "${REPO}:latest" "${REPO}:${{ github.sha }}"
 
             - name: Disconnect Tailscale
               if: always()
