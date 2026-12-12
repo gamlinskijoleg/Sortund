@@ -144,17 +144,15 @@ export class AuthService {
         const sessions = await this.sessionsService.findActiveByUser(userId, now);
         const current = sessions.find((s) => s.id === currentSessionId);
         if (!current) throw new UnauthorizedException("Session expired or not found");
-        const views = sessions.map(
-            (s): SessionView => ({
-                id: s.id,
-                deviceModel: s.deviceModel,
-                deviceOs: s.deviceOs,
-                deviceType: s.deviceType,
-                createdAt: s.createdAt.toISOString(),
-                lastUsedAt: (s.lastUsedAt ?? s.createdAt).toISOString(),
-                current: s.id === currentSessionId,
-            })
-        );
+        const views = sessions.map((s): SessionView => ({
+            id: s.id,
+            deviceModel: s.deviceModel,
+            deviceOs: s.deviceOs,
+            deviceType: s.deviceType,
+            createdAt: s.createdAt.toISOString(),
+            lastUsedAt: (s.lastUsedAt ?? s.createdAt).toISOString(),
+            current: s.id === currentSessionId,
+        }));
         views.sort((a, b) => Number(b.current) - Number(a.current));
         return { manageableFrom: manageableFrom(current.createdAt).toISOString(), sessions: views };
     }
