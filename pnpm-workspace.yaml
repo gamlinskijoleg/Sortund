@@ -12,8 +12,8 @@ allowBuilds:
 autoInstallPeers: true
 
 catalog:
-    typescript: "~6.0.3"
-    eslint: "^9.39.5"
+    typescript: "~7.0.2"
+    eslint: "^10.16.0"
     prettier: "^3.10.2"
 
 # Releases younger than the minimum release age; remove once they are old enough.
