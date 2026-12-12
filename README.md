@@ -79,6 +79,11 @@ pnpm dev                       # all apps (Turborepo)
 pnpm check-types && pnpm lint && pnpm test
 ```
 
+Formatting and lint rules are shared: ESLint, Jest and Prettier configs live in `packages/*`
+(`@repo/prettier-config` is referenced from the root `package.json`, the Prettier version comes from the
+pnpm catalog), Python uses ruff and Black pinned in `apps/ai-worker/pyproject.toml`. The pre-commit hook
+(`lint-staged.config.mjs`) formats staged files with the same versions as CI.
+
 Environment examples: `apps/backend/.env.example`, `apps/ai-worker/.env.example`,
 `apps/frontend/.env.example` (`EXPO_PUBLIC_API_URL` must point to the backend).
 

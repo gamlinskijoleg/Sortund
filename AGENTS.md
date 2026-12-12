@@ -7,7 +7,7 @@ Read `README.md` for the architecture.
 apps/frontend   Expo SDK 58 / React Native app (TypeScript, SQLite, expo-router)
 apps/backend    NestJS + PostgreSQL (TypeORM migrations), admin panel in apps/backend/public/admin
 apps/ai-worker  FastAPI + ONNX (AST tagger, NLI text model), own genre model, Whisper
-packages/*      shared ESLint / Jest config
+packages/*      shared ESLint / Jest / Prettier config
 ```
 
 ## 1. Versioning - automatic, do not touch
@@ -34,7 +34,12 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
   shape (API responses, JSON in SQLite, raw SQL rows) is checked with zod schemas or type guards
   (`src/utils/guards.ts`, `apps/backend/src/common/types/`); tests use `jest.requireMock<T>()` /
   `jest.requireActual<T>()` instead of `require(...) as T`.
-- The husky pre-push hook runs all tests; lint-staged fixes staged files (Prettier; ruff + Black for Python).
+- The husky pre-push hook runs all tests; lint-staged (`lint-staged.config.mjs`) fixes staged files:
+  Prettier, and for Python ruff + Black from the worker's locked environment (`uv run`), each Python
+  project (`apps/ai-worker`, `ops`) with its own `pyproject.toml`.
+- Formatter versions are pinned in one place: Prettier settings in `packages/prettier-config`
+  (`"prettier": "@repo/prettier-config"` in the root `package.json`), the Prettier version in the
+  pnpm `catalog:`, Black `==` in `apps/ai-worker/pyproject.toml`. Do not add other `.prettierrc` files.
 - Commit messages: Conventional Commits (`feat(frontend): ...`, `fix(backend): ...`, `ci: ...`).
 - **Never** add `Co-Authored-By` or any AI attribution to commits, PRs or files.
 - The owner commits straight to `main`. A push to `main` **deploys** (see section 6) - do not push unless asked.

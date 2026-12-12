@@ -70,7 +70,7 @@
         "@types/supertest": "^6.0.3",
         "eslint": "catalog:",
         "jest": "29.7.0",
-        "prettier": "^3.10.2",
+        "prettier": "catalog:",
         "source-map-support": "^0.5.21",
         "supertest": "^7.3.2",
         "ts-jest": "^29.4.15",

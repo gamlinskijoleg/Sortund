@@ -13,8 +13,9 @@
     "devDependencies": {
         "@types/jest": "^29.5.14",
         "husky": "^9.1.7",
+        "@repo/prettier-config": "workspace:*",
         "lint-staged": "^17.0.5",
-        "prettier": "^3.10.2",
+        "prettier": "catalog:",
         "turbo": "^2.9.14",
         "typescript": "catalog:"
     },
@@ -26,13 +27,5 @@
         "apps/*",
         "packages/*"
     ],
-    "lint-staged": {
-        "**/*.{js,ts,jsx,tsx,json,css,md}": [
-            "prettier --write"
-        ],
-        "**/*.py": [
-            "uv run --project apps/ai-worker ruff check --fix",
-            "black"
-        ]
-    }
+    "prettier": "@repo/prettier-config"
 }

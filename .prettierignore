@@ -1,10 +1,14 @@
-/node_modules
+# Prettier reads only the root .gitignore, not the ones in apps/*, so generated folders are listed here.
+node_modules
 pnpm-lock.yaml
-tamagui.config.json
-venv
-.venv
+
+# Frontend: native project from `expo prebuild`, Expo cache and generated types
 android
-htmlcov
-.pytest_cache
 .expo
 expo-env.d.ts
+
+# AI worker: virtual environments, test cache and coverage report
+venv
+.venv
+.pytest_cache
+htmlcov

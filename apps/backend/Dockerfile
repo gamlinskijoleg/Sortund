@@ -10,6 +10,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY tsconfig.base.json ./
 COPY packages/eslint-config/package.json ./packages/eslint-config/
 COPY packages/jest-config/package.json    ./packages/jest-config/
+COPY packages/prettier-config/package.json ./packages/prettier-config/
 COPY apps/backend/package.json ./apps/backend/
 
 # Only the backend and the workspace packages it uses (devDeps needed to compile TypeScript).
