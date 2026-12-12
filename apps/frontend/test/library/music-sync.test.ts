@@ -219,6 +219,23 @@ describe("syncMusicLibrary", () => {
         expect(mockDb.deleteTracksByIdAsync.mock.calls[0]![0]).toHaveLength(40);
     });
 
+    it("reports how many of the files to read are done", async () => {
+        const rock = makeAlbum("rock", 25);
+        mockMedia.albums = [rock];
+        const progress: [number, number][] = [];
+
+        await syncMusicLibrary([], () => {}, {
+            onFileProgress: (done, total) => progress.push([done, total]),
+        });
+
+        expect(progress).toEqual([
+            [0, 25],
+            [10, 25],
+            [20, 25],
+            [25, 25],
+        ]);
+    });
+
     it("reads modification times in bulk instead of one native call per file", async () => {
         const rock = makeAlbum("rock", 200);
         mockMedia.albums = [rock];

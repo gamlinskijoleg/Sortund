@@ -6,6 +6,7 @@ import { AppScreen } from "../app-screen";
 import {
     AppButton,
     Card,
+    ConfidenceBar,
     IconButton,
     ListRow,
     SectionLabel,
@@ -20,6 +21,7 @@ import { useT } from "../../i18n";
 import { formatDateTime } from "../../i18n/format";
 import { useAuthStore } from "../../store/useAuthStore";
 import { usePlayerStore } from "../../store/usePlayerStore";
+import { scanFraction, useScanStore } from "../../store/useScanStore";
 import { useSettingsStore, type Language } from "../../store/useSettingsStore";
 import { useLastSync } from "../../sync/sync";
 import { useAppTheme } from "../../theme/app-theme";
@@ -40,6 +42,7 @@ export default function SettingsScreen() {
     const user = useAuthStore((s) => s.user);
     const status = useAuthStore((s) => s.status);
     const trackCount = usePlayerStore((s) => s.libraryTracks.length);
+    const scanProgress = useScanStore((s) => s.progress);
     const updateChecking = useUpdateStore((s) => s.status === "checking");
     const lastSync = useLastSync();
     const [sheet, setSheet] = useState<"theme" | "language" | "library" | null>(null);
@@ -163,6 +166,20 @@ export default function SettingsScreen() {
                                 )
                             }
                         />
+                        {scanProgress && (
+                            <View style={styles.scanProgress}>
+                                <ConfidenceBar value={scanFraction(scanProgress)} />
+                                <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                                    {scanProgress.total > 0
+                                        ? t("settings.scanProgress", {
+                                              done: scanProgress.done,
+                                              total: scanProgress.total,
+                                              percent: Math.round(scanFraction(scanProgress) * 100),
+                                          })
+                                        : t("settings.scanListing")}
+                                </Text>
+                            </View>
+                        )}
                     </Card>
                 </View>
 
@@ -246,4 +263,5 @@ const styles = StyleSheet.create({
         padding: 16,
         borderRadius: 20,
     },
+    scanProgress: { gap: 6, paddingHorizontal: 16, paddingBottom: 14 },
 });

@@ -349,6 +349,8 @@ export const en = {
     "settings.app": "App",
     "settings.scanningAll": "Scanning the whole library",
     "settings.scanningNew": "Looking for new files",
+    "settings.scanListing": "Listing files",
+    "settings.scanProgress": "{done} of {total} {total|file|files}, {percent}%",
     "settings.rescanQuick": "Only new and changed",
     "settings.rescanQuickHint": "Fast",
     "settings.rescanFull": "Full rescan",

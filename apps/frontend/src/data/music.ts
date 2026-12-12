@@ -23,6 +23,7 @@ import {
 import { computeContentHash } from "./file-signature";
 import { parseTrackName, TITLE_PARSER_VERSION } from "../library/title-parser";
 import { usePlayerStore } from "../store/usePlayerStore";
+import { useScanStore } from "../store/useScanStore";
 import {
     cacheDirectoryUri,
     moveToArtworkDirectory,
@@ -150,6 +151,8 @@ export function isMassDeletion(deleted: number, cached: number): boolean {
 export type SyncOptions = {
     /** Remove missing tracks even when that would delete most of the library (full rescan). */
     allowMassDeletion?: boolean;
+    /** Called with the number of files read so far and the number to read (after the listing). */
+    onFileProgress?: (done: number, total: number) => void;
 };
 
 /**
@@ -264,6 +267,7 @@ export async function syncMusicLibrary(
             return;
         }
         log.debug(`Processing ${assetsToProcess.length} new/modified tracks...`);
+        options.onFileProgress?.(0, assetsToProcess.length);
 
         const CHUNK_SIZE = 10;
         for (let i = 0; i < assetsToProcess.length; i += CHUNK_SIZE) {
@@ -323,6 +327,7 @@ export async function syncMusicLibrary(
                 await upsertScannedTracksAsync(processedChunk);
                 onProgress();
             }
+            options.onFileProgress?.(i + chunk.length, assetsToProcess.length);
         }
         log.debug("Library synchronization completed.");
     } finally {
@@ -392,9 +397,16 @@ export function rescanLibrary(full: boolean): Promise<void> {
     // while deleted files are still detected through the cached ids. As an explicit user action it
     // may also remove most of the library (e.g. after the user really deleted a whole SD card).
     const cached = getCachedTracks().map((t) => ({ ...t, modificationTime: 0 }));
-    return syncMusicLibrary(cached, refreshLibrary, { allowMassDeletion: true })
+    const { setProgress } = useScanStore.getState();
+    // Until the files are listed the settings show the bar without a fill.
+    setProgress({ done: 0, total: 0 });
+    return syncMusicLibrary(cached, refreshLibrary, {
+        allowMassDeletion: true,
+        onFileProgress: (done, total) => setProgress({ done, total }),
+    })
         .catch((error) => log.error("Full rescan failed:", error))
         .finally(() => {
+            setProgress(null);
             refreshLibrary();
             notifyLibraryScanned();
         });

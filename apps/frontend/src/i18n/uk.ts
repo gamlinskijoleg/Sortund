@@ -351,6 +351,8 @@ export const uk: Record<keyof typeof en, string> = {
     "settings.app": "Застосунок",
     "settings.scanningAll": "Сканую всю бібліотеку",
     "settings.scanningNew": "Шукаю нові файли",
+    "settings.scanListing": "Збираю список файлів",
+    "settings.scanProgress": "{done} з {total} {total|файлу|файлів|файлів}, {percent}%",
     "settings.rescanQuick": "Лише нові та змінені",
     "settings.rescanQuickHint": "Швидко",
     "settings.rescanFull": "Повне пересканування",
