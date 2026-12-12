@@ -14,9 +14,9 @@
         "@types/jest": "^29.5.14",
         "husky": "^9.1.7",
         "@repo/prettier-config": "workspace:*",
-        "lint-staged": "^17.0.5",
+        "lint-staged": "^17.7.0",
         "prettier": "catalog:",
-        "turbo": "^2.9.14",
+        "turbo": "^2.11.14",
         "typescript": "catalog:"
     },
     "engines": {
