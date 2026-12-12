@@ -73,6 +73,9 @@ uv run python -m scripts.train_genre_model --version v2 --tune
 
 ## Development
 
+Requires Node 24.9+ (the backend tests load the ESM-only NestJS 12 packages through Jest's
+`require(esm)`), pnpm 11 and, for the AI worker, uv.
+
 ```bash
 pnpm install
 pnpm dev                       # all apps (Turborepo)
