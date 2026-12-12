@@ -60,7 +60,7 @@
         "eslint": "catalog:",
         "eslint-config-expo": "~58.0.4",
         "jest": "~30.5.2",
-        "jest-expo": "~58.0.15",
+        "jest-expo": "~58.0.16",
         "typescript-eslint": "^8.75.0"
     },
     "private": true,

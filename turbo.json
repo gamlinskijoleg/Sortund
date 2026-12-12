@@ -24,7 +24,14 @@
         },
         "test": {
             "dependsOn": ["^test"],
-            "inputs": ["src/**/*.ts", "**/*.py", "tsconfig.json", "jest.config.js", "pytest.ini"],
+            "inputs": [
+                "src/**/*.ts",
+                "**/*.py",
+                "tsconfig.json",
+                "jest.config.js",
+                "vitest.config.mts",
+                "pytest.ini"
+            ],
             "outputs": []
         }
     }

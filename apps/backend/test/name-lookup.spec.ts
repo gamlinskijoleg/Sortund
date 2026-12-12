@@ -7,17 +7,17 @@ import { NameLookupService, lookupKey } from "../src/analysis/name-lookup.servic
 async function setup(stored: Partial<NameLookup>[] = []) {
     const rows = new Map(stored.map((r) => [r.lookupKey, r]));
     const repo = {
-        find: jest.fn(({ where }: { where: { lookupKey: { _value: string[] } } }) =>
+        find: vi.fn(({ where }: { where: { lookupKey: { _value: string[] } } }) =>
             Promise.resolve(where.lookupKey._value.map((k) => rows.get(k)).filter(Boolean))
         ),
-        create: jest.fn((r: Partial<NameLookup>) => ({ ...r, createdAt: new Date() })),
-        upsert: jest.fn((list: Partial<NameLookup>[]) => {
+        create: vi.fn((r: Partial<NameLookup>) => ({ ...r, createdAt: new Date() })),
+        upsert: vi.fn((list: Partial<NameLookup>[]) => {
             for (const r of list) rows.set(r.lookupKey, r);
             return Promise.resolve();
         }),
     };
     const worker = {
-        lookupNames: jest.fn((items: { query: string }[]) =>
+        lookupNames: vi.fn((items: { query: string }[]) =>
             Promise.resolve({
                 results: items.map((i) =>
                     i.query.startsWith("Cannibal")

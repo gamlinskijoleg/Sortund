@@ -7,7 +7,7 @@ Read `README.md` for the architecture.
 apps/frontend   Expo SDK 58 / React Native app (TypeScript, SQLite, expo-router)
 apps/backend    NestJS + PostgreSQL (TypeORM migrations), admin panel in apps/backend/public/admin
 apps/ai-worker  FastAPI + ONNX (AST tagger, NLI text model), own genre model, Whisper
-packages/*      shared ESLint / Jest / Prettier config
+packages/*      shared ESLint / Jest (frontend) / Prettier config
 ```
 
 ## 1. Versioning - automatic, do not touch
@@ -32,8 +32,11 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
   `eslint-disable`; when a suppression is unavoidable, say why on the same line.
 - No `as` type assertions in TypeScript (`as const` is fine) - ESLint rejects them. Data of unknown
   shape (API responses, JSON in SQLite, raw SQL rows) is checked with zod schemas or type guards
-  (`src/utils/guards.ts`, `apps/backend/src/common/types/`); tests use `jest.requireMock<T>()` /
+  (`src/utils/guards.ts`, `apps/backend/src/common/types/`); frontend tests use `jest.requireMock<T>()` /
   `jest.requireActual<T>()` instead of `require(...) as T`.
+- Test runners: the frontend uses Jest (jest-expo preset), the backend Vitest (`vitest.config.mts`,
+  TypeScript compiled by SWC so Nest's decorator metadata exists; NestJS 12 packages are ESM-only,
+  which Vitest loads natively). Backend mocks are `vi.fn()`; e2e tests: `pnpm --filter backend test:e2e`.
 - The husky pre-push hook runs all tests; lint-staged (`lint-staged.config.mjs`) fixes staged files:
   Prettier, and for Python ruff + Black from the worker's locked environment (`uv run`), each Python
   project (`apps/ai-worker`, `ops`) with its own `pyproject.toml`.
