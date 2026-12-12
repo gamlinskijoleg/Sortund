@@ -111,6 +111,11 @@ image is also tagged `:latest`; the server keeps the previous image for rollback
 itself rebuilds and redeploys everything. Manual run: _Actions -> CI/CD -> Run workflow_ (choose what to
 build).
 
+Images: the backend image holds only the backend's production dependencies (`pnpm deploy --prod`), not
+the whole workspace. The worker image is `python:3.11-slim` and runs on its system Python 3.11.x
+(`requires-python = ">=3.11.9,<3.12"`, CI tests on 3.11.9); uv is pinned by version and digest in
+`apps/ai-worker/Dockerfile` and keeps no download cache in the image.
+
 Server layout (`olegserver`): containers `sortund-backend`, `sortund-postgres` and `ai-worker` share the
 `sortund-net` Docker network; only the backend is public, through Tailscale Funnel
 (`https://olegserver.tailc406cc.ts.net`). Runtime secrets are kept on the server in
