@@ -129,8 +129,9 @@ Checks beyond lint and tests, all in `ci` (so they also gate releases and deploy
    and change against the latest release, size by part, the largest files and the manifest permissions.
 
 Dependabot (`.github/dependabot.yml`) checks npm, uv, Docker base images and GitHub Actions every week.
-For each it opens one grouped PR with minor and patch updates and a separate one with major updates
-(those may need code changes, so they never hold back the safe ones). Left out: the packages pinned by
+For each it opens one grouped PR with minor and patch updates and separate PRs with major updates
+(those may need code changes, so they never hold back the safe ones); npm majors are grouped by
+family (NestJS, ESLint, Jest), any other major gets its own PR. Left out: the packages pinned by
 the Expo SDK, which move together in one SDK upgrade (`npx expo install expo@^<N> --fix`), and Python
 newer than 3.11 for the worker image (locked by `requires-python`). Security alerts and Dependabot
 security update PRs are enabled in the repository settings. A ruleset on `main` forbids force-push and

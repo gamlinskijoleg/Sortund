@@ -11,17 +11,36 @@ updates:
       schedule:
           interval: weekly
           day: monday
-      open-pull-requests-limit: 3
+      open-pull-requests-limit: 8
       commit-message:
           prefix: "build(deps)"
+      # Major updates by family: one stuck package (e.g. a TypeScript major that typescript-eslint
+      # does not support yet) must not hold back the rest. Majors outside these families get a PR each.
       groups:
           npm:
               patterns: ["*"]
               update-types: [minor, patch]
-          npm-major:
-              patterns: ["*"]
+          nestjs-major:
+              patterns: ["@nestjs/*"]
+              update-types: [major]
+          eslint-major:
+              patterns:
+                  [
+                      "eslint",
+                      "@eslint/*",
+                      "eslint-plugin-*",
+                      "eslint-config-*",
+                      "typescript-eslint",
+                      "globals",
+                  ]
+              update-types: [major]
+          jest-major:
+              patterns: ["jest", "@jest/*", "@types/jest", "ts-jest", "jest-*"]
               update-types: [major]
       ignore:
+          # Types follow the Node major the backend runs on (node:24-alpine).
+          - dependency-name: "@types/node"
+            versions: [">=25"]
           # The Expo SDK pins these together: one SDK upgrade moves them all at once (`npx expo install
           # expo@^<N> --fix`), which Dependabot cannot do; it would bump them one by one out of step.
           - dependency-name: "expo"
