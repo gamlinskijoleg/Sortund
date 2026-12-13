@@ -331,7 +331,8 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
                 failed > 0
                     ? `Analysis finished: ${done} ready, ${failed} failed`
                     : `Analysis finished: ${done} track(s) ready`,
-                { type: "analysis_finished", done, failed }
+                { type: "analysis_finished", done, failed },
+                () => this.usersService.setPushToken(userId, null)
             );
         } catch (error) {
             this.logger.warn(`Notification step failed: ${String(error)}`);

@@ -110,7 +110,15 @@ export const usePlaylistStore = create<PlaylistState>((set, get) => {
 
         move: (id, from, to) => {
             const current = find(id);
-            if (!current || to < 0 || to >= current.trackIds.length) return;
+            if (
+                !current ||
+                from < 0 ||
+                from >= current.trackIds.length ||
+                to < 0 ||
+                to >= current.trackIds.length ||
+                from === to
+            )
+                return;
             const trackIds = [...current.trackIds];
             const [item] = trackIds.splice(from, 1);
             trackIds.splice(to, 0, item!);

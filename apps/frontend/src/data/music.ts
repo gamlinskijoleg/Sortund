@@ -22,7 +22,7 @@ import { computeContentHash } from "./file-signature";
 import { parseTrackName, TITLE_PARSER_VERSION } from "../library/title-parser";
 import { useLibraryStore } from "../store/useLibraryStore";
 import { useScanStore } from "../store/useScanStore";
-import { saveArtworkFromBase64 } from "@/utils/file-utils";
+import { deleteUnusedArtwork, saveArtworkFromBase64 } from "@/utils/file-utils";
 import { log } from "@/utils/logger";
 import { isInMusicFolder } from "../library/music-folder";
 import type { MusicTrack } from "./types";
@@ -228,6 +228,7 @@ export async function syncMusicLibrary(
             } else {
                 log.debug(`Deleting ${deletedIds.length} tracks...`);
                 await deleteTracksByIdAsync(deletedIds);
+                deleteUnusedArtwork(getCachedTracks().map((t) => t.artwork));
                 onProgress();
             }
         }

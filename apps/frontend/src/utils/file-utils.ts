@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from "expo-file-system";
+import { unusedCoverFiles } from "../library/cover-files";
 import { log } from "./logger";
 
 /**
@@ -25,5 +26,17 @@ export function saveArtworkFromBase64(base64WithPrefix: string, assetId?: string
     } catch (error) {
         log.warn("Failed to save base64 artwork string to file", error);
         return null;
+    }
+}
+
+/** Deletes track artwork files that none of `usedUris` points to. */
+export function deleteUnusedArtwork(usedUris: (string | undefined)[]) {
+    try {
+        const files = artworkDirectory()
+            .list()
+            .flatMap((entry) => (entry instanceof File ? [entry.uri] : []));
+        for (const uri of unusedCoverFiles(files, usedUris)) new File(uri).delete();
+    } catch (error) {
+        log.warn("Failed to clean up track artwork", error);
     }
 }

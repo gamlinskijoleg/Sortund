@@ -107,6 +107,7 @@ jest.mock("../../src/store/useLibraryStore", () => ({
 }));
 jest.mock("@/utils/file-utils", () => ({
     saveArtworkFromBase64: jest.fn(() => null),
+    deleteUnusedArtwork: jest.fn(),
 }));
 jest.mock("@/utils/logger", () => ({
     log: { debug: jest.fn(), warn: jest.fn(), error: jest.fn(), info: jest.fn() },

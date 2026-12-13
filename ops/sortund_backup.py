@@ -37,22 +37,26 @@ class BackupError(RuntimeError):
     pass
 
 
-def dump(target: Path) -> None:
+def dump(target: Path) -> Path:
     partial = target.with_suffix(".partial")
-    with partial.open("wb") as out:
-        partial.chmod(0o600)
-        result = subprocess.run(  # noqa: S603 - fixed argument list, no user input
-            [tool("docker"), "exec", CONTAINER, "sh", "-c", DUMP_CMD],
-            stdout=out,
-            stderr=subprocess.PIPE,
-            timeout=TIMEOUT_S,
-            check=False,
-        )
+    try:
+        with partial.open("wb") as out:
+            partial.chmod(0o600)
+            result = subprocess.run(  # noqa: S603 - fixed argument list, no user input
+                [tool("docker"), "exec", CONTAINER, "sh", "-c", DUMP_CMD],
+                stdout=out,
+                stderr=subprocess.PIPE,
+                timeout=TIMEOUT_S,
+                check=False,
+            )
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
     if result.returncode != 0 or partial.stat().st_size == 0:
         partial.unlink(missing_ok=True)
         message = f"pg_dump failed (exit {result.returncode}): {result.stderr.decode(errors='replace').strip()}"
         raise BackupError(message)
-    partial.rename(target)
+    return partial
 
 
 def verify(path: Path) -> int:
@@ -109,10 +113,14 @@ def main() -> int:
     BACKUP_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     target = BACKUP_DIR / f"{PREFIX}{stamp}{SUFFIX}"
+    partial: Path | None = None
     try:
-        dump(target)
-        tables = verify(target)
+        partial = dump(target)
+        tables = verify(partial)
+        partial.rename(target)
     except (BackupError, OSError, subprocess.SubprocessError) as e:
+        if partial is not None:
+            partial.unlink(missing_ok=True)
         sys.stderr.write(f"{stamp} backup FAILED: {e}\n")
         alert(f"Sortund: database backup failed\n{e}")
         return 1

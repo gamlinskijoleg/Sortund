@@ -75,8 +75,8 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
     },
 
     install: async () => {
-        const { release } = get();
-        if (!release) return;
+        const { release, status } = get();
+        if (!release || status === "downloading") return;
         set({ status: "downloading", progress: 0, error: null });
         try {
             const dir = new Directory(Paths.cache, "updates");
