@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
+    AppState,
     Keyboard,
     Modal,
     Platform,
@@ -884,9 +885,9 @@ function EqBar({ height, color }: { height: SharedValue<number>; color: string }
 }
 
 /**
- * Equaliser marking the track that is playing. The bars jump between heights a few times a
- * second (`equalizer-pattern.ts`) rather than animating every frame, which kept the whole window
- * redrawing at the screen's refresh rate.
+ * Equaliser marking the track that is playing. Steps at ~22 fps (`equalizer-pattern.ts`) along
+ * three smooth coprime waves using `SharedValue` updates only (0 React re-renders), isolated in a
+ * hardware layer on Android and paused automatically when hidden or backgrounded.
  */
 export function Equalizer({ paused, color }: { paused?: boolean; color?: string }) {
     const theme = useAppTheme();
@@ -895,6 +896,7 @@ export function Equalizer({ paused, color }: { paused?: boolean; color?: string 
     const first = useSharedValue(EQ_REST[0]);
     const second = useSharedValue(EQ_REST[1]);
     const third = useSharedValue(EQ_REST[2]);
+    const tickRef = useRef(0);
     useEffect(() => {
         const bars = [first, second, third];
         if (paused) {
@@ -903,16 +905,36 @@ export function Equalizer({ paused, color }: { paused?: boolean; color?: string 
             );
             return;
         }
-        let tick = 0;
-        const timer = setInterval(() => {
-            const heights = equalizerHeights(tick);
-            tick += 1;
-            bars.forEach((bar, i) => bar.set(heights[i] ?? EQ_HEIGHT));
-        }, EQ_STEP_MS);
-        return () => clearInterval(timer);
+        let timer: ReturnType<typeof setInterval> | null = null;
+        const start = () => {
+            if (timer !== null) return;
+            timer = setInterval(() => {
+                const heights = equalizerHeights(tickRef.current);
+                tickRef.current += 1;
+                bars.forEach((bar, i) => bar.set(heights[i] ?? EQ_HEIGHT));
+            }, EQ_STEP_MS);
+        };
+        const stop = () => {
+            if (timer === null) return;
+            clearInterval(timer);
+            timer = null;
+        };
+        if (AppState.currentState === "active") start();
+        const sub = AppState.addEventListener("change", (state) => {
+            if (state === "active") start();
+            else stop();
+        });
+        return () => {
+            stop();
+            sub.remove();
+        };
     }, [paused, first, second, third]);
     return (
-        <View style={styles.eq} accessibilityLabel={t("player.nowPlaying")}>
+        <View
+            renderToHardwareTextureAndroid
+            style={styles.eq}
+            accessibilityLabel={t("player.nowPlaying")}
+        >
             <EqBar height={first} color={c} />
             <EqBar height={second} color={c} />
             <EqBar height={third} color={c} />
