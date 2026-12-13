@@ -17,6 +17,7 @@ import { CorrectionsModule } from "./corrections/corrections.module";
 import { SyncModule } from "./sync/sync.module";
 import { AdminModule } from "./admin/admin.module";
 import { validateEnv } from "./config/env.validation";
+import { MIGRATIONS } from "./database/migrations";
 
 @Module({
     imports: [
@@ -34,8 +35,9 @@ import { validateEnv } from "./config/env.validation";
             useFactory: (config: ConfigService) => ({
                 type: "postgres",
                 url: config.getOrThrow<string>("DATABASE_URL"),
-                entities: [__dirname + "/**/*.entity{.ts,.js}"],
-                migrations: [__dirname + "/database/migrations/*{.ts,.js}"],
+                // Entities come from the modules' TypeOrmModule.forFeature() lists.
+                autoLoadEntities: true,
+                migrations: MIGRATIONS,
                 // Migrations run automatically on every startup — no manual step needed.
                 migrationsRun: true,
                 // Never auto-synchronize in any environment; always use migrations.

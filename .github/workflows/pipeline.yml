@@ -2,7 +2,7 @@ name: CI/CD
 
 # One pipeline for the whole monorepo:
 #
-#   changes ──┬─ ci (lint, types, tests, audit) ─────────────┬─ android-release  (GitHub Release)
+#   changes ──┬─ ci (lint, types, tests, e2e, audit) ────────┬─ android-release  (GitHub Release)
 #             ├─ android-build (APK, in parallel with ci) ───┘
 #             ├─ backend-build (image :sha) ─────────────────── backend-deploy   (needs ci)
 #             └─ worker-build  (image :sha) ─────────────────── worker-deploy    (needs ci)
@@ -70,6 +70,21 @@ jobs:
     ci:
         name: Lint, type-check, tests
         runs-on: ubuntu-latest
+        # Throwaway database for the backend end-to-end tests, same image as on the server.
+        services:
+            postgres:
+                image: postgres:17-alpine
+                env:
+                    POSTGRES_USER: sortund
+                    POSTGRES_PASSWORD: sortund
+                    POSTGRES_DB: sortund_e2e
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U sortund -d sortund_e2e"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
         steps:
             - uses: actions/checkout@v7
 
@@ -122,6 +137,17 @@ jobs:
 
             - name: Tests
               run: pnpm test
+
+            # The whole backend over HTTP against the Postgres service: migrations on startup, the
+            # public/admin port split, auth, validation. Test-only values, not secrets.
+            - name: Backend end-to-end tests
+              env:
+                  NODE_ENV: test
+                  DATABASE_URL: postgresql://sortund:sortund@localhost:5432/sortund_e2e
+                  JWT_SECRET: e2e-access-secret-at-least-32-characters-long
+                  JWT_REFRESH_SECRET: e2e-refresh-secret-at-least-32-characters-long
+                  ANALYSIS_PROCESSOR_ENABLED: "false"
+              run: pnpm --filter backend test:e2e
 
             # Known vulnerabilities in what the server runs: backend (high and critical fail) and the
             # worker's runtime dependencies (any finding fails). The report is on the run's summary page.

@@ -90,7 +90,9 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
 ## 5. Backend and AI worker rules
 
 - Backend: `synchronize` is off. Every entity change needs a new migration in
-  `apps/backend/src/database/migrations/` (they run automatically on startup).
+  `apps/backend/src/database/migrations/`, added to `MIGRATIONS` in `src/database/migrations.ts`
+  (they run automatically on startup; a unit test fails if a file is not listed). Entities are
+  registered through `TypeOrmModule.forFeature()` (`autoLoadEntities`), not a file glob.
 - New backend env variables: add to `src/config/env.validation.ts`, `apps/backend/.env.example`
   **and** to `~/sortund/backend.env` on the server (otherwise the deployed container fails validation).
   Same for the worker: `app/core/settings.py`, `.env.example`, `~/sortund/worker.env`.
@@ -113,13 +115,17 @@ Single workflow `.github/workflows/pipeline.yml` (push to `main`; PRs run only `
 
 | Push to `main` touching                                      | Jobs                                 | Result                                                                                       |
 | ------------------------------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------- |
-| anything                                                     | `ci`                                 | lint (ESLint, ruff), `black --check`, type-check, tests, dependency audit                    |
+| anything                                                     | `ci`                                 | lint (ESLint, ruff), `black --check`, type-check, tests, backend e2e, dependency audit       |
 | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | `android-build` -> `android-release` | Signed APK -> GitHub Releases `android-vX.Y.Z` (in-app updater picks it up), APK size report |
 | `apps/backend/**`, `packages/**`, backend deps in lockfile   | `backend-build` -> `backend-deploy`  | Image `:<sha>` -> `sortund-backend` on the server, health-checked                            |
 | `apps/ai-worker/**`                                          | `worker-build` -> `worker-deploy`    | Image `:<sha>` -> `ai-worker` on the server, health-checked                                  |
 
 - Release/deploy jobs `need: ci` - a red CI means no APK release and no deploy (the APK is still
   attached to the run as an artifact). Change detection: `.github/scripts/detect-changes.py`.
+- `ci` runs the backend e2e tests (`pnpm --filter backend test:e2e`) against a `postgres:17-alpine`
+  service container with test-only env values set in the workflow. They boot the real app through
+  `configureAndListen` (`src/app.setup.ts`, shared with `main.ts`), so HTTP setup belongs there, not in
+  `main.ts`. Locally: a throwaway Postgres container plus the same env variables as the workflow step.
 - `ci` also runs ruff/Black on `ops/` and `.github/scripts/` (Python there follows the worker's rules) and
   `.github/scripts/audit-deps.py`: backend `pnpm audit --prod` (high/critical fail) and pip-audit of the
   worker's runtime deps (any finding fails). Fix by updating the dependency; accept an advisory without a
