@@ -24,7 +24,7 @@ export const envSchema = z
         JWT_REFRESH_SECRET: z
             .string({ error: "JWT_REFRESH_SECRET is required" })
             .min(32, "JWT_REFRESH_SECRET must be at least 32 characters long"),
-        JWT_REFRESH_EXPIRES_IN: z.string().regex(DURATION_PATTERN).default("7d"),
+        JWT_REFRESH_EXPIRES_IN: z.string().regex(DURATION_PATTERN).default("90d"),
 
         // ── AI worker ────────────────────────────────────────────────────────────
         AI_WORKER_URL: z.url().default("http://localhost:8000"),
