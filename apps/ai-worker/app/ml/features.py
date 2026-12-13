@@ -97,11 +97,18 @@ def _decode_with_av(path: str, max_seconds: float) -> tuple[np.ndarray, int]:
     """
     chunks: list[np.ndarray] = []
     with av.open(path) as container:
+        if not container.streams.audio:
+            msg = "Container has no audio stream"
+            raise ValueError(msg)
         stream = container.streams.audio[0]
         rate = stream.rate
+        if not rate or rate <= 0:
+            msg = "Audio stream has an invalid sample rate"
+            raise ValueError(msg)
         limit = int(max_seconds * rate)
+        layout_name = stream.layout.name if stream.layout else "mono"
         # Planar keeps the channels apart, so they can be averaged like librosa.to_mono.
-        resampler = av.AudioResampler(format="s16p", layout=stream.layout.name, rate=rate)
+        resampler = av.AudioResampler(format="s16p", layout=layout_name, rate=rate)
         decoded = 0
         for frame in container.decode(stream):
             for out in resampler.resample(frame):
@@ -124,7 +131,19 @@ def load_audio(path: str, max_seconds: float = MAX_ANALYSIS_SECONDS) -> np.ndarr
         y, rate = _decode_with_av(path, max_seconds)
         y = librosa.resample(y, orig_sr=rate, target_sr=SAMPLE_RATE) if rate != SAMPLE_RATE else y
     else:
-        y, _ = librosa.load(path, sr=SAMPLE_RATE, mono=True, duration=max_seconds)
+        try:
+            y, _ = librosa.load(path, sr=SAMPLE_RATE, mono=True, duration=max_seconds)
+        except librosa.ParameterError:
+            # Float WAVs may contain non-finite samples that librosa rejects before returning.
+            info = sf.info(path)
+            frames = int(max_seconds * info.samplerate) if info.samplerate else -1
+            raw, rate = sf.read(path, frames=frames, dtype="float32", always_2d=False)
+            raw = np.nan_to_num(raw, nan=0.0, posinf=0.0, neginf=0.0)
+            y = raw.mean(axis=1) if raw.ndim > 1 else raw
+            if rate and rate != SAMPLE_RATE:
+                y = librosa.resample(y, orig_sr=rate, target_sr=SAMPLE_RATE)
+    if not np.isfinite(y).all():
+        y = np.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0)
     return y.astype(np.float32)
 
 
@@ -163,7 +182,7 @@ def log_mel_fbank(waveform: np.ndarray) -> np.ndarray:
 
 def ast_input_from_waveform(waveform: np.ndarray) -> np.ndarray:
     """Builds the normalised log-mel fbank (1024 x 128) the AST model expects."""
-    fbank = log_mel_fbank(np.squeeze(waveform))
+    fbank = log_mel_fbank(np.asarray(waveform, dtype=np.float32).reshape(-1))
     n_frames = fbank.shape[0]
     if n_frames < AST_MAX_FRAMES:
         fbank = np.pad(fbank, ((0, AST_MAX_FRAMES - n_frames), (0, 0)))

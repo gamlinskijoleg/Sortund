@@ -1,5 +1,10 @@
+import base64
+import io
+import tempfile
+from pathlib import Path
 from unittest.mock import AsyncMock
 
+import av
 import numpy as np
 import pytest
 
@@ -28,6 +33,12 @@ def test_health_check(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "message": "Sortund AI Worker is healthy."}
+
+
+def test_health_check_returns_503_when_models_not_loaded(client, mocker):
+    mocker.patch("app.main.models_ready", return_value=False)
+    response = client.get("/health")
+    assert response.status_code == 503
 
 
 def test_analyze_track_invalid_format(client, sample_audio_content):
@@ -84,9 +95,34 @@ def test_analyze_track_reuses_recognition(client, sample_audio_content, mocker):
 
 def test_analyze_track_missing_genre_model(client, sample_audio_content, mocker):
     mocker.patch("app.main.execute_analysis_pipeline", new_callable=AsyncMock, side_effect=GenreModelMissingError("v9"))
+    tmp_dir = Path(tempfile.gettempdir())
+    before = set(tmp_dir.glob("tmp*.mp3"))
     response = client.post("/v1/analyze-track", files={"file": ("a.mp3", sample_audio_content, "audio/mpeg")})
     assert response.status_code == 409
     assert response.json()["detail"] == "genre_model_missing:v9"
+    assert set(tmp_dir.glob("tmp*.mp3")) - before == set()
+
+
+def test_analyze_track_invalid_recognition_json_returns_422_without_leaking_temp(client, sample_audio_content):
+    tmp_dir = Path(tempfile.gettempdir())
+    before = set(tmp_dir.glob("tmp*.mp3"))
+    response = client.post(
+        "/v1/analyze-track",
+        files={"file": ("a.mp3", sample_audio_content, "audio/mpeg")},
+        data={"recognition": "{not-valid-json"},
+    )
+    assert response.status_code == 422
+    assert set(tmp_dir.glob("tmp*.mp3")) - before == set()
+
+
+def test_fingerprint_corrupt_audio_returns_422(client, sample_audio_content, mocker):
+    mocker.patch(
+        "app.main.fingerprint_track",
+        new_callable=AsyncMock,
+        side_effect=av.InvalidDataError(1, "invalid"),
+    )
+    response = client.post("/v1/fingerprint", files={"file": ("bad.mp3", sample_audio_content, "audio/mpeg")})
+    assert response.status_code == 422
 
 
 def test_analyze_track_internal_error(client, sample_audio_content, mocker):
@@ -155,19 +191,27 @@ def test_genre_model_train_upload_and_list(client, tmp_registry):
 
 
 def test_genre_model_rejects_bad_version_name(client, tmp_registry):
-    response = client.post("/v1/genre-models/train", json={"version": "../evil", "samples": []})
-    assert response.status_code == 400
+    assert client.post("/v1/genre-models/train", json={"version": "../evil", "samples": []}).status_code == 400
+    assert client.post("/v1/genre-models/train", json={"version": "base_dataset", "samples": []}).status_code == 400
+    buf = io.BytesIO()
+    np.savez_compressed(buf, labels=np.array(["rock"]))
+    bad_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    assert client.put("/v1/genre-models/base_dataset", json={"weights_b64": bad_b64}).status_code == 400
+    assert client.put("/v1/genre-models/v9", json={"weights_b64": bad_b64}).status_code == 400
 
 
 @pytest.mark.asyncio
 async def test_lifespan_loads_models_and_closes_clients(mocker):
     mock_load = mocker.patch("app.main.load_onnx_models")
-    mock_close = mocker.patch("app.main.TheAudioDBClient.close", new_callable=AsyncMock)
+    mock_close_adb = mocker.patch("app.main.TheAudioDBClient.close", new_callable=AsyncMock)
+    mock_close_shazam = mocker.patch("app.main.close_shazam", new_callable=AsyncMock)
 
     async with lifespan(app):
         mock_load.assert_called_once()
-        mock_close.assert_not_called()
-    mock_close.assert_called_once()
+        mock_close_adb.assert_not_called()
+        mock_close_shazam.assert_not_called()
+    mock_close_adb.assert_called_once()
+    mock_close_shazam.assert_called_once()
 
 
 def test_cleanup_temp_file_exception(mocker):

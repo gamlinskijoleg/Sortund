@@ -71,3 +71,23 @@ async def test_fetch_release_year_success(mocker):
 async def test_fetch_release_year_unknown_artist():
     year = await fetch_release_year_from_musicbrainz("Unknown Artist", "Title")
     assert year is None
+
+
+@pytest.mark.asyncio
+async def test_musicbrainz_ignores_zero_year_and_escapes_quotes(mocker):
+    captured = {}
+
+    def fake_search(*, query, limit):
+        captured["query"] = query
+        captured["limit"] = limit
+        return {
+            "recording-list": [
+                {"release-list": [{"date": "0000"}, {"date": "2019-05-01"}]},
+            ]
+        }
+
+    mocker.patch("musicbrainzngs.search_recordings", side_effect=fake_search)
+    year = await fetch_release_year_from_musicbrainz('"Weird Al" Yankovic', '"Heroes"')
+    assert year == 2019
+    assert r"\"Weird Al\"" in captured["query"]
+    assert r"\"Heroes\"" in captured["query"]

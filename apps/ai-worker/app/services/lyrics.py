@@ -102,10 +102,43 @@ def _item_lyrics(item: dict) -> LrclibLyrics | None:
     return None
 
 
-def pick_lrclib(results: LrclibResults | None, artist: str, *, require_artist: bool) -> LrclibLyrics | None:
+def _script_class(text: str) -> str:
+    """Coarse Unicode script tag (latin / cyrillic / other) so cross-script titles stay allowed."""
+    latin = sum("a" <= ch <= "z" for ch in text.casefold())
+    cyrillic = sum("\u0400" <= ch <= "\u04ff" for ch in text)
+    if latin >= cyrillic and latin > 0:
+        return "latin"
+    if cyrillic > 0:
+        return "cyrillic"
+    return "other"
+
+
+def _same_title(wanted: str, found: str) -> bool:
+    """Matches titles in the same script by substring or word overlap; allows cross-script aliases."""
+    w_norm, f_norm = _norm(wanted), _norm(found)
+    if not w_norm or not f_norm:
+        return False
+    if w_norm in f_norm or f_norm in w_norm:
+        return True
+    if _script_class(wanted) != _script_class(found):
+        return True
+    w_words = {w for w in re.findall(r"[^\W_]+", wanted.casefold()) if len(w) > 1}
+    f_words = {w for w in re.findall(r"[^\W_]+", found.casefold()) if len(w) > 1}
+    return bool(w_words & f_words)
+
+
+def pick_lrclib(
+    results: LrclibResults | None,
+    artist: str,
+    *,
+    require_artist: bool,
+    title: str = "",
+) -> LrclibLyrics | None:
     """First usable LRCLIB result: plain text plus the time-synced version when it exists."""
     for item in results or []:
         if require_artist and not _same_artist(artist, item.get("artistName") or ""):
+            continue
+        if require_artist and title and not _same_title(title, item.get("trackName") or ""):
             continue
         found = _item_lyrics(item)
         if found is not None:
@@ -138,7 +171,7 @@ async def fetch_lyrics_lrclib(artist: str, title: str) -> LrclibLyrics | None:
             found = pick_lrclib(results, artist, require_artist=False)
             if found is None:
                 results = await _lrclib_search(session, {"q": f"{artist} {title}"})
-                found = pick_lrclib(results, artist, require_artist=True)
+                found = pick_lrclib(results, artist, require_artist=True, title=title)
     except (aiohttp.ClientError, TimeoutError, ValueError) as e:
         logger.warning("LRCLIB lookup failed: %s", e)
         return None
@@ -201,6 +234,8 @@ async def get_lyrics(artist: str, title: str, y: np.ndarray, *, has_vocals: bool
         return LyricsResult(None, None, None, 0.0)
 
     found = await fetch_lyrics_lrclib(artist, title)
+    if found is not None and not found.text:
+        return LyricsResult(None, None, None, 0.0)
     text = found.text if found else None
     synced = found.synced if found else None
     if text:
@@ -209,11 +244,11 @@ async def get_lyrics(artist: str, title: str, y: np.ndarray, *, has_vocals: bool
             return LyricsResult(text, "lrclib", language, confidence, synced)
 
     transcript, whisper_lang, whisper_conf = await asyncio.to_thread(transcribe_vocals, y)
-    if text:
-        # Lyrics found, but text language detection failed — rely on Whisper's language only.
-        return LyricsResult(text, "lrclib", whisper_lang, whisper_conf, synced)
     # Whisper's audio-based language identification is far more reliable than text detection on a
     # short, noisy transcript, so it is used as is — but only when it is reasonably confident.
     if whisper_conf < MIN_WHISPER_LANGUAGE_CONFIDENCE:
         whisper_lang, whisper_conf = None, 0.0
+    if text:
+        # Lyrics found, but text language detection failed — rely on Whisper's language only.
+        return LyricsResult(text, "lrclib", whisper_lang, whisper_conf, synced)
     return LyricsResult(transcript, "whisper" if transcript else None, whisper_lang, whisper_conf)

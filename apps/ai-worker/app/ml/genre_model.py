@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import threading
+import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -26,9 +27,10 @@ from app.ml.features import FEATURE_SIZE
 logger = logging.getLogger("sortund-ai-pipeline")
 
 BASE_DATASET_FILE = "base_dataset.npz"
+BASE_DATASET_STEM = Path(BASE_DATASET_FILE).stem
 TEST_FRACTION = 0.2
 SPLIT_SEED = 42
-VERSION_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 # Feature columns with a smaller standard deviation are left unscaled (constant columns).
 MIN_FEATURE_STD = 1e-8
 
@@ -80,19 +82,40 @@ class GenreModel:
 
     @classmethod
     def from_bytes(cls, version: str, data: bytes) -> GenreModel:
-        with np.load(io.BytesIO(data), allow_pickle=False) as npz:
-            return cls(
-                version=version,
-                labels=[str(label) for label in npz["labels"]],
-                mean=npz["mean"].astype(np.float64),
-                scale=npz["scale"].astype(np.float64),
-                coef=npz["coef"].astype(np.float64),
-                intercept=npz["intercept"].astype(np.float64),
-            )
+        try:
+            with np.load(io.BytesIO(data), allow_pickle=False) as npz:
+                labels = [str(label) for label in npz["labels"]]
+                mean = npz["mean"].astype(np.float64)
+                scale = npz["scale"].astype(np.float64)
+                coef = npz["coef"].astype(np.float64)
+                intercept = npz["intercept"].astype(np.float64)
+        except (KeyError, zipfile.BadZipFile, EOFError, OSError) as e:
+            msg = f"Invalid genre model archive: {e}"
+            raise ValueError(msg) from e
+
+        if not labels:
+            msg = "Genre model must have at least one label."
+            raise ValueError(msg)
+        if mean.ndim != 1 or mean.size == 0 or scale.shape != mean.shape:
+            msg = "Genre model mean/scale must be matching non-empty 1-D arrays."
+            raise ValueError(msg)
+        if coef.shape != (len(labels), mean.size) or intercept.shape != (len(labels),):
+            msg = "Genre model weight dimensions do not match labels/features."
+            raise ValueError(msg)
+        if not (
+            np.isfinite(mean).all()
+            and np.isfinite(scale).all()
+            and np.isfinite(coef).all()
+            and np.isfinite(intercept).all()
+            and (scale > 0).all()
+        ):
+            msg = "Genre model weights must be finite with positive scale."
+            raise ValueError(msg)
+        return cls(version=version, labels=labels, mean=mean, scale=scale, coef=coef, intercept=intercept)
 
 
 def _validate_version(version: str) -> str:
-    if not VERSION_PATTERN.match(version):
+    if not VERSION_PATTERN.match(version) or version == BASE_DATASET_STEM:
         raise InvalidModelVersionError(version)
     return version
 

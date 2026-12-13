@@ -15,8 +15,8 @@ class TheAudioDBClient:
 
     @classmethod
     def get_session(cls) -> aiohttp.ClientSession:
-        if cls.session is None:
-            cls.session = aiohttp.ClientSession()
+        if cls.session is None or cls.session.closed:
+            cls.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10))
         return cls.session
 
     @classmethod

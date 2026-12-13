@@ -184,7 +184,9 @@ async def execute_analysis_pipeline(
 
     mood_scores = audio_mood_scores(probs, dsp.bpm, dsp.rms_mean)
     themes = []
-    if lyrics.text:
+    # The bundled zero-shot NLI model (BART-large-MNLI) is English-only; running it on Cyrillic
+    # lyrics truncates at ~220 chars and injects noisy moods/themes.
+    if lyrics.text and lyrics.language == "en":
         snippet = lyrics.text[:1200]
         text_moods = await asyncio.to_thread(zero_shot_single_label, snippet, MOOD_TEXT_HYPOTHESES, "This song is {}.")
         mood_scores = combine_scores(mood_scores, text_moods, 0.6)

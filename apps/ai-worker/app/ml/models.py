@@ -38,12 +38,19 @@ _models = _LoadedModels()
 # Index of the "contradiction" and "entailment" logits of the MNLI head.
 _CONTRADICTION = 0
 _ENTAILMENT = 2
-# Lower bound for probabilities before taking the log (avoids log(0)).
-_MIN_PROBABILITY = 1e-6
 _VERSION_SUFFIX_RE = re.compile(
     r"[\(\[][^\)\]]*(?:version|remix|edit|mix|master|feat|ft)[^\)\]]*[\)\]]",
     flags=re.IGNORECASE,
 )
+
+
+class ModelNotReadyError(RuntimeError):
+    """Raised when a required ONNX model failed to load."""
+
+
+def models_ready() -> bool:
+    """True when both ONNX models and the NLI tokenizer are loaded and ready to serve."""
+    return _models.audio_session is not None and _models.text_session is not None and _models.text_tokenizer is not None
 
 
 def _model_dir() -> Path | None:
@@ -90,10 +97,10 @@ def load_onnx_models() -> None:
     text_path = model_dir / TEXT_MODEL_FILE
     if text_path.exists():
         try:
-            _models.text_session = ort.InferenceSession(
-                str(text_path), sess_options=opts, providers=["CPUExecutionProvider"]
-            )
-            _models.text_tokenizer = load_tokenizer(text_path.parent / TOKENIZER_FILE)
+            tokenizer = load_tokenizer(text_path.parent / TOKENIZER_FILE)
+            session = ort.InferenceSession(str(text_path), sess_options=opts, providers=["CPUExecutionProvider"])
+            _models.text_tokenizer = tokenizer
+            _models.text_session = session
             logger.info("Text zero-shot ONNX successfully loaded.")
         except Exception:
             logger.exception("Error initializing text model")
@@ -111,8 +118,11 @@ def load_onnx_models() -> None:
 
 def audioset_probabilities(y: np.ndarray) -> np.ndarray:
     """AudioSet class probabilities averaged over up to three 10-second windows of ``y``."""
-    if _models.audio_session is None or y.size == 0:
+    if y.size == 0:
         return np.zeros(NUM_AUDIOSET_CLASSES, dtype=np.float32)
+    if _models.audio_session is None:
+        msg = "Audio AST ONNX model is not loaded."
+        raise ModelNotReadyError(msg)
     batch = np.stack([ast_input_from_waveform(w) for w in split_ast_windows(y)])
     outputs: Any = _models.audio_session.run(None, {"input_values": batch})
     logits = np.asarray(outputs[0], dtype=np.float32)
@@ -123,15 +133,14 @@ def clean_text_for_zero_shot(text: str) -> str:
     return " ".join(_VERSION_SUFFIX_RE.sub("", text).split()).strip()
 
 
-def zero_shot(
+def _nli_logits(
     premise: str,
     hypotheses: dict[str, str],
-    template: str = "This music is {}.",
-) -> dict[str, float]:
-    """Multi-label zero-shot classification: entailment probability (0..1) for every hypothesis."""
+    template: str,
+) -> tuple[list[str], np.ndarray] | None:
     session, tokenizer = _models.text_session, _models.text_tokenizer
     if session is None or tokenizer is None or not premise.strip() or not hypotheses:
-        return {}
+        return None
 
     labels = list(hypotheses.keys())
     try:
@@ -142,29 +151,38 @@ def zero_shot(
         }
         outputs: Any = session.run(None, feed)
         logits = np.asarray(outputs[0], dtype=np.float64)
-        pair = logits[:, [_CONTRADICTION, _ENTAILMENT]]
-        pair -= pair.max(axis=1, keepdims=True)
-        probs = np.exp(pair)
-        probs /= probs.sum(axis=1, keepdims=True)
     except Exception:
         logger.exception("Zero-shot text classification failure")
+        return None
+    return labels, logits
+
+
+def zero_shot(
+    premise: str,
+    hypotheses: dict[str, str],
+    template: str = "This music is {}.",
+) -> dict[str, float]:
+    """Multi-label zero-shot classification: entailment probability (0..1) for every hypothesis."""
+    result = _nli_logits(premise, hypotheses, template)
+    if result is None:
         return {}
+    labels, logits = result
+    pair = logits[:, [_CONTRADICTION, _ENTAILMENT]]
+    pair -= pair.max(axis=1, keepdims=True)
+    probs = np.exp(pair)
+    probs /= probs.sum(axis=1, keepdims=True)
     return {label: float(probs[i, 1]) for i, label in enumerate(labels)}
 
 
 def zero_shot_single_label(
     premise: str, hypotheses: dict[str, str], template: str = "This music is {}."
 ) -> dict[str, float]:
-    """Single-label variant: entailment logits normalised with softmax across all hypotheses."""
-    multi = zero_shot(premise, hypotheses, template)
-    if not multi:
+    """Single-label variant: raw entailment logits normalised with softmax across all hypotheses."""
+    result = _nli_logits(premise, hypotheses, template)
+    if result is None:
         return {}
-    values = np.asarray(list(multi.values()))
-    logits = np.log(np.clip(values, _MIN_PROBABILITY, 1.0))
-    exp = np.exp(logits - logits.max())
+    labels, logits = result
+    entailment = logits[:, _ENTAILMENT]
+    exp = np.exp(entailment - entailment.max())
     exp /= exp.sum()
-    return {label: float(p) for label, p in zip(multi.keys(), exp, strict=True)}
-
-
-def top_labels(probs: dict[str, float], limit: int) -> list[str]:
-    return [k for k, _ in sorted(probs.items(), key=lambda kv: kv[1], reverse=True)[:limit]]
+    return {label: float(p) for label, p in zip(labels, exp, strict=True)}

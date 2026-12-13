@@ -1,17 +1,28 @@
 import asyncio
 import logging
 
+from aiohttp_retry import ExponentialRetry
 from shazamio import Shazam
+from shazamio.client import HTTPClient
 
 from app.core.utils import UNKNOWN_ARTIST
 from app.ml.features import needs_av, wav_bytes_via_av
 from app.schemas.analysis import Recognition
 
 logger = logging.getLogger("sortund-ai-pipeline")
-shazam_client = Shazam()
+SHAZAM_TIMEOUT_SECONDS = 15.0
+shazam_client = Shazam(
+    http_client=HTTPClient(
+        retry_options=ExponentialRetry(attempts=3, max_timeout=5.0, statuses={500, 502, 503, 504, 429})
+    )
+)
 
 # Longest audio handed to Shazam after our own decoding (the uploads are fragments or whole tracks).
 MAX_DECODED_SECONDS = 600.0
+
+
+async def close_shazam() -> None:
+    await shazam_client.http_client.close()
 
 
 async def _signature_source(file_path: str) -> str | bytes:
@@ -28,7 +39,8 @@ async def _signature_source(file_path: str) -> str | bytes:
 async def recognize_via_shazam_local(file_path: str) -> Recognition | None:
     """Recognises the track by its acoustic fingerprint via the Shazam API."""
     try:
-        out = await shazam_client.recognize(await _signature_source(file_path))
+        source = await _signature_source(file_path)
+        out = await asyncio.wait_for(shazam_client.recognize(source), timeout=SHAZAM_TIMEOUT_SECONDS)
         track = out.get("track") if out else None
         if track:
             return Recognition(

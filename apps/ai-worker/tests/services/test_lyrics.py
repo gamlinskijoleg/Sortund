@@ -103,3 +103,38 @@ def test_synced_lyrics_kept_next_to_plain_text():
     assert found.synced == "[00:12.30] Far away"
     # Text without timestamps is not a synced version.
     assert lyrics.pick_lrclib([{"plainLyrics": "x", "syncedLyrics": "x"}], "", require_artist=False).synced is None
+
+
+@pytest.mark.asyncio
+async def test_lrclib_instrumental_skips_whisper(mocker):
+    mocker.patch(
+        "app.services.lyrics.fetch_lyrics_lrclib", new_callable=AsyncMock, return_value=lyrics.LrclibLyrics("")
+    )
+    whisper = mocker.patch("app.services.lyrics.transcribe_vocals")
+    result = await get_lyrics("Artist", "Track", np.zeros(16000, np.float32), has_vocals=True)
+    assert result.text is None
+    assert result.source is None
+    whisper.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_short_lrclib_text_respects_whisper_language_confidence(mocker):
+    mocker.patch(
+        "app.services.lyrics.fetch_lyrics_lrclib",
+        new_callable=AsyncMock,
+        return_value=lyrics.LrclibLyrics("La la la"),
+    )
+    mocker.patch("app.services.lyrics.transcribe_vocals", return_value=(None, "ja", 0.2))
+    result = await get_lyrics("Artist", "Short", np.zeros(16000, np.float32), has_vocals=True)
+    assert result.text == "La la la"
+    assert result.source == "lrclib"
+    assert result.language is None
+    assert result.language_confidence == 0.0
+
+
+def test_pick_lrclib_rejects_unrelated_same_script_title():
+    results = [{"artistName": "Okean Elzy", "trackName": "Completely Different Song", "plainLyrics": "Wrong lyrics"}]
+    assert lyrics.pick_lrclib(results, "Okean Elzy", require_artist=True, title="Obiymy") is None
+    # Cross-script transliteration (Latin vs Japanese) still allowed
+    jp = [{"artistName": "Ado", "trackName": "シャルル", "plainLyrics": "ok"}]
+    assert lyrics.pick_lrclib(jp, "Ado", require_artist=True, title="Charles").text == "ok"

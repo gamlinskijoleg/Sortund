@@ -1,6 +1,6 @@
 """Groupings of AudioSet classes and label vocabularies used to turn raw model output into tags.
 
-AudioSet indices refer to the 527 outputs of the AST audio tagger (see ``AUDIO_LABELS`` in constants.py).
+AudioSet indices refer to the 527 outputs of the AST audio tagger.
 """
 
 # ── Instruments ─────────────────────────────────────────────────────────────
@@ -63,8 +63,6 @@ FEMALE_SPEECH_INDEX = 2
 SPEECH_INDEX = 0
 # Quiet genres that count as evidence of a calm mood.
 CALM_GENRE_INDICES: tuple[int, ...] = (246, 253, 271)  # Ambient, New-age, Lullaby
-
-VOCAL_LABELS: tuple[str, ...] = ("male", "female", "rap", "instrumental")
 
 # ── Mood ────────────────────────────────────────────────────────────────────
 # AudioSet "music mood" classes mapped onto the app's mood vocabulary.

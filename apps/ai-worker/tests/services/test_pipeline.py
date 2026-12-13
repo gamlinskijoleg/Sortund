@@ -169,3 +169,31 @@ async def test_without_a_hint_the_file_name_is_the_title(mocker):
     assert yt.await_args.args[:2] == ("Unknown Artist", "Up Jumped the Devil")
     assert yt.await_args.kwargs == {"may_replace": True}
     assert (meta.artist, meta.source) == ("Nick Cave", "File name + YouTube Music")
+
+
+@pytest.mark.asyncio
+async def test_pipeline_skips_english_nli_for_ukrainian_lyrics(registry, audio, mocker):
+    mocker.patch(
+        "app.services.pipeline.fetch_and_validate_youtube_metadata",
+        new_callable=AsyncMock,
+        return_value=YTMetadata(title="Обійми", artist="Океан Ельзи"),
+    )
+    mocker.patch("app.services.pipeline.resolve_year", new_callable=AsyncMock, return_value=(2013, "MusicBrainz"))
+    mocker.patch(
+        "app.services.pipeline.get_lyrics",
+        new_callable=AsyncMock,
+        return_value=LyricsResult("Коли настане день закінчиться війна", "lrclib", "uk", 0.99),
+    )
+    zs_single = mocker.patch("app.services.pipeline.zero_shot_single_label", return_value={})
+    zs_multi = mocker.patch("app.services.pipeline.zero_shot", return_value={"war": 0.9})
+
+    recognition = Recognition(artist="Океан Ельзи", title="Обійми", shazam_key="99")
+    result = await execute_analysis_pipeline(
+        "t.mp3", "file.mp3", AnalysisOptions(recognition=recognition, skip_recognition=True)
+    )
+
+    assert result.language == "uk"
+    assert result.themes == []
+    # zero_shot_single_label may be called once for genre (artist - title), NOT for lyrics mood
+    assert zs_multi.call_count == 0
+    assert all("This song is {}." not in str(c) for c in zs_single.call_args_list)
