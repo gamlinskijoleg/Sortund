@@ -16,7 +16,7 @@ Everything runs from Git Bash. Scripts live next to this file in `scripts/`; log
   `hw.keyboard = no` in its `config.ini` on purpose so the on-screen keyboard shows (bottom-sheet tests).
 - Dev client `com.sortund.dev` (activity `com.sortund.MainActivity`) is installed on the AVD. It only
   needs Metro, so JS/TS changes need no rebuild. A new native module needs
-  `npx expo run:android` from `apps/frontend` (slow; tell the user first).
+  `pnpm exec expo run:android` from `apps/frontend` (slow; tell the user first).
 - Test music on the device: `/sdcard/Music/Test`, `/sdcard/Music/Sortund` (copies of `D:/Sortund/temp/*.mp3`).
   After pushing new files run
   `adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/...`.

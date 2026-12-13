@@ -28,15 +28,15 @@ if [ $FULL = 1 ]; then
     curl -s -o /dev/null http://127.0.0.1:8000/health ||
         (cd "$ROOT/apps/ai-worker" && ENABLE_WHISPER=false nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 >"$OUT/worker.log" 2>&1 &) >/dev/null 2>&1 </dev/null
     curl -s -o /dev/null http://127.0.0.1:3000/ ||
-        (cd "$ROOT/apps/backend" && nohup npx nest start >"$OUT/backend.log" 2>&1 &) >/dev/null 2>&1 </dev/null
+        (cd "$ROOT/apps/backend" && nohup pnpm exec nest start >"$OUT/backend.log" 2>&1 &) >/dev/null 2>&1 </dev/null
 fi
 
 if ! curl -s -m 3 -o /dev/null http://127.0.0.1:8081/status; then
     echo "starting Metro…"
     if [ $FULL = 1 ]; then
-        (cd "$ROOT/apps/frontend" && CI=1 EXPO_PUBLIC_API_URL=http://localhost:3000 nohup npx expo start --dev-client --port 8081 >"$OUT/metro.log" 2>&1 &) >/dev/null 2>&1 </dev/null
+        (cd "$ROOT/apps/frontend" && CI=1 EXPO_PUBLIC_API_URL=http://localhost:3000 nohup pnpm exec expo start --dev-client --port 8081 >"$OUT/metro.log" 2>&1 &) >/dev/null 2>&1 </dev/null
     else
-        (cd "$ROOT/apps/frontend" && CI=1 nohup npx expo start --dev-client --port 8081 >"$OUT/metro.log" 2>&1 &) >/dev/null 2>&1 </dev/null
+        (cd "$ROOT/apps/frontend" && CI=1 nohup pnpm exec expo start --dev-client --port 8081 >"$OUT/metro.log" 2>&1 &) >/dev/null 2>&1 </dev/null
     fi
 fi
 
