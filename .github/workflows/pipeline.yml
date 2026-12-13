@@ -170,8 +170,26 @@ jobs:
         concurrency:
             group: android-build
             cancel-in-progress: true
+        permissions:
+            contents: read
+            actions: write # replace the previous build cache entries
         outputs:
             version: ${{ steps.version.outputs.name }}
+        # Most of the build is C++ compilation of native modules (Reanimated, Worklets, Expo
+        # modules...); ccache keeps the compiled objects between runs. Gradle installs the NDK on
+        # every run, so the compiler is a new file each time: compare it by content, not by
+        # modification time (ccache's default, which made every lookup miss).
+        env:
+            CCACHE_DIR: ${{ github.workspace }}/.ccache
+            CCACHE_MAXSIZE: 2G
+            CCACHE_COMPILERCHECK: content
+            # Absolute paths differ only by checkout dir; let ccache treat them as equal.
+            CCACHE_BASEDIR: ${{ github.workspace }}
+            CCACHE_NOHASHDIR: "true"
+            CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros,file_macro
+            # Picked up by CMake (>= 3.17) for every native module.
+            CMAKE_C_COMPILER_LAUNCHER: ccache
+            CMAKE_CXX_COMPILER_LAUNCHER: ccache
         steps:
             - uses: actions/checkout@v7
 
@@ -202,23 +220,37 @@ jobs:
                   distribution: temurin
                   java-version: "17"
 
-            - name: Setup Gradle (with cache)
+            # The Gradle User Home (dependencies and the local build cache) and ccache are saved
+            # by the steps after the build, as one entry each that every run replaces. setup-gradle's
+            # own caches do not fit: "enhanced" is a closed-source service with its own terms of use,
+            # and "basic" keys the entry by the build files only, so it is written once and never
+            # updated (the build cache inside it stays as old as the first run).
+            - name: Setup Gradle
               uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-              # The default ("enhanced") cache is a closed-source service with its own terms of use;
-              # "basic" is the open-source cache on top of the GitHub Actions cache.
               with:
-                  cache-provider: basic
+                  cache-provider: external
+
+            - name: Restore Gradle caches
+              uses: actions/cache/restore@v6
+              with:
+                  path: |
+                      ~/.gradle/caches
+                      ~/.gradle/wrapper
+                  key: android-gradle-${{ github.run_id }}
+                  restore-keys: android-gradle-
+
+            - name: Install ccache
+              run: sudo apt-get install -y --no-install-recommends ccache
+
+            - name: Restore ccache
+              uses: actions/cache/restore@v6
+              with:
+                  path: .ccache
+                  key: android-ccache-${{ github.run_id }}
+                  restore-keys: android-ccache-
 
             - name: Install dependencies
               run: pnpm install --frozen-lockfile
-
-            # Most of the build time is C++ compilation of native modules (Reanimated, Worklets,
-            # gesture handler, Expo modules…). ccache keeps compiled objects between runs.
-            - name: Setup ccache
-              uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
-              with:
-                  key: android-arm64
-                  max-size: 2G
 
             # android/ is not committed (Continuous Native Generation) — generate it from app.json.
             - name: Expo prebuild
@@ -251,17 +283,35 @@ jobs:
                   SORTUND_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
                   SORTUND_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
                   NODE_ENV: production
-                  # Picked up by CMake (>= 3.17) for every native module.
-                  CMAKE_C_COMPILER_LAUNCHER: ccache
-                  CMAKE_CXX_COMPILER_LAUNCHER: ccache
-                  # Absolute paths differ only by checkout dir; let ccache treat them as equal.
-                  CCACHE_BASEDIR: ${{ github.workspace }}
-                  CCACHE_NOHASHDIR: "true"
-                  CCACHE_SLOPPINESS: "include_file_mtime,include_file_ctime,time_macros,file_macro"
               # arm64-v8a covers practically all phones from the last ~8 years and halves build time.
               run: |
+                  ccache --zero-stats
                   ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --build-cache --no-daemon
                   ccache --show-stats
+
+            - name: Save Gradle caches
+              uses: actions/cache/save@v6
+              with:
+                  path: |
+                      ~/.gradle/caches
+                      ~/.gradle/wrapper
+                  key: android-gradle-${{ github.run_id }}
+
+            - name: Save ccache
+              uses: actions/cache/save@v6
+              with:
+                  path: .ccache
+                  key: android-ccache-${{ github.run_id }}
+
+            # One entry per cache: the 10 GB of the repository also hold the Docker layer caches.
+            - name: Drop older build caches
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  for prefix in android-gradle- android-ccache-; do
+                    gh cache list --repo "$GITHUB_REPOSITORY" --key "$prefix" --json key --jq '.[].key' |
+                      grep -vx "${prefix}${GITHUB_RUN_ID}" | xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY"
+                  done
 
             - name: Remove signing key
               if: always()
