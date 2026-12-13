@@ -119,8 +119,14 @@ const signIn = (path: string) => (email: string, password: string) =>
 export const authApi = {
     register: signIn("/auth/register"),
     login: signIn("/auth/login"),
-    // Signing out waits for these, so they give up sooner than other requests.
-    logout: () => api("/auth/logout", z.unknown(), { method: "POST", timeoutMs: 10_000 }),
+    // Best-effort revocation after local sign-out; pass explicit token so no refresh is attempted.
+    logout: (token?: string) =>
+        api("/auth/logout", z.unknown(), {
+            method: "POST",
+            auth: !token,
+            token,
+            timeoutMs: 10_000,
+        }),
     /** Devices signed in to the account, this one first. */
     sessions: () => api("/auth/sessions", sessionListSchema),
     /** Ends another session; 403 with code SESSION_TOO_NEW while this one is under 24 h old. */
@@ -129,10 +135,12 @@ export const authApi = {
     /** Ends every session except this one (same 24 h rule). */
     endOtherSessions: () => api("/auth/sessions", z.unknown(), { method: "DELETE" }),
     me: () => api("/users/me", userProfileSchema),
-    setPushToken: (token: string | null) =>
+    setPushToken: (token: string | null, accessToken?: string) =>
         api("/users/me/push-token", z.unknown(), {
             method: "PUT",
             body: { token },
+            auth: !accessToken,
+            token: accessToken,
             timeoutMs: 10_000,
         }),
 };

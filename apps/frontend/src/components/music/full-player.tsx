@@ -150,14 +150,10 @@ const PlaybackSlider = React.memo(
 );
 PlaybackSlider.displayName = "PlaybackSlider";
 
-function useIsPlaying(player: AudioPlayer) {
-    return useAudioPlayerStatus(player).playing;
-}
-
-function PlayPauseButton({ player }: { player: AudioPlayer }) {
+function PlayPauseButton() {
     const theme = useAppTheme();
     const t = useT();
-    const playing = useIsPlaying(player);
+    const playing = usePlayerStore((s) => s.isPlaying);
     return (
         <Pressable
             accessibilityRole="button"
@@ -178,9 +174,9 @@ function PlayPauseButton({ player }: { player: AudioPlayer }) {
     );
 }
 
-function Artwork({ player, uri, size }: { player: AudioPlayer; uri?: string; size: number }) {
+function Artwork({ uri, size }: { uri?: string; size: number }) {
     const theme = useAppTheme();
-    const playing = useIsPlaying(player);
+    const playing = usePlayerStore((s) => s.isPlaying);
     const scale = useSharedValue(1);
     useEffect(() => {
         scale.set(
@@ -445,7 +441,7 @@ export function FullPlayer({
                 contentContainerStyle={styles.content}
             >
                 <View style={{ alignItems: "center", marginTop: ART_TOP }}>
-                    <Artwork player={player} uri={activeTrack.artwork} size={artSize} />
+                    <Artwork uri={activeTrack.artwork} size={artSize} />
                 </View>
 
                 <View onLayout={(e) => setInfoHeight(e.nativeEvent.layout.height)}>
@@ -502,7 +498,7 @@ export function FullPlayer({
                             onPress={previousTrack}
                             style={styles.skip}
                         />
-                        <PlayPauseButton player={player} />
+                        <PlayPauseButton />
                         <IconButton
                             icon="skip-next"
                             size={38}

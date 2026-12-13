@@ -178,6 +178,14 @@ export default function TrackEditScreen() {
     const [newTag, setNewTag] = useState("");
     const [writeFile, setWriteFile] = useState(false);
     const [saving, setSaving] = useState(false);
+    const savingRef = useRef(false);
+    const mountedRef = useRef(true);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
     const [picker, setPicker] = useState<"genre" | "mood" | null>(null);
 
     const sameList = (a: string[], b: string[] | undefined) =>
@@ -196,7 +204,7 @@ export default function TrackEditScreen() {
     const saveRef = useRef<(() => void) | null>(null);
     const allowLeave = useUnsavedChangesPrompt(dirty, saveRef);
     const save = async () => {
-        if (!track) return;
+        if (!track || savingRef.current) return;
         const yearNumber = year.trim() ? Number(year) : undefined;
         if (
             yearNumber !== undefined &&
@@ -205,6 +213,7 @@ export default function TrackEditScreen() {
             showToast(t("edit.invalidYear"), "error");
             return;
         }
+        savingRef.current = true;
         let corrections: Promise<boolean>;
         try {
             // Saved locally right away (an empty artist is allowed: it shows as "Unknown artist";
@@ -221,19 +230,26 @@ export default function TrackEditScreen() {
                 removedTags,
             });
         } catch (error) {
+            savingRef.current = false;
             showToast(String(error), "error");
             return;
         }
-        if (writeFile) {
-            setSaving(true);
-            const updated =
-                useLibraryStore.getState().allTracks.find((x) => x.assetId === track.assetId) ??
-                track;
-            await writeTagsWithFeedback(updated, t);
-            setSaving(false);
+        try {
+            if (writeFile) {
+                setSaving(true);
+                const updated =
+                    useLibraryStore.getState().allTracks.find((x) => x.assetId === track.assetId) ??
+                    track;
+                await writeTagsWithFeedback(updated, t);
+            }
+        } finally {
+            savingRef.current = false;
+            if (mountedRef.current) setSaving(false);
         }
-        allowLeave();
-        router.back();
+        if (mountedRef.current) {
+            allowLeave();
+            router.back();
+        }
         void corrections.then((sent) => {
             if (sent) showToast(t("edit.correctionSent"), "success");
         });

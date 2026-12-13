@@ -14,6 +14,7 @@ interface PlayerState {
     currentIndex: number;
     activeTrack: MusicTrack | null;
     playerInstance: AudioPlayer | null;
+    isPlaying: boolean;
     /**
      * Bumped every time the user (or auto-advance) asks to start `activeTrack` from the beginning.
      * The audio glue starts playback on every change, so re-selecting the same track restarts it,
@@ -24,6 +25,7 @@ interface PlayerState {
     repeat: RepeatMode;
 
     setPlayerInstance: (player: AudioPlayer) => void;
+    setIsPlaying: (playing: boolean) => void;
     setQueue: (tracks: MusicTrack[], startIndex: number) => void;
     playNext: () => void;
     /** Called when a track ends by itself — honours "repeat one" and "repeat off". */
@@ -92,6 +94,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     currentIndex: -1,
     activeTrack: null,
     playerInstance: null,
+    isPlaying: false,
     playRequest: 0,
     shuffle: false,
     repeat: "all",
@@ -113,6 +116,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         });
     },
     setPlayerInstance: (playerInstance) => set({ playerInstance }),
+    setIsPlaying: (isPlaying) => {
+        if (get().isPlaying !== isPlaying) set({ isPlaying });
+    },
 
     setQueue: (queue, startIndex) => {
         const track = queue[startIndex] || null;

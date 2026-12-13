@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { router } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
     KeyboardAvoidingView,
     Platform,
@@ -65,10 +65,18 @@ export default function AuthScreen({ mode }: { mode: "login" | "register" }) {
     const [repeat, setRepeat] = useState("");
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const busyRef = useRef(false);
+    const mountedRef = useRef(true);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
     const isRegister = mode === "register";
 
     const submit = async () => {
-        if (busy) return; // the keyboard's "go" key can submit while a request is running
+        if (busyRef.current) return; // the keyboard's "go" key can submit while a request is running
         setError(null);
         if (isRegister) {
             const invalid = validateCredentials(email, password);
@@ -77,12 +85,19 @@ export default function AuthScreen({ mode }: { mode: "login" | "register" }) {
         } else if (!email.trim() || !password) {
             return setError(t("auth.fillFields"));
         }
+        busyRef.current = true;
         setBusy(true);
-        const store = useAuthStore.getState();
-        const code = isRegister
-            ? await store.register(email, password)
-            : await store.login(email, password);
-        setBusy(false);
+        let code: ReturnType<typeof validateCredentials>;
+        try {
+            const store = useAuthStore.getState();
+            code = isRegister
+                ? await store.register(email, password)
+                : await store.login(email, password);
+        } finally {
+            busyRef.current = false;
+            if (mountedRef.current) setBusy(false);
+        }
+        if (!mountedRef.current) return;
         if (code) setError(t(AUTH_ERROR_KEYS[code]));
         else if (router.canGoBack()) router.back();
         else router.replace("/");

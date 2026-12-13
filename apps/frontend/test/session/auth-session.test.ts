@@ -39,6 +39,7 @@ jest.mock("../../src/api/client", () => {
             return Promise.resolve();
         }),
         hasSession: jest.fn(() => state.tokens),
+        getAccessToken: jest.fn(() => (state.tokens ? "tok" : null)),
         setSessionExpiredHandler: jest.fn((h: () => void) => {
             state.handler = h;
         }),
@@ -210,5 +211,22 @@ describe("useAuthStore session lifecycle", () => {
         await jest.advanceTimersByTimeAsync(120_000);
         expect(signedIn).not.toHaveBeenCalled();
         authApi.me.mockReset();
+    });
+
+    it("signs out locally right away without waiting for a slow server logout (3.20)", async () => {
+        authApi.me.mockResolvedValueOnce(user);
+        await auth.useAuthStore.getState().restore();
+
+        const { authApi: mockedApi } = jest.requireMock<{
+            authApi: { logout: jest.Mock; setPushToken: jest.Mock };
+        }>("../../src/api/endpoints");
+        // Never-resolving server calls simulate an offline / hanging network.
+        mockedApi.logout.mockReturnValueOnce(new Promise(() => undefined));
+        mockedApi.setPushToken.mockReturnValueOnce(new Promise(() => undefined));
+
+        await auth.useAuthStore.getState().logout();
+        expect(auth.useAuthStore.getState().status).toBe("signedOut");
+        expect(client.__state.tokens).toBe(false);
+        expect(signedOut).toHaveBeenCalledTimes(1);
     });
 });

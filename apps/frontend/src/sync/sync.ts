@@ -1,6 +1,14 @@
 import { create } from "zustand";
 import { syncApi, type SyncItem, type SyncPlaylist } from "../api/endpoints";
-import { getCachedTracks, getPlaylists, kvGet, kvSet, savePlaylist, updateTrack } from "../data/db";
+import {
+    getCachedTracks,
+    getPlaylists,
+    kvGet,
+    kvSet,
+    runInTransaction,
+    savePlaylist,
+    updateTrack,
+} from "../data/db";
 import { refreshLibrary } from "../data/music";
 import {
     SORT_DIRS,
@@ -12,7 +20,7 @@ import {
 } from "../data/types";
 import { smartRulesSchema } from "../data/schemas";
 import { syncKey } from "../library/track-utils";
-import { isOneOf, isRecord, typedKeys } from "../utils/guards";
+import { isOneOf, isRecord } from "../utils/guards";
 import { mergePlaylistKeys } from "./merge";
 import { usePlaylistStore } from "../store/usePlaylistStore";
 
@@ -27,7 +35,7 @@ type SyncResponse = Awaited<ReturnType<typeof syncApi.download>>;
 
 /** User-owned data of a track; analysis results are not synced (they come from the server cache). */
 type ItemData = {
-    edits?: Partial<Record<EditableField, string | number>>;
+    edits?: Partial<Record<EditableField, string | number | null>>;
     userTags?: string[];
     removedTags?: string[];
     isFavourite?: boolean;
@@ -45,7 +53,7 @@ export function buildItem(track: MusicTrack): SyncItem | null {
     const edits: ItemData["edits"] = {};
     for (const field of track.userEdited ?? []) {
         const value = track[field];
-        if (value !== undefined && value !== null && value !== "") edits[field] = value;
+        edits[field] = value !== undefined && value !== null && value !== "" ? value : null;
     }
     const data: ItemData = {
         edits,
@@ -66,17 +74,30 @@ export function applyItem(track: MusicTrack, item: SyncItem) {
     const data = item.data;
     // Server data is not trusted to name columns: only user-editable fields of the right type are applied.
     const remote = isRecord(data.edits) ? data.edits : {};
-    const edits: Pick<TrackChanges, EditableField> = {};
+    const edits: Partial<TrackChanges> = {};
+    const editedFields: EditableField[] = [];
     for (const field of TEXT_FIELDS) {
         const value = remote[field];
-        if (typeof value === "string") edits[field] = value;
+        if (typeof value === "string") {
+            edits[field] = value;
+            editedFields.push(field);
+        } else if (value === null) {
+            edits[field] = field === "artist" ? "" : undefined;
+            editedFields.push(field);
+        }
     }
-    if (typeof remote.year === "number") edits.year = remote.year;
-    const fields = typedKeys(edits);
+    if (typeof remote.year === "number") {
+        edits.year = remote.year;
+        edits.date = String(remote.year);
+        editedFields.push("year");
+    } else if (remote.year === null) {
+        edits.year = undefined;
+        edits.date = undefined;
+        editedFields.push("year");
+    }
     updateTrack(track.assetId, {
         ...edits,
-        ...(edits.year ? { date: String(edits.year) } : {}),
-        userEdited: [...new Set([...(track.userEdited ?? []), ...fields])],
+        userEdited: [...new Set([...(track.userEdited ?? []), ...editedFields])],
         userTags: strings(data.userTags),
         removedTags: strings(data.removedTags),
         isFavourite: data.isFavourite === true,
@@ -136,35 +157,38 @@ function applyRemote(remote: SyncResponse): boolean {
             if (item.updatedAt > best) newest.set(track.assetId, { track, item });
         }
     }
-    for (const { track, item } of newest.values()) applyItem(track, item);
+    runInTransaction(() => {
+        for (const { track, item } of newest.values()) applyItem(track, item);
 
-    const localById = new Map(getPlaylists(true).map((p) => [p.id, p]));
-    for (const remotePlaylist of remote.playlists) {
-        const data = readPlaylist(remotePlaylist.data);
-        const local = localById.get(remotePlaylist.id);
-        if (!remotePlaylist.deleted && data.trackKeys.some((k) => !byKey.has(k))) unmatched = true;
+        const localById = new Map(getPlaylists(true).map((p) => [p.id, p]));
+        for (const remotePlaylist of remote.playlists) {
+            const data = readPlaylist(remotePlaylist.data);
+            const local = localById.get(remotePlaylist.id);
+            if (!remotePlaylist.deleted && data.trackKeys.some((k) => !byKey.has(k)))
+                unmatched = true;
 
-        if (!local || remotePlaylist.updatedAt > local.updatedAt) {
-            const trackIds = data.trackKeys.flatMap((k) => byKey.get(k)?.[0]?.assetId ?? []);
-            const { trackKeys: _keys, ...fields } = data;
-            savePlaylist(
-                {
-                    id: remotePlaylist.id,
-                    ...fields,
-                    trackIds: remotePlaylist.deleted ? [] : [...new Set(trackIds)],
-                    createdAt: local?.createdAt ?? remotePlaylist.updatedAt,
-                    updatedAt: remotePlaylist.updatedAt,
-                },
-                { deleted: remotePlaylist.deleted }
-            );
-        } else if (
-            remotePlaylist.updatedAt === local.updatedAt &&
-            !local.deleted &&
-            !remotePlaylist.deleted
-        ) {
-            addLateTracks(local, data.trackKeys, byKey);
+            if (!local || remotePlaylist.updatedAt > local.updatedAt) {
+                const trackIds = data.trackKeys.flatMap((k) => byKey.get(k)?.[0]?.assetId ?? []);
+                const { trackKeys: _keys, ...fields } = data;
+                savePlaylist(
+                    {
+                        id: remotePlaylist.id,
+                        ...fields,
+                        trackIds: remotePlaylist.deleted ? [] : [...new Set(trackIds)],
+                        createdAt: local?.createdAt ?? remotePlaylist.updatedAt,
+                        updatedAt: remotePlaylist.updatedAt,
+                    },
+                    { deleted: remotePlaylist.deleted }
+                );
+            } else if (
+                remotePlaylist.updatedAt === local.updatedAt &&
+                !local.deleted &&
+                !remotePlaylist.deleted
+            ) {
+                addLateTracks(local, data.trackKeys, byKey);
+            }
         }
-    }
+    });
     return unmatched;
 }
 

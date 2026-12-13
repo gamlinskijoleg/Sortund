@@ -40,6 +40,7 @@ import {
     evaluateSmartPlaylist,
     hasSetConditions,
     isConditionSet,
+    parsePlaylistLimit,
     rangeCondition,
 } from "../../library/smart";
 import { GENRES, KEYS, LANGUAGES, MOODS, THEMES, withLibraryValues } from "../../library/taxonomy";
@@ -352,7 +353,7 @@ export default function SmartPlaylistScreen() {
         }
     };
 
-    const limitCount = limit.trim() ? Math.max(1, Number(limit) || 0) : undefined;
+    const limitCount = parsePlaylistLimit(limit);
     const preview = useMemo(
         () => evaluateSmartPlaylist(library, rules, { sortBy, sortDir, limit: limitCount }).length,
         [library, rules, sortBy, sortDir, limitCount]

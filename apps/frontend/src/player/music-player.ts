@@ -157,6 +157,7 @@ function onHeartTapped(data: unknown) {
 
 function onStatus(player: AudioPlayer, status: AudioStatus) {
     const store = usePlayerStore.getState();
+    store.setIsPlaying(status.playing);
     if (!store.activeTrack) return; // nothing was started yet
     if (status.error && status.error !== reportedError) {
         reportedError = status.error;

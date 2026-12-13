@@ -359,10 +359,11 @@ export function Notice({
     );
 }
 
-/** Height of the on-screen keyboard (0 when hidden). */
-function useKeyboardHeight() {
+/** Height of the on-screen keyboard (0 when hidden or disabled). */
+function useKeyboardHeight(enabled: boolean) {
     const [height, setHeight] = useState(0);
     useEffect(() => {
+        if (!enabled) return;
         const ios = Platform.OS === "ios";
         const show = Keyboard.addListener(ios ? "keyboardWillShow" : "keyboardDidShow", (e) =>
             setHeight(e.endCoordinates.height)
@@ -373,9 +374,10 @@ function useKeyboardHeight() {
         return () => {
             show.remove();
             hide.remove();
+            setHeight(0);
         };
-    }, []);
-    return height;
+    }, [enabled]);
+    return enabled ? height : 0;
 }
 
 /**
@@ -407,7 +409,7 @@ export function Sheet({
     const t = useT();
     const insets = useSafeAreaInsets();
     const { height: screenHeight } = useWindowDimensions();
-    const keyboardRaw = useKeyboardHeight();
+    const keyboardRaw = useKeyboardHeight(visible);
     // Android reports the keyboard height without the navigation bar below it; iOS includes it.
     const keyboard =
         keyboardRaw && Platform.OS === "android" ? keyboardRaw + insets.bottom : keyboardRaw;

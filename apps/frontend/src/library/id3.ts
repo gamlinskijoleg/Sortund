@@ -54,13 +54,16 @@ function encodeUtf16(text: string): number[] {
     return out;
 }
 
-function decodeUtf16(bytes: Uint8Array): string {
-    let le = true;
+function decodeUtf16(bytes: Uint8Array, defaultLe = true): string {
+    let le = defaultLe;
     let start = 0;
     if (bytes[0] === 0xfe && bytes[1] === 0xff) {
         le = false;
         start = 2;
-    } else if (bytes[0] === 0xff && bytes[1] === 0xfe) start = 2;
+    } else if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+        le = true;
+        start = 2;
+    }
     let s = "";
     for (let i = start; i + 1 < bytes.length; i += 2) {
         const code = le ? bytes[i]! | (bytes[i + 1]! << 8) : (bytes[i]! << 8) | bytes[i + 1]!;
@@ -74,7 +77,7 @@ function decodeUtf16(bytes: Uint8Array): string {
 function txxxDescription(body: Uint8Array): string {
     const encoding = body[0];
     const rest = body.subarray(1);
-    if (encoding === 1 || encoding === 2) return decodeUtf16(rest);
+    if (encoding === 1 || encoding === 2) return decodeUtf16(rest, encoding !== 2);
     let s = "";
     for (const b of rest) {
         if (b === 0) break;
@@ -97,27 +100,43 @@ export function parseId3(bytes: Uint8Array): ParsedTag | null {
 
     if (version < 3 || version > 4) throw new Id3Error(`Unsupported ID3v2.${version} tag`);
     if (flags & 0x80) throw new Id3Error("Unsynchronised ID3 tags are not supported");
+    if (audioStart > bytes.length) throw new Id3Error("Truncated ID3 tag");
 
+    const end = 10 + size;
     let offset = 10;
     if (flags & 0x40) {
+        if (offset + 4 > end) throw new Id3Error("Truncated ID3 extended header");
         // Extended header: v2.3 size excludes itself, v2.4 includes itself (syncsafe).
         offset += version === 4 ? readSyncsafe(bytes, offset) : readUint32(bytes, offset) + 4;
+        if (offset > end) throw new Id3Error("Invalid ID3 extended header size");
     }
 
     const frames: RawFrame[] = [];
-    const end = Math.min(10 + size, bytes.length);
     while (offset + 10 <= end) {
+        if (bytes[offset] === 0) break; // zero padding reached
         const id = String.fromCharCode(
             bytes[offset]!,
             bytes[offset + 1]!,
             bytes[offset + 2]!,
             bytes[offset + 3]!
         );
-        if (!/^[A-Z0-9]{4}$/.test(id)) break; // padding reached
+        if (!/^[A-Z0-9]{4}$/.test(id)) {
+            throw new Id3Error(`Malformed ID3v2.${version} frame header`);
+        }
+        if (
+            version === 4 &&
+            ((bytes[offset + 4]! | bytes[offset + 5]! | bytes[offset + 6]! | bytes[offset + 7]!) &
+                0x80) !==
+                0
+        ) {
+            throw new Id3Error("Non-syncsafe ID3v2.4 frame size is not supported");
+        }
         const frameSize =
             version === 4 ? readSyncsafe(bytes, offset + 4) : readUint32(bytes, offset + 4);
         const total = 10 + frameSize;
-        if (frameSize <= 0 || offset + total > end) break;
+        if (frameSize <= 0 || offset + total > end) {
+            throw new Id3Error(`Invalid ID3v2.${version} frame size for ${id}`);
+        }
         const frameBytes = bytes.subarray(offset, offset + total);
         frames.push({
             id,
@@ -193,12 +212,14 @@ export function readId3Text(bytes: Uint8Array): Record<string, string> {
         if (f.id === "TXXX") {
             const enc = body[0];
             const rest = body.subarray(1);
-            if (enc === 1) {
+            if (enc === 1 || enc === 2) {
                 // description \0\0 value
                 let i = 0;
                 while (i + 1 < rest.length && !(rest[i] === 0 && rest[i + 1] === 0)) i += 2;
-                result[`TXXX:${decodeUtf16(rest.subarray(0, i))}`] = decodeUtf16(
-                    rest.subarray(i + 2)
+                const defaultLe = enc !== 2;
+                result[`TXXX:${decodeUtf16(rest.subarray(0, i), defaultLe)}`] = decodeUtf16(
+                    rest.subarray(i + 2),
+                    defaultLe
                 );
             }
         } else if (f.id.startsWith("T")) {
@@ -206,7 +227,7 @@ export function readId3Text(bytes: Uint8Array): Record<string, string> {
             const rest = body.subarray(1);
             result[f.id] =
                 enc === 1 || enc === 2
-                    ? decodeUtf16(rest)
+                    ? decodeUtf16(rest, enc !== 2)
                     : Array.from(rest)
                           .filter((b) => b !== 0)
                           .map((b) => String.fromCharCode(b))

@@ -6,7 +6,6 @@ import {
     concatBytes,
     containerOf,
     flacFragment,
-    flacLayout,
     mp3AudioStart,
     parseWavHeader,
     wavDataLength,
@@ -49,28 +48,44 @@ async function readRangeAsync(file: File, start: number, length: number): Promis
     }
 }
 
-/** Reads FLAC metadata blocks one by one so a large embedded picture is never loaded. */
-export function readFlacHeader(file: File): Uint8Array {
+/**
+ * Reads FLAC metadata blocks one by one without allocating buffers for skipped blocks (such as
+ * large embedded cover art). Returns STREAMINFO (marked last) and the byte offset of audio frames.
+ */
+export function readFlacLayout(file: File): { streamInfo: Uint8Array; audioStart: number } | null {
     // Read-only: the app may read files in Music but is not allowed to write them.
     const handle = file.open(FileMode.ReadOnly);
     try {
-        const parts: Uint8Array[] = [handle.readBytesSync(4)];
+        const magic = handle.readBytesSync(4);
+        if (
+            magic.length < 4 ||
+            magic[0] !== FLAC_MAGIC[0] ||
+            magic[1] !== FLAC_MAGIC[1] ||
+            magic[2] !== FLAC_MAGIC[2] ||
+            magic[3] !== FLAC_MAGIC[3]
+        ) {
+            return null;
+        }
+        let offset = 4;
+        let streamInfo: Uint8Array | null = null;
         for (;;) {
             const blockHeader = handle.readBytesSync(4);
-            if (blockHeader.length < 4) break;
+            if (blockHeader.length < 4) return null;
             const isLast = (blockHeader[0]! & 0x80) !== 0;
             const type = blockHeader[0]! & 0x7f;
             const length = (blockHeader[1]! << 16) | (blockHeader[2]! << 8) | blockHeader[3]!;
             if (type === 0) {
-                parts.push(blockHeader, handle.readBytesSync(length));
+                const body = handle.readBytesSync(length);
+                if (body.length < length) return null;
+                streamInfo = concatBytes(blockHeader, body);
+                streamInfo[0] = 0x80; // last-metadata-block flag, type 0
             } else {
-                // Keep only the header of skipped blocks; flacLayout only needs their length.
-                parts.push(blockHeader, new Uint8Array(length));
-                handle.offset = (handle.offset ?? 0) + length;
+                handle.offset = offset + 4 + length;
             }
+            offset += 4 + length;
             if (isLast) break;
         }
-        return concatBytes(...parts);
+        return streamInfo ? { streamInfo, audioStart: offset } : null;
     } finally {
         handle.close();
     }
@@ -103,18 +118,26 @@ export async function createFragment(track: MusicTrack): Promise<Fragment> {
             const header = readRange(file, 0, Math.min(size, HEADER_PROBE));
             const layout = parseWavHeader(header);
             if (!layout) throw new FragmentError("unsupported");
-            const pcm = await readRangeAsync(file, layout.headerEnd, wavDataLength(layout));
+            const maxPcm = Math.max(0, MAX_UPLOAD_BYTES - layout.headerEnd);
+            const rawLen = Math.min(wavDataLength(layout), maxPcm);
+            const pcmLen = rawLen - (rawLen % layout.blockAlign);
+            const pcm = await readRangeAsync(file, layout.headerEnd, pcmLen);
             bytes = wavFragment(header, layout, pcm);
             break;
         }
         case "flac": {
-            const layout = flacLayout(readFlacHeader(file));
+            const layout = readFlacLayout(file);
             if (!layout) throw new FragmentError("unsupported");
             const range = compressedRange(size, layout.audioStart, track.duration);
-            const audio = await readRangeAsync(file, range.start, range.length);
+            const maxAudio = Math.max(
+                0,
+                MAX_UPLOAD_BYTES - FLAC_MAGIC.length - layout.streamInfo.length
+            );
+            const audioLen = Math.min(range.length, maxAudio);
+            const audio = await readRangeAsync(file, range.start, audioLen);
             // A cut-off stream must end at a frame boundary and state its real length.
             bytes =
-                range.start + range.length < size
+                range.start + audioLen < size
                     ? flacFragment(layout.streamInfo, audio)
                     : concatBytes(FLAC_MAGIC, layout.streamInfo, audio);
             break;

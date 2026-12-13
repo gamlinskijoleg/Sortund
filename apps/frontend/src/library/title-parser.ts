@@ -289,12 +289,25 @@ function squash(s: string): string {
     return s.replace(/\s+/g, " ").trim();
 }
 
+const EDGE_TRIM = /^[\s|:,;~_/\\]+/;
+const EDGE_DASH_START = /^[-–—]+\s+/;
+const EDGE_TRIM_END = /[\s|:,;~_/\\]+$/;
+const EDGE_DASH_END = /\s+[-–—]+$/;
+
 /** Trims whitespace, stray punctuation and dangling dashes (" -"), keeping "-Footprints-". */
 function trimEnds(s: string): string {
-    return s
-        .replace(/^(?:[\s|:,;~_/\\]+|[-–—]+\s+)+/, "")
-        .replace(/(?:[\s|:,;~_/\\]+|\s+[-–—]+)+$/, "")
-        .trim();
+    let out = s;
+    for (;;) {
+        const next = out.replace(EDGE_TRIM, "").replace(EDGE_DASH_START, "");
+        if (next === out) break;
+        out = next;
+    }
+    for (;;) {
+        const next = out.replace(EDGE_TRIM_END, "").replace(EDGE_DASH_END, "");
+        if (next === out) break;
+        out = next;
+    }
+    return out.trim();
 }
 
 function words(s: string): string[] {
@@ -636,7 +649,7 @@ function readBrackets(s: string, notes: Notes): BracketReading {
 
     const { text, parts } = extractBrackets(s);
     let body = text;
-    const plainTitle = squash(text.replace(/\d+/g, " ").replace(SEPARATOR, " "));
+    const plainTitle = squash(text.replace(/\d+/g, " ").replaceAll(SEPARATOR, " "));
 
     parts.forEach((part, i) => {
         const marker = `${i}`;
@@ -705,7 +718,7 @@ function readBrackets(s: string, notes: Notes): BracketReading {
                     break;
             }
         }
-        body = body.replace(marker, replacement);
+        body = body.replace(marker, () => replacement);
     });
     return {
         body: squash(body),
@@ -1249,7 +1262,7 @@ export function cleanServiceTitle(title: string): string {
             versions.push(kind.label);
             replacement = "";
         } else if (kind.kind === "feat") replacement = ` (feat. ${trimEnds(kind.names)}) `;
-        body = body.replace(marker, replacement);
+        body = body.replace(marker, () => replacement);
     });
     body = trimEnds(squash(body.replace(/\s+-\s+(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?$/i, "")));
     return finish({ title: body, artist: "", isCover: false, needsLookup: false }, versions).title;

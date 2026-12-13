@@ -42,6 +42,14 @@ function bound(value: unknown): number | undefined {
     return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/** Parses a smart playlist track limit; accepts only positive integers, otherwise undefined. */
+export function parsePlaylistLimit(raw: string): number | undefined {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) return undefined;
+    const n = Number(trimmed);
+    return Number.isSafeInteger(n) && n >= 1 ? n : undefined;
+}
+
 /**
  * False for a condition whose value is not filled in yet (the editor shows "not set").
  * Such conditions are ignored instead of matching everything or nothing.

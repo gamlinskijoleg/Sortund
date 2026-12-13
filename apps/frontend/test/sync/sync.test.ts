@@ -23,6 +23,7 @@ jest.mock("../../src/data/db", () => {
             if (value === null) dev().kv.delete(key);
             else dev().kv.set(key, value);
         },
+        runInTransaction: <T>(fn: () => T): T => fn(),
         savePlaylist: (p: Playlist, options: { deleted?: boolean } = {}) => {
             dev().playlists = [
                 ...dev().playlists.filter((x) => x.id !== p.id),
@@ -344,5 +345,43 @@ describe("sync on one device", () => {
 
         resetSyncState();
         expect(useLastSyncStore.getState().at).toBeNull();
+    });
+
+    it("syncs explicitly cleared user-edited fields (3.22)", async () => {
+        A.tracks = [
+            track("a", {
+                fingerprint: "fp-a",
+                artist: "",
+                album: undefined,
+                year: undefined,
+                genre: undefined,
+                userEdited: ["artist", "album", "year", "genre"],
+                userUpdatedAt: 2_000,
+            }),
+        ];
+        B.tracks = [
+            track("b", {
+                fingerprint: "fp-a",
+                artist: "Old Artist",
+                album: "Old Album",
+                year: 2020,
+                date: "2020",
+                genre: "rock",
+                userUpdatedAt: 1_000,
+            }),
+        ];
+
+        await syncOn(A, 2_000);
+        await syncOn(B, 2_500);
+
+        const synced = find(B, "b");
+        expect(synced.artist).toBe("");
+        expect(synced.album).toBeUndefined();
+        expect(synced.year).toBeUndefined();
+        expect(synced.date).toBeUndefined();
+        expect(synced.genre).toBeUndefined();
+        expect(synced.userEdited).toEqual(
+            expect.arrayContaining(["artist", "album", "year", "genre"])
+        );
     });
 });

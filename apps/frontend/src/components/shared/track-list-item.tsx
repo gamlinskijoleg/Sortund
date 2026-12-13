@@ -1,5 +1,4 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
-import { useAudioPlayerStatus, type AudioPlayer } from "expo-audio";
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { MusicTrack } from "../../data/types";
@@ -16,9 +15,9 @@ export const TRACK_ROW_HEIGHT = 64;
  * "Now playing" mark drawn over the cover, driven by the real player state (also paused from
  * the notification or headset). Keeping it off the title line leaves the title untouched.
  */
-function PlayingOverlay({ player }: { player: AudioPlayer }) {
+function PlayingOverlay() {
     const theme = useAppTheme();
-    const { playing } = useAudioPlayerStatus(player);
+    const playing = usePlayerStore((s) => s.isPlaying);
     // Under the opened full player the row is not visible: the loop would only burn the battery.
     const covered = useCoveredByPlayer();
     return (
@@ -92,7 +91,6 @@ export const TrackListItem = React.memo(
         const theme = useAppTheme();
         const t = useT();
         const isCurrent = usePlayerStore((s) => s.activeTrack?.assetId === track.assetId);
-        const player = usePlayerStore((s) => s.playerInstance);
         const label = [track.title, subtitle ?? artistLabel(track, t)];
         if (isCurrent) label.push(t("player.nowPlaying"));
 
@@ -114,7 +112,7 @@ export const TrackListItem = React.memo(
                 {leadingSlot}
                 <View>
                     <Cover uri={track.artwork} size={48} />
-                    {isCurrent && player && <PlayingOverlay player={player} />}
+                    {isCurrent && <PlayingOverlay />}
                 </View>
 
                 <View style={{ flex: 1 }}>

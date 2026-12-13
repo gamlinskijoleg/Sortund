@@ -106,18 +106,91 @@ const VALUE_LABELS: Record<Language, Record<string, string>> = {
         society: "суспільство",
         loneliness: "самотність",
         "self-confidence": "впевненість",
+        // Instruments (apps/ai-worker/app/core/taxonomy.py)
+        guitar: "гітара",
+        "electric guitar": "електрогітара",
+        "bass guitar": "бас-гітара",
+        "acoustic guitar": "акустична гітара",
+        banjo: "банджо",
+        sitar: "ситар",
+        mandolin: "мандоліна",
+        ukulele: "укулеле",
+        piano: "піаніно",
+        "electric piano": "електропіаніно",
+        organ: "орган",
+        synthesizer: "синтезатор",
+        sampler: "семплер",
+        harpsichord: "клавесин",
+        "drum kit": "ударна установка",
+        "drum machine": "драм-машина",
+        timpani: "литаври",
+        tabla: "табла",
+        marimba: "маримба",
+        glockenspiel: "дзвіночки",
+        vibraphone: "вібрафон",
+        steelpan: "сталевий барабан",
+        orchestra: "оркестр",
+        brass: "мідні духові",
+        "french horn": "валторна",
+        trumpet: "труба",
+        trombone: "тромбон",
+        "string section": "струнні",
+        violin: "скрипка",
+        cello: "віолончель",
+        "double bass": "контрабас",
+        flute: "флейта",
+        saxophone: "саксофон",
+        clarinet: "кларнет",
+        harp: "арфа",
+        harmonica: "губна гармоніка",
+        accordion: "акордеон",
+        bagpipes: "волинка",
+        scratching: "скретч",
+        // Extra styles (STYLE_AUDIOSET)
+        electronic: "електроніка",
+        house: "хаус",
+        techno: "техно",
+        dubstep: "дабстеп",
+        "drum and bass": "драм-н-бейс",
+        ambient: "ембієнт",
+        trance: "транс",
+        "r&b": "R&B",
+        soul: "соул",
+        funk: "фанк",
+        folk: "фолк",
+        punk: "панк",
+        opera: "опера",
+        ska: "ска",
+        soundtrack: "саундтрек",
+        "video game music": "ігрова музика",
+        christmas: "різдвяна",
+        lullaby: "колискова",
     },
     en: { hiphop: "hip-hop" },
 };
+
+function ownLookup(dict: Record<string, string>, key: string): string | undefined {
+    return Object.hasOwn(dict, key) ? dict[key] : undefined;
+}
+
+/** Human-readable label of a tag value (mood, theme, instrument, style, language code…). */
+export function formatValueLabel(language: Language, value: string | undefined): string {
+    if (!value) return "";
+    const lower = value.toLowerCase();
+    return (
+        ownLookup(LANGUAGE_NAMES[language], value) ??
+        ownLookup(LANGUAGE_NAMES[language], lower) ??
+        ownLookup(VALUE_LABELS[language], value) ??
+        ownLookup(VALUE_LABELS[language], lower) ??
+        value
+    );
+}
 
 /** Human-readable label of a tag value (mood, theme, language code…). */
 export function useValueLabel() {
     const language = useSettingsStore((s) => s.language);
     return useCallback(
-        (value: string | undefined): string => {
-            if (!value) return "";
-            return LANGUAGE_NAMES[language][value] ?? VALUE_LABELS[language][value] ?? value;
-        },
+        (value: string | undefined): string => formatValueLabel(language, value),
         [language]
     );
 }

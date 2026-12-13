@@ -72,6 +72,32 @@ function Tile({
     );
 }
 
+/** Isolated sheet so typing a playlist name does not re-render LibraryScreen or smart playlists. */
+function CreatePlaylistSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+    const t = useT();
+    const [name, setName] = useState("");
+    const close = () => {
+        setName("");
+        onClose();
+    };
+    return (
+        <Sheet visible={visible} onClose={close} title={t("library.newPlaylist")}>
+            <View style={{ gap: 14 }}>
+                <Field label={t("playlist.name")} value={name} onChangeText={setName} autoFocus />
+                <AppButton
+                    label={t("common.create")}
+                    disabled={!name.trim()}
+                    onPress={() => {
+                        const p = usePlaylistStore.getState().create(name);
+                        close();
+                        router.push({ pathname: "/playlist/[id]", params: { id: p.id } });
+                    }}
+                />
+            </View>
+        </Sheet>
+    );
+}
+
 /** Favourites, recently played and playlists. */
 export default function LibraryScreen() {
     const bottomSpace = useBottomSpace();
@@ -84,11 +110,25 @@ export default function LibraryScreen() {
     const duplicateGroups = useLibraryStore((s) => s.duplicateGroups.length);
     const [menuOpen, setMenuOpen] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
-    const [name, setName] = useState("");
 
     // Same source as the Favourites list, which keeps favourited hidden duplicates.
     const favourites = useMemo(() => allTracks.filter((x) => x.isFavourite).length, [allTracks]);
     const byId = useMemo(() => new Map(allTracks.map((x) => [x.assetId, x])), [allTracks]);
+    const playlistRows = useMemo(
+        () =>
+            playlists.map((p) => ({
+                playlist: p,
+                items:
+                    p.isSmart && p.rules
+                        ? evaluateSmartPlaylist(tracks, p.rules, {
+                              sortBy: p.sortBy,
+                              sortDir: p.sortDir,
+                              limit: p.limitCount,
+                          })
+                        : p.trackIds.map((id) => byId.get(id)).filter((x) => !!x),
+            })),
+        [playlists, tracks, byId]
+    );
     const [lastPlayedId, setLastPlayedId] = useState<string | null>(null);
     useFocusEffect(
         useCallback(() => {
@@ -100,12 +140,6 @@ export default function LibraryScreen() {
         }, [])
     );
     const lastPlayed = lastPlayedId ? byId.get(lastPlayedId) : undefined;
-
-    // Closing the sheet in any way forgets the typed name.
-    const closeCreate = () => {
-        setCreateOpen(false);
-        setName("");
-    };
 
     const onImport = async () => {
         try {
@@ -200,15 +234,7 @@ export default function LibraryScreen() {
                     />
                 )}
 
-                {playlists.map((p) => {
-                    const items =
-                        p.isSmart && p.rules
-                            ? evaluateSmartPlaylist(tracks, p.rules, {
-                                  sortBy: p.sortBy,
-                                  sortDir: p.sortDir,
-                                  limit: p.limitCount,
-                              })
-                            : p.trackIds.map((id) => byId.get(id)).filter((x) => !!x);
+                {playlistRows.map(({ playlist: p, items }) => {
                     return (
                         <Pressable
                             key={p.id}
@@ -286,25 +312,7 @@ export default function LibraryScreen() {
                 ]}
             />
 
-            <Sheet visible={createOpen} onClose={closeCreate} title={t("library.newPlaylist")}>
-                <View style={{ gap: 14 }}>
-                    <Field
-                        label={t("playlist.name")}
-                        value={name}
-                        onChangeText={setName}
-                        autoFocus
-                    />
-                    <AppButton
-                        label={t("common.create")}
-                        disabled={!name.trim()}
-                        onPress={() => {
-                            const p = usePlaylistStore.getState().create(name);
-                            closeCreate();
-                            router.push({ pathname: "/playlist/[id]", params: { id: p.id } });
-                        }}
-                    />
-                </View>
-            </Sheet>
+            <CreatePlaylistSheet visible={createOpen} onClose={() => setCreateOpen(false)} />
         </AppScreen>
     );
 }

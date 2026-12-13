@@ -68,10 +68,10 @@ function Progress({ player }: { player: AudioPlayer }) {
     );
 }
 
-function Controls({ player }: { player: AudioPlayer }) {
+function Controls() {
     const theme = useAppTheme();
     const t = useT();
-    const { playing } = useAudioPlayerStatus(player);
+    const playing = usePlayerStore((s) => s.isPlaying);
     const playNext = usePlayerStore((s) => s.playNext);
     return (
         <View style={styles.controls}>
@@ -167,7 +167,7 @@ export function MiniPlayer() {
                             {artistLabel(track, t)}
                         </Text>
                     </View>
-                    <Controls player={player} />
+                    <Controls />
                     <Progress player={player} />
                 </Pressable>
             </GestureDetector>

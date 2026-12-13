@@ -71,6 +71,16 @@ export function openDatabaseSync(_name: string) {
                 throw error;
             }
         },
+        prepareSync: (sql: string) => {
+            const statement = prepare(db, sql);
+            return {
+                executeSync: (...params: Params) => {
+                    statements.push(sql.trim());
+                    return statement.run(...params);
+                },
+                finalizeSync: () => undefined,
+            };
+        },
         prepareAsync: (sql: string) => {
             const statement = prepare(db, sql);
             return Promise.resolve({

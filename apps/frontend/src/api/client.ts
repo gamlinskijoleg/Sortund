@@ -99,6 +99,11 @@ export function hasSession(): boolean {
     return !!refreshToken;
 }
 
+/** Current access token in memory, if any (e.g. for best-effort server logout after clearing local state). */
+export function getAccessToken(): string | null {
+    return accessToken;
+}
+
 /** Runs `send` with an abort signal that fires after `timeoutMs`; failures become NetworkError. */
 async function withTimeout<T>(
     timeoutMs: number,
@@ -217,9 +222,22 @@ function parseResponse<S extends z.ZodType>(path: string, schema: S, res: HttpRe
 export async function api<S extends z.ZodType>(
     path: string,
     schema: S,
-    options: { method?: string; body?: unknown; auth?: boolean; timeoutMs?: number } = {}
+    options: {
+        method?: string;
+        body?: unknown;
+        auth?: boolean;
+        /** Explicit bearer token (used with `auth: false` to avoid token refresh). */
+        token?: string;
+        timeoutMs?: number;
+    } = {}
 ): Promise<z.output<S>> {
-    const { method = "GET", body, auth = true, timeoutMs = REQUEST_TIMEOUT_MS } = options;
+    const {
+        method = "GET",
+        body,
+        auth = true,
+        token: explicitToken,
+        timeoutMs = REQUEST_TIMEOUT_MS,
+    } = options;
     const res = await withAuthRetry(auth, (token) => {
         // The device headers name this session in the device list (login, register, refresh).
         const headers: Record<string, string> = {
@@ -227,7 +245,8 @@ export async function api<S extends z.ZodType>(
             Accept: "application/json",
         };
         if (body !== undefined) headers["Content-Type"] = "application/json";
-        if (token) headers.Authorization = `Bearer ${token}`;
+        const bearer = explicitToken ?? token;
+        if (bearer) headers.Authorization = `Bearer ${bearer}`;
         const payload = body === undefined ? undefined : JSON.stringify(body);
         return request(path, { method, headers, body: payload }, timeoutMs);
     });

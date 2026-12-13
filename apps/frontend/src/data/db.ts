@@ -116,6 +116,7 @@ export function initDatabase() {
 
 function migrate() {
     const db = connection;
+    db.execSync("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
     const row = db.getFirstSync<{ user_version: number }>("PRAGMA user_version");
     const version = row?.user_version ?? 0;
     for (let v = version; v < MIGRATIONS.length; v++) {
@@ -125,6 +126,16 @@ function migrate() {
         });
         log.debug(`SQLite: migrated to schema v${v + 1}`);
     }
+}
+
+/** Runs a synchronous batch of database writes atomically inside a single transaction. */
+export function runInTransaction<T>(fn: () => T): T {
+    const db = database();
+    let result!: T;
+    db.withTransactionSync(() => {
+        result = fn();
+    });
+    return result;
 }
 
 // ── Key-value settings ─────────────────────────────────────────────────────
@@ -395,8 +406,10 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
     if (tracks.length === 0) return;
     const db = database();
     const now = Date.now();
-    await db.withTransactionAsync(async () => {
-        const statement = await db.prepareAsync(`
+    // Use a synchronous transaction so it can never interleave with sync queries on the same
+    // connection (expo-sqlite's withTransactionAsync is non-exclusive).
+    db.withTransactionSync(() => {
+        const statement = db.prepareSync(`
             INSERT INTO tracks (assetId, sourceUri, filename, title, artist, album, artwork, duration,
                                 color, modificationTime, addedAt, analysisStatus, isAnalyzed, contentHash,
                                 nameLookup)
@@ -422,7 +435,7 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
         `);
         try {
             for (const t of tracks) {
-                await statement.executeAsync({
+                statement.executeSync({
                     $assetId: t.assetId,
                     $sourceUri: t.sourceUri,
                     $filename: t.filename ?? null,
@@ -439,22 +452,24 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
                 });
             }
         } finally {
-            await statement.finalizeAsync();
+            statement.finalizeSync();
         }
     });
+    return Promise.resolve();
 }
 
 /** Removes tracks together with their playlist entries. */
 export async function deleteTracksByIdAsync(assetIds: string[]) {
     if (assetIds.length === 0) return;
     const db = database();
-    await db.withTransactionAsync(async () => {
+    db.withTransactionSync(() => {
         for (const ids of chunks(assetIds)) {
             const list = placeholders(ids.length);
-            await db.runAsync(`DELETE FROM tracks WHERE assetId IN (${list})`, ...ids);
-            await db.runAsync(`DELETE FROM playlist_tracks WHERE assetId IN (${list})`, ...ids);
+            db.runSync(`DELETE FROM tracks WHERE assetId IN (${list})`, ...ids);
+            db.runSync(`DELETE FROM playlist_tracks WHERE assetId IN (${list})`, ...ids);
         }
     });
+    return Promise.resolve();
 }
 
 const JSON_COLUMNS = new Set([

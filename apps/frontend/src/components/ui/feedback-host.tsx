@@ -25,7 +25,7 @@ const TONE_ICON: Record<Toast["tone"], IconName> = {
     error: "alert-circle-outline",
 };
 
-function ToastView({ toast }: { toast: Toast }) {
+function ToastLayer({ toast }: { toast: Toast | null }) {
     const theme = useAppTheme();
     const bottom = useBottomOverlayOffset();
     const insets = useSafeAreaInsets();
@@ -34,31 +34,38 @@ function ToastView({ toast }: { toast: Toast }) {
     const position = playerExpanded ? { top: insets.top + 64 } : { bottom };
 
     useEffect(() => {
+        if (!toast) return;
         const timer = setTimeout(() => hideToast(toast.id), toastDuration(toast.text));
         return () => clearTimeout(timer);
-    }, [toast.id, toast.text]);
+    }, [toast]);
 
+    // Keep the positioning View mounted so FadeOutDown plays when `toast` clears.
     return (
         <View pointerEvents="box-none" style={[styles.toastLayer, position]}>
-            <Animated.View
-                key={toast.id}
-                entering={FadeInDown.duration(180)}
-                exiting={FadeOutDown.duration(160)}
-                accessibilityRole={toast.tone === "error" ? "alert" : undefined}
-                accessibilityLiveRegion="polite"
-                style={[styles.toast, { backgroundColor: theme.accent, shadowColor: theme.shadow }]}
-            >
-                <Pressable onPress={() => hideToast(toast.id)} style={styles.toastRow}>
-                    <MaterialCommunityIcons
-                        name={TONE_ICON[toast.tone]}
-                        size={20}
-                        color={theme.inverseText}
-                    />
-                    <Text style={[styles.toastText, { color: theme.inverseText }]}>
-                        {toast.text}
-                    </Text>
-                </Pressable>
-            </Animated.View>
+            {toast && (
+                <Animated.View
+                    key={toast.id}
+                    entering={FadeInDown.duration(180)}
+                    exiting={FadeOutDown.duration(160)}
+                    accessibilityRole={toast.tone === "error" ? "alert" : undefined}
+                    accessibilityLiveRegion="polite"
+                    style={[
+                        styles.toast,
+                        { backgroundColor: theme.accent, shadowColor: theme.shadow },
+                    ]}
+                >
+                    <Pressable onPress={() => hideToast(toast.id)} style={styles.toastRow}>
+                        <MaterialCommunityIcons
+                            name={TONE_ICON[toast.tone]}
+                            size={20}
+                            color={theme.inverseText}
+                        />
+                        <Text style={[styles.toastText, { color: theme.inverseText }]}>
+                            {toast.text}
+                        </Text>
+                    </Pressable>
+                </Animated.View>
+            )}
         </View>
     );
 }
@@ -136,7 +143,7 @@ export function FeedbackHost() {
     const dialog = useFeedbackStore((s) => s.dialogs[0]);
     return (
         <>
-            {toast && <ToastView toast={toast} />}
+            <ToastLayer toast={toast} />
             {dialog && <DialogView key={dialog.id} dialog={dialog} />}
         </>
     );

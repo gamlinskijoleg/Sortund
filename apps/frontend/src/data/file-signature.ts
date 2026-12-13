@@ -1,6 +1,6 @@
 import { File } from "expo-file-system";
-import { readFlacHeader, readRange } from "../analysis/fragment-io";
-import { containerOf, flacLayout, mp3AudioStart } from "../analysis/fragment";
+import { readFlacLayout, readRange } from "../analysis/fragment-io";
+import { containerOf, mp3AudioStart } from "../analysis/fragment";
 import { SIGNATURE_PROBE, audioSignature, id3v1Length } from "../library/duplicates";
 import { log } from "@/utils/logger";
 
@@ -24,7 +24,7 @@ export function computeContentHash(uri: string, filename: string): string | unde
             const lastLength = Math.min(128, size);
             end -= id3v1Length(readRange(file, size - lastLength, lastLength));
         } else if (container === "flac") {
-            start = flacLayout(readFlacHeader(file))?.audioStart ?? 0;
+            start = readFlacLayout(file)?.audioStart ?? 0;
         }
         if (end <= start) return undefined;
 

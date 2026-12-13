@@ -139,10 +139,10 @@ export async function syncMusicLibrary(
     cachedTracks: MusicTrack[],
     onProgress: () => void,
     options: SyncOptions = {}
-) {
+): Promise<boolean> {
     if (isSyncingLibrary) {
         log.debug("Synchronization is already running. Skipping...");
-        return;
+        return false;
     }
     isSyncingLibrary = true;
     try {
@@ -151,7 +151,7 @@ export async function syncMusicLibrary(
         if (!permission.granted) {
             log.warn("Access to audio files denied.");
             setStatus({ kind: "denied", canAskAgain: permission.canAskAgain });
-            return;
+            return false;
         }
 
         const { albums, complete: albumsComplete } = await findMusicAlbums();
@@ -159,7 +159,7 @@ export async function syncMusicLibrary(
         if (albums.length === 0) {
             log.warn("No audio found in the Music folder.");
             setStatus({ kind: "empty" });
-            return;
+            return false;
         }
         setStatus({ kind: "ok" });
 
@@ -234,12 +234,15 @@ export async function syncMusicLibrary(
 
         if (assetsToProcess.length === 0) {
             log.debug("No new or modified tracks to process.");
-            return;
+            return scanComplete;
         }
         log.debug(`Processing ${assetsToProcess.length} new/modified tracks...`);
         options.onFileProgress?.(0, assetsToProcess.length);
 
         const CHUNK_SIZE = 10;
+        const PROGRESS_INTERVAL_MS = 400;
+        let lastProgressAt = 0;
+        let dirtySinceProgress = false;
         for (let i = 0; i < assetsToProcess.length; i += CHUNK_SIZE) {
             const chunk = assetsToProcess.slice(i, i + CHUNK_SIZE);
             const processedChunk: MusicTrack[] = [];
@@ -295,11 +298,20 @@ export async function syncMusicLibrary(
 
             if (processedChunk.length > 0) {
                 await upsertScannedTracksAsync(processedChunk);
-                onProgress();
+                const now = Date.now();
+                if (now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
+                    onProgress();
+                    lastProgressAt = now;
+                    dirtySinceProgress = false;
+                } else {
+                    dirtySinceProgress = true;
+                }
             }
             options.onFileProgress?.(i + chunk.length, assetsToProcess.length);
         }
+        if (dirtySinceProgress) onProgress();
         log.debug("Library synchronization completed.");
+        return scanComplete;
     } finally {
         isSyncingLibrary = false;
     }
@@ -344,11 +356,11 @@ export async function startLibrarySync(force = false): Promise<void> {
     // Lets the first screen render before the scan starts reading files.
     await new Promise((resolve) => setTimeout(resolve, 500));
     try {
-        await syncMusicLibrary(cached.known, () => {
+        const completed = await syncMusicLibrary(cached.known, () => {
             refreshLibrary();
             useLibraryStore.getState().setLoading(false);
         });
-        if (cached.reparse) kvSet(PARSER_VERSION_KEY, String(TITLE_PARSER_VERSION));
+        if (cached.reparse && completed) kvSet(PARSER_VERSION_KEY, String(TITLE_PARSER_VERSION));
     } catch (error) {
         log.error("Error during syncMusicLibrary:", error);
     } finally {
@@ -374,6 +386,7 @@ export function rescanLibrary(full: boolean): Promise<void> {
         allowMassDeletion: true,
         onFileProgress: (done, total) => setProgress({ done, total }),
     })
+        .then(() => undefined)
         .catch((error) => log.error("Full rescan failed:", error))
         .finally(() => {
             setProgress(null);

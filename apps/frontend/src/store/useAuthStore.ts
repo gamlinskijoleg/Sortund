@@ -2,6 +2,7 @@ import { create } from "zustand";
 import {
     ApiError,
     NetworkError,
+    getAccessToken,
     hasSession,
     loadTokens,
     saveTokens,
@@ -184,14 +185,18 @@ export const useAuthStore = create<AuthState>((set, get) => {
             signIn(() => authApi.register(normalizeEmail(email), password)),
 
         logout: async () => {
-            // Both requests are sent with the current tokens, which are dropped only afterwards.
-            const [, ended] = await Promise.allSettled([
-                authApi.setPushToken(null),
-                authApi.logout(),
-            ]);
-            if (ended.status === "rejected") log.warn("Logout request failed", ended.reason);
+            // Capture the old token and sign out locally right away so offline / slow networks
+            // never block logout or race with a subsequent sign-in.
+            const oldToken = getAccessToken();
             await saveTokens(null);
             signedOut();
+            if (!oldToken) return;
+            void Promise.allSettled([
+                authApi.setPushToken(null, oldToken),
+                authApi.logout(oldToken),
+            ]).then(([, ended]) => {
+                if (ended.status === "rejected") log.warn("Logout request failed", ended.reason);
+            });
         },
     };
 });
