@@ -284,10 +284,20 @@ jobs:
                   SORTUND_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
                   NODE_ENV: production
               # arm64-v8a covers practically all phones from the last ~8 years and halves build time.
+              # The cache results go to the run's summary page, so a cache that stops working is seen
+              # there (pipefail, from `shell: bash`, keeps a failed Gradle build failing despite tee).
+              shell: bash
               run: |
                   ccache --zero-stats
-                  ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --build-cache --no-daemon
-                  ccache --show-stats
+                  ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --build-cache --no-daemon |
+                    tee "$RUNNER_TEMP/gradle.log"
+                  {
+                    echo "### Build caches"
+                    echo '```'
+                    grep -E '^(BUILD SUCCESSFUL|[0-9]+ actionable tasks)' "$RUNNER_TEMP/gradle.log"
+                    ccache --show-stats
+                    echo '```'
+                  } | tee -a "$GITHUB_STEP_SUMMARY"
 
             - name: Save Gradle caches
               uses: actions/cache/save@v6
