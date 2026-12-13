@@ -13,22 +13,16 @@ import {
     getCachedTracks,
     getTracksById,
     initDatabase,
-    relocateArtwork,
     upsertScannedTracksAsync,
     deleteTracksByIdAsync,
-    setContentHashesAsync,
     kvGet,
     kvSet,
 } from "./db";
 import { computeContentHash } from "./file-signature";
 import { parseTrackName, TITLE_PARSER_VERSION } from "../library/title-parser";
-import { usePlayerStore } from "../store/usePlayerStore";
+import { useLibraryStore } from "../store/useLibraryStore";
 import { useScanStore } from "../store/useScanStore";
-import {
-    cacheDirectoryUri,
-    moveToArtworkDirectory,
-    saveArtworkFromBase64,
-} from "@/utils/file-utils";
+import { saveArtworkFromBase64 } from "@/utils/file-utils";
 import { log } from "@/utils/logger";
 import { isInMusicFolder } from "../library/music-folder";
 import type { MusicTrack } from "./types";
@@ -60,7 +54,7 @@ function durationMs(value: unknown): number {
 
 /** Reloads the in-memory library from SQLite (call after changes to many tracks). */
 export function refreshLibrary() {
-    usePlayerStore.getState().setLibraryTracks(getCachedTracks());
+    useLibraryStore.getState().setTracks(getCachedTracks());
 }
 
 /**
@@ -69,8 +63,8 @@ export function refreshLibrary() {
  */
 export function refreshTracks(assetIds: string[]) {
     const fresh = new Map(getTracksById(assetIds).map((t) => [t.assetId, t]));
-    const { allTracks, setLibraryTracks } = usePlayerStore.getState();
-    setLibraryTracks(allTracks.map((t) => fresh.get(t.assetId) ?? t));
+    const { allTracks, setTracks } = useLibraryStore.getState();
+    setTracks(allTracks.map((t) => fresh.get(t.assetId) ?? t));
 }
 
 let isSyncingLibrary = false;
@@ -93,23 +87,6 @@ function notifyLibraryScanned() {
             log.warn("Library-scanned listener failed", error);
         }
     }
-}
-
-async function backfillContentHashes(tracks: MusicTrack[], onProgress: () => void) {
-    if (tracks.length === 0) return;
-    log.debug(`Computing file signatures for ${tracks.length} tracks...`);
-    const CHUNK = 50;
-    for (let i = 0; i < tracks.length; i += CHUNK) {
-        const hashes = new Map<string, string>();
-        for (const t of tracks.slice(i, i + CHUNK)) {
-            const hash = computeContentHash(t.sourceUri, t.filename ?? t.sourceUri);
-            if (hash) hashes.set(t.assetId, hash);
-        }
-        await setContentHashesAsync(hashes);
-        // Give the UI thread a chance to render between chunks of synchronous file reads.
-        await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-    onProgress();
 }
 
 /**
@@ -255,15 +232,6 @@ export async function syncMusicLibrary(
             }
         }
 
-        // Tracks scanned before file signatures existed get one without re-reading their tags.
-        const toProcess = new Set(assetsToProcess.map((a) => a.cleanId));
-        await backfillContentHashes(
-            cachedTracks.filter(
-                (t) => !t.contentHash && currentAssetIds.has(t.assetId) && !toProcess.has(t.assetId)
-            ),
-            onProgress
-        );
-
         if (assetsToProcess.length === 0) {
             log.debug("No new or modified tracks to process.");
             return;
@@ -344,19 +312,12 @@ const PARSER_VERSION_KEY = "library.titleParserVersion";
  * null when the database could not be opened.
  */
 function showCachedLibrary(): { known: MusicTrack[]; reparse: boolean } | null {
-    const store = usePlayerStore.getState();
+    const library = useLibraryStore.getState();
     try {
         initDatabase();
-        try {
-            // Older versions kept artwork in the cache directory, which the system may empty; it
-            // is moved once, afterwards this is one query with no result. Lost files are re-read.
-            relocateArtwork(cacheDirectoryUri(), moveToArtworkDirectory);
-        } catch (error) {
-            log.warn("Could not move artwork out of the cache directory", error);
-        }
         const cached = getCachedTracks();
-        store.setLibraryTracks(cached);
-        if (cached.length > 0) store.setLibraryLoading(false);
+        library.setTracks(cached);
+        if (cached.length > 0) library.setLoading(false);
         // After an update of the name cleaning, every file is read again once so the new rules
         // apply to the whole library (analysed and edited tracks keep their names).
         const reparse = kvGet(PARSER_VERSION_KEY) !== String(TITLE_PARSER_VERSION);
@@ -364,7 +325,7 @@ function showCachedLibrary(): { known: MusicTrack[]; reparse: boolean } | null {
         return { known, reparse };
     } catch (error) {
         log.error("Error initializing tracks database:", error);
-        store.setLibraryLoading(false);
+        library.setLoading(false);
         return null;
     }
 }
@@ -374,24 +335,24 @@ function showCachedLibrary(): { known: MusicTrack[]; reparse: boolean } | null {
  * scan has finished (the settings screen shows it while it runs).
  */
 export async function startLibrarySync(force = false): Promise<void> {
-    const store = usePlayerStore.getState();
-    if (store.hasSynced && !force) return;
-    store.setHasSynced(true);
+    const { hasSynced, setHasSynced } = useLibraryStore.getState();
+    if (hasSynced && !force) return;
+    setHasSynced(true);
 
-    const library = showCachedLibrary();
-    if (!library) return;
+    const cached = showCachedLibrary();
+    if (!cached) return;
     // Lets the first screen render before the scan starts reading files.
     await new Promise((resolve) => setTimeout(resolve, 500));
     try {
-        await syncMusicLibrary(library.known, () => {
+        await syncMusicLibrary(cached.known, () => {
             refreshLibrary();
-            usePlayerStore.getState().setLibraryLoading(false);
+            useLibraryStore.getState().setLoading(false);
         });
-        if (library.reparse) kvSet(PARSER_VERSION_KEY, String(TITLE_PARSER_VERSION));
+        if (cached.reparse) kvSet(PARSER_VERSION_KEY, String(TITLE_PARSER_VERSION));
     } catch (error) {
         log.error("Error during syncMusicLibrary:", error);
     } finally {
-        usePlayerStore.getState().setLibraryLoading(false);
+        useLibraryStore.getState().setLoading(false);
         notifyLibraryScanned();
     }
 }

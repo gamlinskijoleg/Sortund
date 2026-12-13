@@ -23,7 +23,7 @@ import { evaluateSmartPlaylist } from "../../library/smart";
 import { importPlaylist } from "../../library/m3u-io";
 import { useAuthStore } from "../../store/useAuthStore";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { showToast } from "../../feedback/feedback-store";
 
@@ -77,11 +77,11 @@ export default function LibraryScreen() {
     const bottomSpace = useBottomSpace();
     const t = useT();
     const theme = useAppTheme();
-    const tracks = usePlayerStore((s) => s.libraryTracks);
-    const allTracks = usePlayerStore((s) => s.allTracks);
+    const tracks = useLibraryStore((s) => s.tracks);
+    const allTracks = useLibraryStore((s) => s.allTracks);
     const playlists = usePlaylistStore((s) => s.playlists);
     const email = useAuthStore((s) => s.user?.email);
-    const duplicateGroups = usePlayerStore((s) => s.duplicateGroups.length);
+    const duplicateGroups = useLibraryStore((s) => s.duplicateGroups.length);
     const [menuOpen, setMenuOpen] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
     const [name, setName] = useState("");

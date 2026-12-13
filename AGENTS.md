@@ -126,7 +126,8 @@ Single workflow `.github/workflows/pipeline.yml` (push to `main`; PRs run only `
   service container with test-only env values set in the workflow. They boot the real app through
   `configureAndListen` (`src/app.setup.ts`, shared with `main.ts`), so HTTP setup belongs there, not in
   `main.ts`. Locally: a throwaway Postgres container plus the same env variables as the workflow step.
-- `ci` also runs ruff/Black on `ops/` and `.github/scripts/` (Python there follows the worker's rules) and
+- `ci` also runs ruff/Black on `ops/` and `.github/scripts/` (Python there follows the worker's rules),
+  ShellCheck on `ops/*.sh`, and
   `.github/scripts/audit-deps.py`: backend `pnpm audit --prod` (high/critical fail) and pip-audit of the
   worker's runtime deps (any finding fails). Fix by updating the dependency; accept an advisory without a
   fix only via `AUDIT_IGNORE` in `pipeline.yml`, with a comment why. The frontend is not audited (Expo
@@ -134,14 +135,15 @@ Single workflow `.github/workflows/pipeline.yml` (push to `main`; PRs run only `
 - Dependabot (`.github/dependabot.yml`): weekly grouped PRs per ecosystem, minor/patch and major
   apart; Expo-SDK packages excluded (upgrade the SDK with `npx expo install`). Merging one deploys.
 - A ruleset on `main` forbids force-push and branch deletion: never rewrite pushed history.
-- A deploy whose container fails the health check restarts the previous image (rollback). Backend
+- Deploys run `ops/deploy-container.sh` on the server (`ssh server 'bash -s' < script`, the server's
+  login shell is zsh). A container that fails the health check gets the previous image back (rollback). Backend
   migrations have already run at that point - keep them backward compatible with the previous release.
 - Editing `pipeline.yml` or `detect-changes.py` rebuilds and redeploys everything.
 - The backend is bound to `127.0.0.1:3000` (app API, public through Tailscale Funnel) and `127.0.0.1:3001`
   (admin panel, admin API, Swagger - tailnet only via `tailscale serve --https=8443`). The public port
   serves an allowlist of route prefixes (`src/common/http/public-surface.ts`); a new controller the app
   needs must be added there, everything else stays admin-only. Never expose port 3001 through Funnel.
-- Pin third-party actions that receive secrets (e.g. `appleboy/ssh-action`) to a release SHA.
+- Pin third-party actions that receive secrets (e.g. `tailscale/github-action`) to a release SHA.
 - Server `olegserver` (SSH alias): containers `sortund-backend`, `sortund-postgres`, `ai-worker` on the
   Docker network `sortund-net`. Runtime secrets: `~/sortund/{backend,postgres,worker}.env` (chmod 600,
   never print their values). ONNX models: `~/sortund/models` (mounted read-only into the worker).

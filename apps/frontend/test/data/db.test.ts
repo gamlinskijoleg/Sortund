@@ -239,15 +239,6 @@ describe("batched writes", () => {
         expect(fake.statements.length - before).toBeLessThanOrEqual(10);
     });
 
-    it("stores file signatures", async () => {
-        const { db } = load();
-        await db.upsertScannedTracksAsync(["1", "2"].map((id) => scanned({ assetId: id })));
-
-        await db.setContentHashesAsync(new Map([["2", "mp3:abc"]]));
-
-        expect(db.getCachedTracks().map((t) => t.contentHash ?? null)).toEqual([null, "mp3:abc"]);
-    });
-
     it("loads selected tracks by id", async () => {
         const { db } = load();
         await db.upsertScannedTracksAsync(["1", "2", "3"].map((id) => scanned({ assetId: id })));
@@ -259,37 +250,5 @@ describe("batched writes", () => {
 
         expect(ids).toEqual(["1", "3"]);
         expect(db.getTracksById([])).toEqual([]);
-    });
-});
-
-describe("relocateArtwork", () => {
-    it("re-points moved artwork, re-reads tracks whose file is gone and retries failures", async () => {
-        const { db } = load();
-        const cache = "file:///data/app/cache/";
-        await db.upsertScannedTracksAsync([
-            scanned({ assetId: "moved", artwork: `${cache}artwork/cover_moved.png` }),
-            scanned({ assetId: "lost", artwork: `${cache}artwork/cover_lost.png` }),
-            scanned({ assetId: "failed", artwork: `${cache}artwork/cover_failed.png` }),
-            scanned({ assetId: "kept", artwork: "file:///data/app/files/artwork/cover_kept.jpg" }),
-            scanned({ assetId: "none" }),
-        ]);
-        const relocate = jest.fn((uri: string) => {
-            if (uri.includes("moved")) return "file:///data/app/files/artwork/cover_moved.png";
-            if (uri.includes("failed")) throw new Error("disk full");
-            return null;
-        });
-
-        db.relocateArtwork(cache, relocate);
-
-        expect(relocate).toHaveBeenCalledTimes(3);
-        const byId = Object.fromEntries(db.getCachedTracks().map((t) => [t.assetId, t]));
-        expect(byId.moved).toMatchObject({
-            artwork: "file:///data/app/files/artwork/cover_moved.png",
-            modificationTime: 1,
-        });
-        expect(byId.lost!.artwork).toBeUndefined();
-        expect(byId.lost!.modificationTime).toBe(0);
-        expect(byId.failed!.artwork).toBe(`${cache}artwork/cover_failed.png`);
-        expect(byId.kept!.artwork).toBe("file:///data/app/files/artwork/cover_kept.jpg");
     });
 });

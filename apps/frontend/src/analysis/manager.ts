@@ -20,19 +20,19 @@ const JOBS_PER_REQUEST = 100;
 const ARTWORK_TIMEOUT_MS = 30_000;
 
 /** Why the last batch stopped early; shown above the track list. */
-export type AnalysisStop = "limit" | "network";
+export type StopReason = "limit" | "network";
 
 interface AnalysisState {
     usage: Usage | null;
     activeModelVersion: string | null;
-    lastError: AnalysisStop | null;
+    stopReason: StopReason | null;
     refreshUsage: () => Promise<void>;
 }
 
 export const useAnalysisStore = create<AnalysisState>((set) => ({
     usage: null,
     activeModelVersion: null,
-    lastError: null,
+    stopReason: null,
     refreshUsage: async () => {
         if (!hasSession()) return;
         try {
@@ -55,18 +55,27 @@ export function uploadErrorKey(error: unknown): TranslationKey {
     return "ai.error.upload";
 }
 
+/** Why an error ends the whole batch, or null when only this track failed. */
+function stopReasonOf(error: unknown): StopReason | null {
+    if (error instanceof ApiError && error.code === "LIMIT_EXCEEDED") return "limit";
+    if (error instanceof NetworkError) return "network";
+    return null;
+}
+
+/** The local status of a track whose job the server has just accepted. */
+const statusOf = (job: Job) => (job.status === "processing" ? "processing" : "queued");
+
 /** Tracks shown as "queued" whose fragment is not uploaded yet. Lost when the app is closed. */
 const awaitingUpload = new Set<string>();
 
 const ids = (tracks: MusicTrack[]) => tracks.map((t) => t.assetId);
 
-/** Reloads just these tracks into the library (a full reload per upload would cost O(library)). */
-function refresh(tracks: MusicTrack[]) {
+function reloadTracks(tracks: MusicTrack[]) {
     if (tracks.length > 0) refreshTracks(ids(tracks));
 }
 
-/** Status of a track whose upload or job was abandoned: what it was before the analysis. */
-function giveBack(tracks: MusicTrack[]) {
+/** Puts back the status a track had before its analysis was requested. */
+function restorePreviousStatus(tracks: MusicTrack[]) {
     resetAnalysisStatus(
         tracks.filter((t) => t.isAnalyzed).map((t) => t.assetId),
         "done"
@@ -77,7 +86,7 @@ function giveBack(tracks: MusicTrack[]) {
     );
 }
 
-type UploadOutcome = "ok" | "failed" | "limit" | "network" | "signedOut";
+type UploadOutcome = "ok" | "failed" | StopReason | "signedOut";
 
 async function uploadOne(track: MusicTrack, force: boolean): Promise<UploadOutcome> {
     if (!hasSession()) return "signedOut";
@@ -89,20 +98,17 @@ async function uploadOne(track: MusicTrack, force: boolean): Promise<UploadOutco
             track.assetId,
             fragment.filename,
             force,
-            {
-                artist: track.artist,
-                title: track.title,
-            }
+            { artist: track.artist, title: track.title }
         );
         updateTrack(track.assetId, {
-            analysisStatus: job.status === "processing" ? "processing" : "queued",
+            analysisStatus: statusOf(job),
             analysisJobId: job.id,
             analysisError: undefined,
         });
         return "ok";
     } catch (error) {
-        if (error instanceof ApiError && error.code === "LIMIT_EXCEEDED") return "limit";
-        if (error instanceof NetworkError) return "network";
+        const stop = stopReasonOf(error);
+        if (stop) return stop;
         // A 401 after the refresh token was rejected: the session ended during the upload.
         if (!hasSession()) return "signedOut";
         log.warn(`Upload of ${track.assetId} for analysis failed`, error);
@@ -125,41 +131,40 @@ export async function analyzeTracks(tracks: MusicTrack[], options: { force?: boo
     // A second tap while the same tracks are still being uploaded must not send them twice.
     const batch = tracks.filter((t) => !awaitingUpload.has(t.assetId));
     if (batch.length === 0) return;
-    useAnalysisStore.setState({ lastError: null });
+    useAnalysisStore.setState({ stopReason: null });
     for (const t of batch) awaitingUpload.add(t.assetId);
     // Also forgets the previous job, so polling cannot apply its old result meanwhile.
     resetAnalysisStatus(ids(batch), "queued");
-    refresh(batch);
+    reloadTracks(batch);
 
-    const queue = [...batch];
-    let stoppedBy: Exclude<UploadOutcome, "ok" | "failed"> | null = null;
-    const worker = async () => {
-        while (!stoppedBy && queue.length > 0) {
-            const track = queue.shift()!;
+    const notSent = [...batch];
+    let stoppedBy: StopReason | "signedOut" | null = null;
+    const uploadUntilStopped = async () => {
+        while (!stoppedBy) {
+            const track = notSent.shift();
+            if (!track) return;
             const outcome = await uploadOne(track, !!options.force);
             awaitingUpload.delete(track.assetId);
             if (outcome !== "ok" && outcome !== "failed") {
                 stoppedBy ??= outcome;
-                giveBack([track]);
+                restorePreviousStatus([track]);
             }
-            refresh([track]);
+            reloadTracks([track]);
         }
     };
-    await Promise.all(Array.from({ length: UPLOAD_CONCURRENCY }, worker));
+    await Promise.all(Array.from({ length: UPLOAD_CONCURRENCY }, uploadUntilStopped));
 
-    for (const t of queue) awaitingUpload.delete(t.assetId);
-    giveBack(queue);
-    refresh(queue);
-    if (stoppedBy === "limit" || stoppedBy === "network") {
-        useAnalysisStore.setState({ lastError: stoppedBy });
-    }
+    for (const t of notSent) awaitingUpload.delete(t.assetId);
+    restorePreviousStatus(notSent);
+    reloadTracks(notSent);
+    if (stoppedBy !== "signedOut") useAnalysisStore.setState({ stopReason: stoppedBy });
     void useAnalysisStore.getState().refreshUsage();
     startPolling();
 }
 
 /** Retries failed tracks: server-side retry when the fragment is still stored, re-upload otherwise. */
 export async function retryFailed(tracks: MusicTrack[]) {
-    useAnalysisStore.setState({ lastError: null });
+    useAnalysisStore.setState({ stopReason: null });
     const reupload: MusicTrack[] = [];
     for (const track of tracks) {
         if (!track.analysisJobId) {
@@ -168,21 +173,13 @@ export async function retryFailed(tracks: MusicTrack[]) {
         }
         try {
             const job = await analysisApi.retry(track.analysisJobId);
-            updateTrack(track.assetId, {
-                analysisStatus: job.status === "processing" ? "processing" : "queued",
-                analysisError: undefined,
-            });
+            updateTrack(track.assetId, { analysisStatus: statusOf(job), analysisError: undefined });
         } catch (error) {
-            const stop: AnalysisStop | null =
-                error instanceof ApiError && error.code === "LIMIT_EXCEEDED"
-                    ? "limit"
-                    : error instanceof NetworkError
-                      ? "network"
-                      : null;
+            const stop = stopReasonOf(error);
             if (stop) {
                 // Uploading the fragments again would fail the same way.
-                useAnalysisStore.setState({ lastError: stop });
-                refresh(tracks);
+                useAnalysisStore.setState({ stopReason: stop });
+                reloadTracks(tracks);
                 startPolling();
                 return;
             }
@@ -190,7 +187,7 @@ export async function retryFailed(tracks: MusicTrack[]) {
             reupload.push(track);
         }
     }
-    refresh(tracks);
+    reloadTracks(tracks);
     if (reupload.length) await analyzeTracks(reupload);
     else startPolling();
 }
@@ -240,15 +237,17 @@ async function handleJob(job: Job) {
     }
 }
 
+const hasJob = (t: MusicTrack): t is MusicTrack & { analysisJobId: string } => !!t.analysisJobId;
+
 /** One poll: applies finished jobs; "done" once nothing is pending (or the session ended). */
 async function pollJobs(): Promise<PollOutcome> {
     if (!hasSession()) return "done";
     const pending = getTracksByStatus(["queued", "processing"]);
     // Queued, but neither uploaded nor being uploaded: the app was closed during a batch.
     const interrupted = pending.filter((t) => !t.analysisJobId && !awaitingUpload.has(t.assetId));
-    giveBack(interrupted);
-    refresh(interrupted);
-    const withJob = pending.filter((t) => t.analysisJobId);
+    restorePreviousStatus(interrupted);
+    reloadTracks(interrupted);
+    const withJob = pending.filter(hasJob);
     if (withJob.length === 0) {
         void useAnalysisStore.getState().refreshUsage();
         return "done";
@@ -256,7 +255,7 @@ async function pollJobs(): Promise<PollOutcome> {
 
     for (let i = 0; i < withJob.length; i += JOBS_PER_REQUEST) {
         const chunk = withJob.slice(i, i + JOBS_PER_REQUEST);
-        const jobs = await analysisApi.jobs(chunk.map((t) => t.analysisJobId!));
+        const jobs = await analysisApi.jobs(chunk.map((t) => t.analysisJobId));
         for (const job of jobs) {
             try {
                 await handleJob(job);
@@ -268,8 +267,8 @@ async function pollJobs(): Promise<PollOutcome> {
         // Jobs the server does not return do not exist for this account (e.g. they were sent
         // while another account was signed in): the tracks can be analysed again.
         const known = new Set(jobs.map((j) => j.id));
-        giveBack(chunk.filter((t) => !known.has(t.analysisJobId!)));
-        refresh(chunk);
+        restorePreviousStatus(chunk.filter((t) => !known.has(t.analysisJobId)));
+        reloadTracks(chunk);
     }
     return hasSession() ? "continue" : "done";
 }

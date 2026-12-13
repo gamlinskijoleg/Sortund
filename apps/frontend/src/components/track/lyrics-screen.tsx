@@ -10,6 +10,7 @@ import { activeLineIndex, parseLrc, type LrcLine } from "../../library/lrc";
 import { artistLabel } from "../../library/track-utils";
 import { playQueue } from "../../player/play-queue";
 import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useAppTheme } from "../../theme/app-theme";
 
 /** After the user scrolls by hand, the view stops following the song for a moment. */
@@ -97,7 +98,7 @@ export default function LyricsScreen() {
     const { assetId } = useLocalSearchParams<{ assetId: string }>();
     const t = useT();
     const theme = useAppTheme();
-    const track = usePlayerStore((s) => s.allTracks.find((x) => x.assetId === assetId));
+    const track = useLibraryStore((s) => s.allTracks.find((x) => x.assetId === assetId));
     const isCurrent = usePlayerStore((s) => s.activeTrack?.assetId === assetId);
     const player = usePlayerStore((s) => s.playerInstance);
 

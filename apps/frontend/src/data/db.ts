@@ -117,16 +117,7 @@ export function initDatabase() {
 function migrate() {
     const db = connection;
     const row = db.getFirstSync<{ user_version: number }>("PRAGMA user_version");
-    let version = row?.user_version ?? 0;
-
-    // Databases created by the first app version have the tracks table but user_version 0.
-    if (version === 0) {
-        const exists = db.getFirstSync<{ name: string }>(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='tracks'"
-        );
-        if (exists) version = 1;
-    }
-
+    const version = row?.user_version ?? 0;
     for (let v = version; v < MIGRATIONS.length; v++) {
         db.withTransactionSync(() => {
             db.execSync(MIGRATIONS[v]!);
@@ -453,24 +444,6 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
     });
 }
 
-/** Stores file signatures computed for tracks scanned before signatures existed. */
-export async function setContentHashesAsync(hashes: Map<string, string>) {
-    if (hashes.size === 0) return;
-    const db = database();
-    await db.withTransactionAsync(async () => {
-        const statement = await db.prepareAsync(
-            "UPDATE tracks SET contentHash = $hash WHERE assetId = $assetId"
-        );
-        try {
-            for (const [assetId, hash] of hashes) {
-                await statement.executeAsync({ $hash: hash, $assetId: assetId });
-            }
-        } finally {
-            await statement.finalizeAsync();
-        }
-    });
-}
-
 /** Removes tracks together with their playlist entries. */
 export async function deleteTracksByIdAsync(assetIds: string[]) {
     if (assetIds.length === 0) return;
@@ -480,41 +453,6 @@ export async function deleteTracksByIdAsync(assetIds: string[]) {
             const list = placeholders(ids.length);
             await db.runAsync(`DELETE FROM tracks WHERE assetId IN (${list})`, ...ids);
             await db.runAsync(`DELETE FROM playlist_tracks WHERE assetId IN (${list})`, ...ids);
-        }
-    });
-}
-
-/**
- * Re-points artwork stored under `prefix` (once per install: older versions kept artwork in the
- * cache directory, which the system may empty). `relocate` moves a file and returns its new URI, or
- * null when the file is gone; such a track gets modificationTime 0, so the next scan reads it again
- * and extracts its artwork anew. A track whose file could not be moved keeps its URI and is retried
- * at the next start.
- */
-export function relocateArtwork(prefix: string, relocate: (uri: string) => string | null) {
-    const db = database();
-    const rows = db.getAllSync<{ assetId: string; artwork: string }>(
-        "SELECT assetId, artwork FROM tracks WHERE instr(artwork, ?) = 1",
-        prefix
-    );
-    if (rows.length === 0) return;
-    log.debug(`Moving ${rows.length} artwork files out of the cache directory`);
-    db.withTransactionSync(() => {
-        for (const { assetId, artwork } of rows) {
-            let uri: string | null;
-            try {
-                uri = relocate(artwork);
-            } catch (error) {
-                log.warn(`Could not move the artwork of track ${assetId}`, error);
-                continue;
-            }
-            if (uri) db.runSync("UPDATE tracks SET artwork = ? WHERE assetId = ?", uri, assetId);
-            else {
-                db.runSync(
-                    "UPDATE tracks SET artwork = NULL, modificationTime = 0 WHERE assetId = ?",
-                    assetId
-                );
-            }
         }
     });
 }

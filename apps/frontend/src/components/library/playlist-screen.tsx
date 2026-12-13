@@ -26,7 +26,7 @@ import { deleteUnusedCovers, pickPlaylistCover } from "../../library/playlist-co
 import { log } from "../../utils/logger";
 import type { MusicTrack, Playlist } from "../../data/types";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { showToast, showDialog } from "../../feedback/feedback-store";
 
@@ -105,8 +105,8 @@ export default function PlaylistScreen() {
     // way back, instead of flashing "not found".
     const [deleted, setDeleted] = useState<Playlist | null>(null);
     const playlist = stored ?? deleted ?? undefined;
-    const library = usePlayerStore((s) => s.libraryTracks);
-    const allTracks = usePlayerStore((s) => s.allTracks);
+    const library = useLibraryStore((s) => s.tracks);
+    const allTracks = useLibraryStore((s) => s.allTracks);
     const [renameOpen, setRenameOpen] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const [editing, setEditing] = useState(false);

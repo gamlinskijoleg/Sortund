@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 import numpy as np
 import pytest
 
-from app.main import app, cleanup_temp_file, lifespan
+from app.main import MAX_UPLOAD_BYTES, app, cleanup_temp_file, lifespan
 from app.ml.features import FEATURE_SIZE
 from app.ml.genre_model import BASE_DATASET_FILE, GenreModelRegistry
 from app.schemas.analysis import AnalyzeResult, FingerprintResult, Recognition
@@ -34,6 +34,14 @@ def test_analyze_track_invalid_format(client, sample_audio_content):
     response = client.post("/v1/analyze-track", files={"file": ("test.txt", sample_audio_content, "text/plain")})
     assert response.status_code == 400
     assert response.json() == {"detail": "Unsupported audio format."}
+
+
+def test_analyze_track_too_large(client, mocker):
+    pipeline = mocker.patch("app.main.execute_analysis_pipeline", new_callable=AsyncMock)
+    oversized = b"\0" * (MAX_UPLOAD_BYTES + 1)
+    response = client.post("/v1/analyze-track", files={"file": ("big.mp3", oversized, "audio/mpeg")})
+    assert response.status_code == 413
+    pipeline.assert_not_called()
 
 
 def test_analyze_track_success(client, sample_audio_content, mocker):

@@ -19,7 +19,7 @@ import {
     CountPill,
 } from "../ui/primitives";
 import { AddToPlaylistSheet } from "./add-to-playlist-sheet";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useAuthStore } from "../../store/useAuthStore";
 import { analyzeTracks } from "../../analysis/manager";
 import { registerForPushNotifications } from "../../notifications/push";
@@ -140,10 +140,10 @@ export default function TrackCardScreen() {
     const t = useT();
     const label = useValueLabel();
     const theme = useAppTheme();
-    const track = usePlayerStore((s) => s.allTracks.find((x) => x.assetId === assetId));
-    const library = usePlayerStore((s) => s.libraryTracks);
+    const track = useLibraryStore((s) => s.allTracks.find((x) => x.assetId === assetId));
+    const library = useLibraryStore((s) => s.tracks);
     const signedIn = useAuthStore((s) => s.status === "signedIn");
-    const copies = usePlayerStore(
+    const copies = useLibraryStore(
         (s) =>
             s.duplicateGroups.find((g) => g.copies.some((c) => c.assetId === assetId))?.copies
                 .length ?? 0

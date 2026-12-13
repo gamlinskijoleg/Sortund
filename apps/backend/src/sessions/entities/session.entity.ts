@@ -14,7 +14,7 @@ export class Session {
     @JoinColumn({ name: "user_id" })
     user!: User;
 
-    /** bcrypt hash of the raw refresh JWT. */
+    /** SHA-256 of the raw refresh JWT (see hashRefreshToken). */
     @Column({ name: "refresh_token_hash", length: 255 })
     refreshTokenHash!: string;
 

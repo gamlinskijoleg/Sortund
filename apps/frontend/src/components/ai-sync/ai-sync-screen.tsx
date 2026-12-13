@@ -49,7 +49,7 @@ import { kvGet, kvSet } from "../../data/db";
 import type { AnalysisStatus, MusicTrack } from "../../data/types";
 import { useT, type TranslationKey } from "../../i18n";
 import { useAuthStore } from "../../store/useAuthStore";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useUiStore } from "../../store/useUiStore";
 import { useAppTheme } from "../../theme/app-theme";
 
@@ -139,11 +139,11 @@ function readDismissal(): UsageDismissal | null {
 export default function AiAnalyzeScreen() {
     const t = useT();
     const theme = useAppTheme();
-    const tracks = usePlayerStore((s) => s.libraryTracks);
+    const tracks = useLibraryStore((s) => s.tracks);
     const signedIn = useAuthStore((s) => s.status === "signedIn");
     const email = useAuthStore((s) => s.user?.email);
     const usage = useAnalysisStore((s) => s.usage);
-    const lastError = useAnalysisStore((s) => s.lastError);
+    const stopReason = useAnalysisStore((s) => s.stopReason);
     const activeModel = useAnalysisStore((s) => s.activeModelVersion);
     const setChromeHidden = useUiStore((s) => s.setBottomChromeHidden);
 
@@ -339,7 +339,7 @@ export default function AiAnalyzeScreen() {
                 </View>
             )}
 
-            {lastError === "limit" && (
+            {stopReason === "limit" && (
                 <Notice
                     tone="warning"
                     text={
@@ -349,7 +349,7 @@ export default function AiAnalyzeScreen() {
                     }
                 />
             )}
-            {lastError === "network" && <Notice tone="error" text={t("auth.network")} />}
+            {stopReason === "network" && <Notice tone="error" text={t("auth.network")} />}
 
             <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
                 {groups.notAnalyzed.length > 0 ? (

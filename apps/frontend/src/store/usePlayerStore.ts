@@ -1,4 +1,3 @@
-import { findDuplicates, type DuplicateGroup } from "../library/duplicates";
 import { create } from "zustand";
 import type { MusicTrack } from "../data/types";
 import { AudioPlayer } from "expo-audio";
@@ -9,9 +8,9 @@ export type RepeatMode = "off" | "all" | "one";
 export const RESTART_ON_PREVIOUS_S = 3;
 
 interface PlayerState {
-    tracks: MusicTrack[];
-    /** Queue in its original order, restored when shuffle is switched off. */
-    originalTracks: MusicTrack[];
+    queue: MusicTrack[];
+    /** The queue in its original order, restored when shuffle is switched off. */
+    unshuffledQueue: MusicTrack[];
     currentIndex: number;
     activeTrack: MusicTrack | null;
     playerInstance: AudioPlayer | null;
@@ -23,16 +22,6 @@ interface PlayerState {
     playRequest: number;
     shuffle: boolean;
     repeat: RepeatMode;
-
-    // Library cache
-    /** Library without hidden duplicates: what lists, filters, smart playlists and analysis use. */
-    libraryTracks: MusicTrack[];
-    /** Every scanned file, including hidden duplicates; use it to look tracks up by id. */
-    allTracks: MusicTrack[];
-    /** Groups of identical files (the same audio in several folders). */
-    duplicateGroups: DuplicateGroup[];
-    isLibraryLoading: boolean;
-    hasSynced: boolean;
 
     setPlayerInstance: (player: AudioPlayer) => void;
     setQueue: (tracks: MusicTrack[], startIndex: number) => void;
@@ -48,9 +37,11 @@ interface PlayerState {
     toggleShuffle: () => void;
     cycleRepeat: () => void;
 
-    setLibraryTracks: (tracks: MusicTrack[]) => void;
-    setLibraryLoading: (loading: boolean) => void;
-    setHasSynced: (synced: boolean) => void;
+    /**
+     * The library was reloaded: queue entries get the fresh track data (titles, artwork) and
+     * entries whose files are gone are dropped; the playing track stays until playback moves on.
+     */
+    updateQueueTracks: (library: MusicTrack[]) => void;
 }
 
 /** Fisher–Yates shuffle that keeps `first` at position 0. */
@@ -96,8 +87,8 @@ export function upNext(tracks: MusicTrack[], currentIndex: number, repeat: Repea
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
-    tracks: [],
-    originalTracks: [],
+    queue: [],
+    unshuffledQueue: [],
     currentIndex: -1,
     activeTrack: null,
     playerInstance: null,
@@ -105,45 +96,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     shuffle: false,
     repeat: "all",
 
-    libraryTracks: [],
-    allTracks: [],
-    duplicateGroups: [],
-    isLibraryLoading: true,
-    hasSynced: false,
-
-    setLibraryTracks: (tracks) => {
-        // Keep queue entries in sync with edited track data (titles, artwork) and drop entries
-        // whose files are gone; the playing track itself stays until playback moves on.
-        const byId = new Map(tracks.map((t) => [t.assetId, t]));
-        const { activeTrack, tracks: queue, originalTracks, currentIndex } = get();
-        const { visible, groups } = findDuplicates(tracks);
+    updateQueueTracks: (library) => {
+        const byId = new Map(library.map((t) => [t.assetId, t]));
+        const { activeTrack, queue, unshuffledQueue, currentIndex } = get();
         const refreshed = refreshQueue(queue, currentIndex, byId);
         const activeId = activeTrack?.assetId;
         // The unshuffled order has no current position; it keeps the playing track by id.
-        const original = originalTracks
+        const unshuffled = unshuffledQueue
             .map((t) => byId.get(t.assetId) ?? (t.assetId === activeId ? t : undefined))
             .filter((t): t is MusicTrack => t !== undefined);
         set({
-            libraryTracks: visible,
-            allTracks: tracks,
-            duplicateGroups: groups,
-            tracks: refreshed.tracks,
+            queue: refreshed.tracks,
             currentIndex: refreshed.currentIndex,
-            originalTracks: original,
+            unshuffledQueue: unshuffled,
             activeTrack: activeTrack ? (byId.get(activeTrack.assetId) ?? activeTrack) : null,
         });
     },
-    setLibraryLoading: (loading) => set({ isLibraryLoading: loading }),
-    setHasSynced: (synced) => set({ hasSynced: synced }),
     setPlayerInstance: (playerInstance) => set({ playerInstance }),
 
-    setQueue: (tracks, startIndex) => {
-        const track = tracks[startIndex] || null;
+    setQueue: (queue, startIndex) => {
+        const track = queue[startIndex] || null;
         const playRequest = get().playRequest + 1;
-        if (get().shuffle && tracks.length > 1) {
+        if (get().shuffle && queue.length > 1) {
             set({
-                originalTracks: tracks,
-                tracks: shuffleQueue(tracks, track),
+                unshuffledQueue: queue,
+                queue: shuffleQueue(queue, track),
                 currentIndex: track ? 0 : -1,
                 activeTrack: track,
                 playRequest,
@@ -151,8 +128,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             return;
         }
         set({
-            tracks,
-            originalTracks: tracks,
+            queue,
+            unshuffledQueue: queue,
             currentIndex: startIndex,
             activeTrack: track,
             playRequest,
@@ -160,29 +137,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     },
 
     playNext: () => {
-        const { tracks, currentIndex, repeat } = get();
-        if (tracks.length === 0) return;
-        const atEnd = currentIndex + 1 >= tracks.length;
+        const { queue, currentIndex, repeat } = get();
+        if (queue.length === 0) return;
+        const atEnd = currentIndex + 1 >= queue.length;
         if (atEnd && repeat === "off") return;
         const nextIndex = atEnd ? 0 : currentIndex + 1;
         set({
             currentIndex: nextIndex,
-            activeTrack: tracks[nextIndex]!,
+            activeTrack: queue[nextIndex]!,
             playRequest: get().playRequest + 1,
         });
     },
 
     handleTrackFinished: () => {
-        const { repeat, tracks, currentIndex } = get();
+        const { repeat, queue, currentIndex } = get();
         if (repeat === "one") return "replay";
-        if (repeat === "off" && currentIndex + 1 >= tracks.length) return "stop";
+        if (repeat === "off" && currentIndex + 1 >= queue.length) return "stop";
         get().playNext();
         return "next";
     },
 
     playPrevious: (positionSeconds = 0) => {
-        const { tracks, currentIndex, repeat, activeTrack } = get();
-        if (tracks.length === 0) return;
+        const { queue, currentIndex, repeat, activeTrack } = get();
+        if (queue.length === 0) return;
         // Restart the current track when it has played a while, and at the start of a queue that
         // does not repeat (only a repeating queue wraps around, as "next" does at its end).
         if (
@@ -192,42 +169,42 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             set({ playRequest: get().playRequest + 1 });
             return;
         }
-        const prevIndex = (currentIndex - 1 + tracks.length) % tracks.length;
+        const prevIndex = (currentIndex - 1 + queue.length) % queue.length;
         set({
             currentIndex: prevIndex,
-            activeTrack: tracks[prevIndex]!,
+            activeTrack: queue[prevIndex]!,
             playRequest: get().playRequest + 1,
         });
     },
 
     selectTrackById: (assetId) => {
-        const { tracks } = get();
-        const index = tracks.findIndex((t) => t.assetId === assetId);
+        const { queue } = get();
+        const index = queue.findIndex((t) => t.assetId === assetId);
         if (index !== -1) {
             set({
                 currentIndex: index,
-                activeTrack: tracks[index]!,
+                activeTrack: queue[index]!,
                 playRequest: get().playRequest + 1,
             });
         }
     },
 
     toggleShuffle: () => {
-        const { shuffle, tracks, originalTracks, activeTrack } = get();
+        const { shuffle, queue, unshuffledQueue, activeTrack } = get();
         if (!shuffle) {
-            const shuffled = shuffleQueue(tracks, activeTrack);
+            const shuffled = shuffleQueue(queue, activeTrack);
             set({
                 shuffle: true,
-                originalTracks: tracks,
-                tracks: shuffled,
+                unshuffledQueue: queue,
+                queue: shuffled,
                 currentIndex: activeTrack ? 0 : -1,
             });
         } else {
-            const restored = originalTracks.length ? originalTracks : tracks;
+            const restored = unshuffledQueue.length ? unshuffledQueue : queue;
             const index = activeTrack
                 ? restored.findIndex((t) => t.assetId === activeTrack.assetId)
                 : -1;
-            set({ shuffle: false, tracks: restored, currentIndex: index });
+            set({ shuffle: false, queue: restored, currentIndex: index });
         }
     },
 

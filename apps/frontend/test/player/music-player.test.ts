@@ -234,7 +234,7 @@ describe("music-player: (re)starting playback", () => {
     it("does not restart playback when only track data changes (library re-scan)", async () => {
         store.getState().setQueue([track("1")], 0);
         await settle();
-        store.getState().setLibraryTracks([track("1", { title: "Renamed" })]);
+        store.getState().updateQueueTracks([track("1", { title: "Renamed" })]);
         store.getState().toggleShuffle();
         store.getState().cycleRepeat();
         await settle();
@@ -355,8 +355,8 @@ describe("music-player: heart button in the notification", () => {
     function refreshWithFavourite(id: string, isFavourite: boolean) {
         const tracks = store
             .getState()
-            .tracks.map((x) => (x.assetId === id ? { ...x, isFavourite } : x));
-        store.getState().setLibraryTracks(tracks);
+            .queue.map((x) => (x.assetId === id ? { ...x, isFavourite } : x));
+        store.getState().updateQueueTracks(tracks);
     }
     const lastRating = () => mockMetadata.at(-1)?.rating;
 

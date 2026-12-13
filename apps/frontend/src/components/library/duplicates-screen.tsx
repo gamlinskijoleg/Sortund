@@ -10,7 +10,7 @@ import { useTrackMenu } from "../shared/track-menu";
 import { playQueue } from "../../player/play-queue";
 import { useT } from "../../i18n";
 import { folderOf } from "../../library/duplicates";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useAppTheme } from "../../theme/app-theme";
 
 /**
@@ -22,7 +22,7 @@ export default function DuplicatesScreen() {
     const t = useT();
     const trackMenu = useTrackMenu();
     const theme = useAppTheme();
-    const groups = usePlayerStore((s) => s.duplicateGroups);
+    const groups = useLibraryStore((s) => s.duplicateGroups);
 
     const sections = groups.map((g) => ({
         key: g.primary.contentHash ?? g.primary.assetId,

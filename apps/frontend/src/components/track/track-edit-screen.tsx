@@ -30,7 +30,7 @@ import { saveTrackEdits } from "../../data/library";
 import { trackYear } from "../../library/track-utils";
 import { GENRES, MOODS } from "../../library/taxonomy";
 import { isOneOf } from "../../utils/guards";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useT, useValueLabel } from "../../i18n";
 import { useAppTheme } from "../../theme/app-theme";
 import { writeTagsWithFeedback } from "./write-tags";
@@ -164,7 +164,7 @@ export default function TrackEditScreen() {
     const t = useT();
     const label = useValueLabel();
     const theme = useAppTheme();
-    const track = usePlayerStore((s) => s.allTracks.find((x) => x.assetId === assetId));
+    const track = useLibraryStore((s) => s.allTracks.find((x) => x.assetId === assetId));
 
     const [title, setTitle] = useState(track?.title ?? "");
     const [artist, setArtist] = useState(track?.artist ?? "");
@@ -227,7 +227,7 @@ export default function TrackEditScreen() {
         if (writeFile) {
             setSaving(true);
             const updated =
-                usePlayerStore.getState().allTracks.find((x) => x.assetId === track.assetId) ??
+                useLibraryStore.getState().allTracks.find((x) => x.assetId === track.assetId) ??
                 track;
             await writeTagsWithFeedback(updated, t);
             setSaving(false);

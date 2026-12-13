@@ -27,19 +27,3 @@ export function saveArtworkFromBase64(base64WithPrefix: string, assetId?: string
         return null;
     }
 }
-
-/** URI prefix of the cache directory, where versions before the artwork directory kept artwork. */
-export function cacheDirectoryUri(): string {
-    return Paths.cache.uri.replace(/\/?$/, "/");
-}
-
-/**
- * Moves an artwork file into the artwork directory and returns its new URI, or null when the file
- * no longer exists. Throws when the file exists but could not be moved.
- */
-export function moveToArtworkDirectory(uri: string): string | null {
-    const file = new File(uri);
-    if (!file.exists) return null;
-    file.moveSync(artworkDirectory(), { overwrite: true });
-    return file.uri;
-}

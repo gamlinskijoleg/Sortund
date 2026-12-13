@@ -38,17 +38,14 @@ describe("usePlayerStore", () => {
     beforeEach(() => {
         // Reset the store state before each test
         usePlayerStore.setState({
-            tracks: [],
+            queue: [],
             currentIndex: -1,
             activeTrack: null,
             playerInstance: null,
             playRequest: 0,
             shuffle: false,
             repeat: "all",
-            originalTracks: [],
-            libraryTracks: [],
-            isLibraryLoading: true,
-            hasSynced: false,
+            unshuffledQueue: [],
         });
     });
 
@@ -57,7 +54,7 @@ describe("usePlayerStore", () => {
             usePlayerStore.getState().setQueue(mockTracks, 0);
 
             const state = usePlayerStore.getState();
-            expect(state.tracks).toEqual(mockTracks);
+            expect(state.queue).toEqual(mockTracks);
             expect(state.currentIndex).toBe(0);
             expect(state.activeTrack).toEqual(mockTracks[0]);
             expect(state.playRequest).toBe(1);
@@ -160,27 +157,27 @@ describe("usePlayerStore", () => {
             usePlayerStore.getState().setQueue(mockTracks, 1);
             usePlayerStore.getState().toggleShuffle();
             let state = usePlayerStore.getState();
-            expect(state.tracks[0]).toBe(mockTracks[1]);
+            expect(state.queue[0]).toBe(mockTracks[1]);
             expect(state.currentIndex).toBe(0);
             expect(state.playRequest).toBe(1); // the playing track is not restarted
 
             usePlayerStore.getState().toggleShuffle();
             state = usePlayerStore.getState();
-            expect(state.tracks).toEqual(mockTracks);
+            expect(state.queue).toEqual(mockTracks);
             expect(state.currentIndex).toBe(1);
         });
     });
 
-    describe("setLibraryTracks", () => {
+    describe("updateQueueTracks", () => {
         it("refreshes the unshuffled queue too, so turning shuffle off keeps edited data", () => {
-            usePlayerStore.setState({ shuffle: false, originalTracks: [] });
+            usePlayerStore.setState({ shuffle: false, unshuffledQueue: [] });
             usePlayerStore.getState().setQueue(mockTracks, 0);
             usePlayerStore.getState().toggleShuffle();
             const edited = mockTracks.map((t) => ({ ...t, title: `${t.title} (edited)` }));
-            usePlayerStore.getState().setLibraryTracks(edited);
+            usePlayerStore.getState().updateQueueTracks(edited);
             usePlayerStore.getState().toggleShuffle();
 
-            const titles = usePlayerStore.getState().tracks.map((t) => t.title);
+            const titles = usePlayerStore.getState().queue.map((t) => t.title);
             expect(titles).toEqual(edited.map((t) => t.title));
         });
 
@@ -188,10 +185,10 @@ describe("usePlayerStore", () => {
             const four = [...mockTracks, { ...mockTracks[0]!, assetId: "4", title: "Track 4" }];
             usePlayerStore.getState().setQueue(four, 0);
             // Track 2 was deleted; the rescanned library no longer has it.
-            usePlayerStore.getState().setLibraryTracks(four.filter((t) => t.assetId !== "2"));
+            usePlayerStore.getState().updateQueueTracks(four.filter((t) => t.assetId !== "2"));
 
             const state = usePlayerStore.getState();
-            expect(state.tracks.map((t) => t.assetId)).toEqual(["1", "3", "4"]);
+            expect(state.queue.map((t) => t.assetId)).toEqual(["1", "3", "4"]);
             expect(state.currentIndex).toBe(0);
             state.playNext();
             expect(usePlayerStore.getState().activeTrack?.assetId).toBe("3");
@@ -199,25 +196,31 @@ describe("usePlayerStore", () => {
 
         it("keeps the playing track when its file is gone, and the position after it", () => {
             usePlayerStore.getState().setQueue(mockTracks, 1);
-            usePlayerStore.getState().setLibraryTracks(mockTracks.filter((t) => t.assetId !== "2"));
+            usePlayerStore
+                .getState()
+                .updateQueueTracks(mockTracks.filter((t) => t.assetId !== "2"));
 
             const state = usePlayerStore.getState();
             expect(state.activeTrack?.assetId).toBe("2");
-            expect(state.tracks.map((t) => t.assetId)).toEqual(["1", "2", "3"]);
+            expect(state.queue.map((t) => t.assetId)).toEqual(["1", "2", "3"]);
             expect(state.currentIndex).toBe(1);
             state.playNext();
             // Once playback has moved on, the next refresh drops the missing track.
-            usePlayerStore.getState().setLibraryTracks(mockTracks.filter((t) => t.assetId !== "2"));
-            expect(usePlayerStore.getState().tracks.map((t) => t.assetId)).toEqual(["1", "3"]);
+            usePlayerStore
+                .getState()
+                .updateQueueTracks(mockTracks.filter((t) => t.assetId !== "2"));
+            expect(usePlayerStore.getState().queue.map((t) => t.assetId)).toEqual(["1", "3"]);
             expect(usePlayerStore.getState().currentIndex).toBe(1);
         });
 
         it("drops deleted files from the unshuffled order too", () => {
             usePlayerStore.getState().setQueue(mockTracks, 0);
             usePlayerStore.getState().toggleShuffle();
-            usePlayerStore.getState().setLibraryTracks(mockTracks.filter((t) => t.assetId !== "3"));
+            usePlayerStore
+                .getState()
+                .updateQueueTracks(mockTracks.filter((t) => t.assetId !== "3"));
             usePlayerStore.getState().toggleShuffle();
-            expect(usePlayerStore.getState().tracks.map((t) => t.assetId)).toEqual(["1", "2"]);
+            expect(usePlayerStore.getState().queue.map((t) => t.assetId)).toEqual(["1", "2"]);
         });
     });
 

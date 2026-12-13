@@ -114,15 +114,17 @@ where it only runs the checks):
 
 `.github/scripts/detect-changes.py` decides what changed; for `pnpm-lock.yaml` it compares the
 per-app `importers` blocks, so a backend-only dependency change does not ship a new APK. Builds run in
-parallel with `ci`, but nothing is published or deployed unless `ci` passed. After a healthy deploy the
-image is also tagged `:latest`; the server keeps the previous image for rollback. Changing the workflow
+parallel with `ci`, but nothing is published or deployed unless `ci` passed. Both deploy jobs connect
+to the tailnet and run `ops/deploy-container.sh` on the server over SSH: it pulls the new image, replaces
+the container, waits for its health URLs and starts the previous image again if they never answer.
+After a healthy deploy the image is also tagged `:latest`; the server keeps the previous image for rollback. Changing the workflow
 itself rebuilds and redeploys everything. Manual run: _Actions -> CI/CD -> Run workflow_ (choose what to
 build).
 
 Checks beyond lint and tests, all in `ci` (so they also gate releases and deploys):
 
 1. ruff and Black also cover the server scripts in `ops/` and the CI helpers in `.github/scripts/`
-   (each folder has a `pyproject.toml` that extends the worker's rules).
+   (each folder has a `pyproject.toml` that extends the worker's rules); ShellCheck covers `ops/*.sh`.
 2. Dependency audit (`.github/scripts/audit-deps.py`, report on the run's summary page):
    `pnpm audit --prod` for the backend fails on high and critical advisories, pip-audit over the
    worker's locked runtime dependencies fails on any finding. The frontend is not audited: its findings are all in

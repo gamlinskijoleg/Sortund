@@ -159,7 +159,7 @@ beforeEach(() => {
     createFragment.mockClear();
     applyAnalysisResult.mockReset();
     File.downloadFileAsync.mockReset();
-    manager.useAnalysisStore.setState({ lastError: null });
+    manager.useAnalysisStore.setState({ stopReason: null });
 });
 afterEach(() => {
     manager.stopPolling();
@@ -190,7 +190,7 @@ describe("analyzeTracks", () => {
         await manager.analyzeTracks(tracks);
         expect(createFragment.mock.calls.length).toBeLessThanOrEqual(2);
         expect(tracks.map((t) => status(t.assetId))).toEqual(["none", "none", "none", "done"]);
-        expect(manager.useAnalysisStore.getState().lastError).toBe("limit");
+        expect(manager.useAnalysisStore.getState().stopReason).toBe("limit");
     });
 
     it("stops when the server is unreachable instead of marking every track failed", async () => {
@@ -205,7 +205,7 @@ describe("analyzeTracks", () => {
             "none",
             "none",
         ]);
-        expect(manager.useAnalysisStore.getState().lastError).toBe("network");
+        expect(manager.useAnalysisStore.getState().stopReason).toBe("network");
     });
 
     it("stops when the session ends during the batch", async () => {
@@ -282,7 +282,7 @@ describe("retryFailed", () => {
         );
         await manager.retryFailed(tracks);
         expect(analysisApi.enqueue).not.toHaveBeenCalled();
-        expect(manager.useAnalysisStore.getState().lastError).toBe("limit");
+        expect(manager.useAnalysisStore.getState().stopReason).toBe("limit");
         expect(status("a")).toBe("failed");
     });
 

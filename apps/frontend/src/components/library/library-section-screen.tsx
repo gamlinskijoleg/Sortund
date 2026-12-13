@@ -11,7 +11,7 @@ import { playQueue } from "../../player/play-queue";
 import { CollectionHeader } from "./playlist-screen";
 import { getRecentAssetIds } from "../../data/db";
 import { useT } from "../../i18n";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 
 /** "Favourites" and "Recently played" lists. */
 export default function LibrarySectionScreen() {
@@ -21,7 +21,7 @@ export default function LibrarySectionScreen() {
     const params = useLocalSearchParams<{ section?: string }>();
     const section = params.section === "recent" ? "recent" : "favourites";
     // All files: a favourite or recently played copy stays visible even if it is a duplicate.
-    const library = usePlayerStore((s) => s.allTracks);
+    const library = useLibraryStore((s) => s.allTracks);
     const [recentIds, setRecentIds] = useState<string[]>([]);
 
     useFocusEffect(

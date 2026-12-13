@@ -47,45 +47,44 @@ const mockServer: {
     during: (() => void) | null;
 } = { now: 0, items: new Map(), playlists: new Map(), requests: [], during: null };
 
-jest.mock("../../src/api/endpoints", () => ({
-    syncApi: {
-        sync: (items: SyncItem[], playlists: SyncPlaylist[], since: number) => {
-            const s = mockServer;
-            s.requests.push({ items, playlists, since });
-            const now = s.now;
-            const winners = items.filter((i) => {
-                const stored = s.items.get(i.key);
-                return !stored || i.updatedAt > stored.updatedAt;
-            });
-            // TypeORM save() of two new rows with one primary key: unique violation -> HTTP 500.
-            const fresh = winners.filter((i) => !s.items.has(i.key)).map((i) => i.key);
-            if (new Set(fresh).size !== fresh.length) {
-                return Promise.reject(new Error("HTTP 500: duplicate key value"));
-            }
-            for (const i of winners)
-                s.items.set(i.key, { ...i, updatedAt: Math.min(i.updatedAt, now) });
-            for (const p of playlists) {
-                const stored = s.playlists.get(p.id);
-                if (!stored || p.updatedAt > stored.updatedAt)
-                    s.playlists.set(p.id, {
-                        ...p,
-                        deleted: !!p.deleted,
-                        updatedAt: Math.min(p.updatedAt, now),
-                    });
-            }
-            const after = since > 0 ? since : -1;
-            const response = {
-                items: [...s.items.values()].filter((i) => i.updatedAt > after),
-                playlists: [...s.playlists.values()].filter((p) => p.updatedAt > after),
-                serverTime: now,
-                accepted: { items: winners.length, playlists: 0 },
-            };
-            s.during?.();
-            s.during = null;
-            return Promise.resolve(structuredClone(response));
-        },
-    },
-}));
+jest.mock("../../src/api/endpoints", () => {
+    const sync = (items: SyncItem[], playlists: SyncPlaylist[], since: number) => {
+        const s = mockServer;
+        s.requests.push({ items, playlists, since });
+        const now = s.now;
+        const winners = items.filter((i) => {
+            const stored = s.items.get(i.key);
+            return !stored || i.updatedAt > stored.updatedAt;
+        });
+        // TypeORM save() of two new rows with one primary key: unique violation -> HTTP 500.
+        const fresh = winners.filter((i) => !s.items.has(i.key)).map((i) => i.key);
+        if (new Set(fresh).size !== fresh.length) {
+            return Promise.reject(new Error("HTTP 500: duplicate key value"));
+        }
+        for (const i of winners)
+            s.items.set(i.key, { ...i, updatedAt: Math.min(i.updatedAt, now) });
+        for (const p of playlists) {
+            const stored = s.playlists.get(p.id);
+            if (!stored || p.updatedAt > stored.updatedAt)
+                s.playlists.set(p.id, {
+                    ...p,
+                    deleted: !!p.deleted,
+                    updatedAt: Math.min(p.updatedAt, now),
+                });
+        }
+        const after = since > 0 ? since : -1;
+        const response = {
+            items: [...s.items.values()].filter((i) => i.updatedAt > after),
+            playlists: [...s.playlists.values()].filter((p) => p.updatedAt > after),
+            serverTime: now,
+            accepted: { items: winners.length, playlists: 0 },
+        };
+        s.during?.();
+        s.during = null;
+        return Promise.resolve(structuredClone(response));
+    };
+    return { syncApi: { sync, download: () => sync([], [], 0) } };
+});
 jest.mock("../../src/data/music", () => ({ refreshLibrary: jest.fn() }));
 jest.mock("../../src/store/usePlaylistStore", () => ({
     usePlaylistStore: { getState: () => ({ load: jest.fn() }) },

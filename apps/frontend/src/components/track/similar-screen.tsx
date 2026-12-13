@@ -11,7 +11,7 @@ import { analysisApi } from "../../api/endpoints";
 import { useT, type TranslationKey } from "../../i18n";
 import { artistLabel } from "../../library/track-utils";
 import { useAuthStore } from "../../store/useAuthStore";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useAppTheme } from "../../theme/app-theme";
 import {
     similarCandidates,
@@ -26,8 +26,8 @@ export default function SimilarScreen() {
     const { assetId } = useLocalSearchParams<{ assetId: string }>();
     const t = useT();
     const theme = useAppTheme();
-    const library = usePlayerStore((s) => s.libraryTracks);
-    const allTracks = usePlayerStore((s) => s.allTracks);
+    const library = useLibraryStore((s) => s.tracks);
+    const allTracks = useLibraryStore((s) => s.allTracks);
     const signedIn = useAuthStore((s) => s.status === "signedIn");
     const source = allTracks.find((x) => x.assetId === assetId);
     const sourceFingerprint = source?.fingerprint;
@@ -47,7 +47,7 @@ export default function SimilarScreen() {
     useEffect(() => {
         if (!sourceFingerprint || !signedIn || !hasCandidates) return;
         let active = true;
-        const snapshot = usePlayerStore.getState().libraryTracks;
+        const snapshot = useLibraryStore.getState().tracks;
         const fingerprints = [...similarCandidates(snapshot, assetId, sourceFingerprint).keys()];
         analysisApi
             .similar(sourceFingerprint, fingerprints, 30)

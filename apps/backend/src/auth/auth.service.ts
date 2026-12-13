@@ -8,7 +8,7 @@ import {
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { ConfigService } from "@nestjs/config";
-import { Request } from "express";
+import type { Request } from "express";
 import * as bcrypt from "bcrypt";
 import { randomUUID } from "crypto";
 import { durationMs } from "./duration";
@@ -30,6 +30,9 @@ function tooManyAttempts(waitMs: number): HttpException {
         HttpStatus.TOO_MANY_REQUESTS
     );
 }
+
+/** What a session is created from: the client's address and its device headers. */
+export type ClientRequest = Pick<Request, "headers" | "ip">;
 
 export interface TokenPair {
     accessToken: string;
@@ -64,12 +67,12 @@ export class AuthService {
 
     // ── Public methods ───────────────────────────────────────────────────────
 
-    async register(dto: RegisterDto, req: Request): Promise<TokenPair> {
+    async register(dto: RegisterDto, req: ClientRequest): Promise<TokenPair> {
         const user = await this.usersService.create(dto.email, dto.password);
         return this.issueSession(user, req);
     }
 
-    async login(user: User, req: Request): Promise<TokenPair> {
+    async login(user: User, req: ClientRequest): Promise<TokenPair> {
         return this.issueSession(user, req);
     }
 
@@ -107,7 +110,7 @@ export class AuthService {
      * Issue a rotated access + refresh token pair for an existing session.
      * The old refresh token is immediately invalidated (hash replaced in DB).
      */
-    async refresh(userId: string, sessionId: string, req: Request): Promise<TokenPair> {
+    async refresh(userId: string, sessionId: string, req: ClientRequest): Promise<TokenPair> {
         const user = await this.usersService.findById(userId);
         if (!user) throw new UnauthorizedException();
         if (user.isBlocked) {
@@ -192,7 +195,7 @@ export class AuthService {
      * We pre-generate the sessionId so we can embed it in both JWTs and the
      * session row in a single step (no two-round-trip DB dance).
      */
-    private async issueSession(user: User, req: Request): Promise<TokenPair> {
+    private async issueSession(user: User, req: ClientRequest): Promise<TokenPair> {
         const sessionId = randomUUID();
         const refreshExpiresIn = this.configService.getOrThrow<string>("JWT_REFRESH_EXPIRES_IN");
         const expiresAt = new Date(Date.now() + durationMs(refreshExpiresIn));

@@ -17,7 +17,7 @@ import {
     type Bucket,
 } from "../../library/stats";
 import { useAuthStore } from "../../store/useAuthStore";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useAppTheme } from "../../theme/app-theme";
 
 type Period = "week" | "month" | "all";
@@ -64,8 +64,8 @@ export default function StatsScreen() {
     const t = useT();
     const theme = useAppTheme();
     const formatListeningTime = useListeningTime();
-    const tracks = usePlayerStore((s) => s.libraryTracks);
-    const allTracks = usePlayerStore((s) => s.allTracks);
+    const tracks = useLibraryStore((s) => s.tracks);
+    const allTracks = useLibraryStore((s) => s.allTracks);
     const email = useAuthStore((s) => s.user?.email);
     const [period, setPeriod] = useState<Period>("week");
     const [dist, setDist] = useState<Dist>("genres");

@@ -92,8 +92,6 @@ jest.mock("react-native-audio-metadata", () => ({
 const mockDb = {
     deleteTracksByIdAsync: jest.fn(async (_ids: string[]) => undefined),
     upsertScannedTracksAsync: jest.fn(async (_tracks: MusicTrack[]) => undefined),
-    setContentHashesAsync: jest.fn(async () => undefined),
-    relocateArtwork: jest.fn((_prefix: string, _relocate: unknown): void => undefined),
     getCachedTracks: jest.fn((): MusicTrack[] => []),
 };
 jest.mock("../../src/data/db", () => ({
@@ -102,18 +100,13 @@ jest.mock("../../src/data/db", () => ({
     initDatabase: jest.fn(),
     upsertScannedTracksAsync: (tracks: MusicTrack[]) => mockDb.upsertScannedTracksAsync(tracks),
     deleteTracksByIdAsync: (ids: string[]) => mockDb.deleteTracksByIdAsync(ids),
-    setContentHashesAsync: () => mockDb.setContentHashesAsync(),
-    relocateArtwork: (prefix: string, relocate: unknown) =>
-        mockDb.relocateArtwork(prefix, relocate),
 }));
 jest.mock("../../src/data/file-signature", () => ({ computeContentHash: () => "hash" }));
-jest.mock("../../src/store/usePlayerStore", () => ({
-    usePlayerStore: { getState: jest.fn() },
+jest.mock("../../src/store/useLibraryStore", () => ({
+    useLibraryStore: { getState: jest.fn() },
 }));
 jest.mock("@/utils/file-utils", () => ({
     saveArtworkFromBase64: jest.fn(() => null),
-    cacheDirectoryUri: () => "file:///data/app/cache/",
-    moveToArtworkDirectory: jest.fn(),
 }));
 jest.mock("@/utils/logger", () => ({
     log: { debug: jest.fn(), warn: jest.fn(), error: jest.fn(), info: jest.fn() },
@@ -121,8 +114,6 @@ jest.mock("@/utils/logger", () => ({
 
 // eslint-disable-next-line import/first
 import { startLibrarySync, syncMusicLibrary } from "../../src/data/music";
-// eslint-disable-next-line import/first
-import { moveToArtworkDirectory } from "@/utils/file-utils";
 
 const mockAudioMetadata = jest.requireMock<{
     getMetadata: jest.Mock<Promise<Record<string, unknown>>, [string]>;
@@ -314,43 +305,34 @@ describe("startLibrarySync", () => {
     const store = {
         hasSynced: false,
         setHasSynced: jest.fn(),
-        setLibraryTracks: jest.fn(),
-        setLibraryLoading: jest.fn(),
+        setTracks: jest.fn(),
+        setLoading: jest.fn(),
     };
 
     beforeEach(() => {
         jest.useFakeTimers(); // the background scan is not part of these tests
         jest.mocked(
-            jest.requireMock<{ usePlayerStore: { getState: jest.Mock } }>(
-                "../../src/store/usePlayerStore"
-            ).usePlayerStore.getState
+            jest.requireMock<{ useLibraryStore: { getState: jest.Mock } }>(
+                "../../src/store/useLibraryStore"
+            ).useLibraryStore.getState
         ).mockReturnValue(store);
     });
     afterEach(() => jest.useRealTimers());
 
-    it("moves artwork out of the cache before the library is loaded", () => {
+    it("shows the cached library before the device is scanned", () => {
         const cached = cachedFrom([makeAlbum("rock", 1)]);
         mockDb.getCachedTracks.mockReturnValue(cached);
 
         void startLibrarySync(true);
 
-        expect(mockDb.relocateArtwork).toHaveBeenCalledWith(
-            "file:///data/app/cache/",
-            moveToArtworkDirectory
-        );
-        expect(mockDb.relocateArtwork.mock.invocationCallOrder[0]!).toBeLessThan(
-            mockDb.getCachedTracks.mock.invocationCallOrder[0]!
-        );
-        expect(store.setLibraryTracks).toHaveBeenCalledWith(cached);
+        expect(store.setTracks).toHaveBeenCalledWith(cached);
+        expect(store.setLoading).toHaveBeenCalledWith(false);
     });
 
-    it("still loads the library when the artwork cannot be moved", () => {
-        mockDb.relocateArtwork.mockImplementationOnce(() => {
-            throw new Error("disk I/O error");
-        });
-
-        void startLibrarySync(true);
-
-        expect(store.setLibraryTracks).toHaveBeenCalled();
+    it("does not start twice unless forced", () => {
+        store.hasSynced = true;
+        void startLibrarySync();
+        expect(store.setTracks).not.toHaveBeenCalled();
+        store.hasSynced = false;
     });
 });

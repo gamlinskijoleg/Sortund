@@ -23,7 +23,7 @@ import {
     type LibraryFilters,
 } from "../../library/filters";
 import { useAuthStore } from "../../store/useAuthStore";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useDebouncedValue } from "../../hooks/use-debounced-value";
 import { useAppTheme } from "../../theme/app-theme";
 import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
@@ -44,8 +44,8 @@ export default function MusicHomeScreen() {
     const theme = useAppTheme();
     const t = useT();
     const trackMenu = useTrackMenu();
-    const tracks = usePlayerStore((s) => s.libraryTracks);
-    const isLoading = usePlayerStore((s) => s.isLibraryLoading);
+    const tracks = useLibraryStore((s) => s.tracks);
+    const isLoading = useLibraryStore((s) => s.isLoading);
     const email = useAuthStore((s) => s.user?.email);
 
     const [query, setQuery] = useState("");

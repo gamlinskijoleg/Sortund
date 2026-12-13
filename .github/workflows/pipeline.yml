@@ -131,6 +131,7 @@ jobs:
                   uv run ruff check ../../ops ../../.github/scripts
                   uv run black --check --config ../../ops/pyproject.toml ../../ops
                   uv run black --check --config ../../.github/scripts/pyproject.toml ../../.github/scripts
+                  shellcheck ../../ops/*.sh
 
             - name: Type-check
               run: pnpm check-types
@@ -355,7 +356,13 @@ jobs:
             # must not run while the other is still pulling its image.
             group: deploy-server
             cancel-in-progress: false
+        env:
+            REPO: ${{ secrets.DOCKERHUB_USERNAME }}/sortund-backend
         steps:
+            - uses: actions/checkout@v7
+              with:
+                  sparse-checkout: ops
+
             - name: Connect to Tailscale
               uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
               with:
@@ -363,83 +370,42 @@ jobs:
                   oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
                   tags: tag:ci
 
-            # Logs go to the journal (--log-driver journald): they outlive container re-creation on
-            # deploy and are rotated by journald. See README, "Logs and alerts".
-            # Runtime secrets live on the server (chmod 600):
-            #   ~/sortund/postgres.env — POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
-            #   ~/sortund/backend.env  — DATABASE_URL, JWT_*, AI_WORKER_URL, AI_WORKER_TOKEN, ADMIN_EMAILS, …
-            # If the new container is not healthy, the previous image is started again.
-            # (Migrations of the new version have already run by then — keep them backward compatible.)
-            - name: Deploy via SSH
-              uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
-              with:
-                  host: ${{ secrets.SERVER_IP }}
-                  username: ${{ secrets.SERVER_USER }}
-                  key: ${{ secrets.SSH_PRIVATE_KEY }}
-                  command_timeout: 10m
-                  script: |
-                      set -e
-                      REPO="${{ secrets.DOCKERHUB_USERNAME }}/sortund-backend"
-                      # Braces matter: the server's login shell is zsh, where "$REPO:c..." applies the :c
-                      # modifier (a commit sha starting with c lost ":c" and the image was not found).
-                      IMAGE="${REPO}:${{ github.sha }}"
-                      for f in backend.env postgres.env; do
-                        test -f ~/sortund/$f || { echo "~/sortund/$f is missing"; exit 1; }
-                      done
-                      docker network create sortund-net 2>/dev/null || true
+            - name: Set up SSH
+              env:
+                  SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+                  SERVER: ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}
+              run: |
+                  install -m 700 -d ~/.ssh
+                  install -m 600 /dev/stdin ~/.ssh/id_deploy <<<"$SSH_PRIVATE_KEY"
+                  printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking accept-new\n' \
+                      "${SERVER#*@}" "${SERVER%@*}" > ~/.ssh/config
 
-                      # ── Postgres (only started if not already running) ────────────
-                      if ! docker ps --format '{{.Names}}' | grep -q '^sortund-postgres$'; then
-                        docker rm sortund-postgres 2>/dev/null || true
-                        docker run -d --name sortund-postgres --network sortund-net --log-driver journald --env-file ~/sortund/postgres.env -v sortund-pgdata:/var/lib/postgresql/data --restart unless-stopped postgres:17-alpine
-                        until docker exec sortund-postgres pg_isready -U postgres >/dev/null 2>&1; do sleep 2; done
-                      fi
+            # Runtime secrets live on the server (chmod 600): ~/sortund/postgres.env and
+            # ~/sortund/backend.env (DATABASE_URL, JWT_*, AI_WORKER_URL, AI_WORKER_TOKEN, ADMIN_EMAILS, ...).
+            - name: Start Postgres if it is not running
+              run: |
+                  ssh server 'docker ps --format "{{.Names}}" | grep -qx sortund-postgres || {
+                    docker network create sortund-net 2>/dev/null
+                    docker rm sortund-postgres 2>/dev/null
+                    docker run -d --name sortund-postgres --network sortund-net --log-driver journald \
+                      --env-file ~/sortund/postgres.env -v sortund-pgdata:/var/lib/postgresql/data \
+                      --restart unless-stopped postgres:17-alpine
+                    until docker exec sortund-postgres pg_isready -U postgres >/dev/null 2>&1; do sleep 2; done
+                  }'
 
-                      # ── Backend (runs DB migrations on startup) ───────────────────
-                      # Bound to localhost only. Port 3000 = app API, public through Tailscale Funnel.
-                      # Port 3001 = admin panel, admin API and Swagger, tailnet only (tailscale serve).
-                      start() {
-                        docker rm -f sortund-backend >/dev/null 2>&1 || true
-                        docker run -d --name sortund-backend --network sortund-net --log-driver journald -e NO_COLOR=1 -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 --env-file ~/sortund/backend.env --restart unless-stopped "$1"
-                      }
-                      healthy() {
-                        for i in $(seq 1 60); do
-                          if curl -fsS http://127.0.0.1:3000/ >/dev/null 2>&1; then
-                            # Older images have no admin port; the new one must serve it and must
-                            # hide the admin panel on the public port.
-                            [ "$1" != "$IMAGE" ] && return 0
-                            curl -fsS http://127.0.0.1:3001/admin/ >/dev/null 2>&1 || { sleep 2; continue; }
-                            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/admin/)
-                            [ "$code" = "404" ] && return 0
-                            echo "Public port serves /admin/ (HTTP $code)"; return 1
-                          fi
-                          sleep 2
-                        done
-                        return 1
-                      }
+            # Migrations run on startup; if the new image is unhealthy the previous one is started
+            # again, with the new migrations already applied (keep them backward compatible).
+            # Port 3000 = app API, 3001 = admin panel and Swagger; both bound to localhost.
+            - name: Deploy the backend
+              run: |
+                  ssh server "bash -s -- sortund-backend $REPO:$GITHUB_SHA \
+                    'http://127.0.0.1:3000/ http://127.0.0.1:3001/admin/' 120 \
+                    -e NO_COLOR=1 -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 \
+                    --env-file ~/sortund/backend.env" < ops/deploy-container.sh
 
-                      PREV=$(docker inspect -f '{{.Config.Image}}' sortund-backend 2>/dev/null || true)
-                      docker pull "$IMAGE"
-                      start "$IMAGE"
-                      if healthy "$IMAGE"; then
-                        echo "Backend is healthy ($IMAGE)"
-                        # Internet: only the app API. Tailnet only (no Funnel): https://<host>:8443/admin/
-                        tailscale funnel --bg 3000 >/dev/null
-                        tailscale serve --bg --https=8443 http://127.0.0.1:3001 >/dev/null
-                        # Keep the current and the previous image (for rollback), drop older ones.
-                        docker images "$REPO" --format '{{.Repository}}:{{.Tag}}' | grep -vxF -e "$IMAGE" -e "${PREV:-none}" | xargs -r docker rmi >/dev/null 2>&1 || true
-                        docker image prune -f >/dev/null
-                        exit 0
-                      fi
-
-                      echo "Backend did not become healthy"
-                      docker logs --tail 100 sortund-backend
-                      if [ -n "$PREV" ] && [ "$PREV" != "$IMAGE" ]; then
-                        echo "Rolling back to $PREV"
-                        start "$PREV"
-                        healthy "$PREV" && echo "Rollback is healthy" || echo "Rollback is NOT healthy either"
-                      fi
-                      exit 1
+            # Internet: only the app API (Funnel). Tailnet only: https://<host>:8443/admin/
+            - name: Publish the ports
+              run: ssh server 'tailscale funnel --bg 3000 >/dev/null && tailscale serve --bg --https=8443 http://127.0.0.1:3001 >/dev/null'
 
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
             - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -447,9 +413,7 @@ jobs:
                   username: ${{ secrets.DOCKERHUB_USERNAME }}
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
             - name: Tag the deployed image as latest
-              run: |
-                  REPO="${{ secrets.DOCKERHUB_USERNAME }}/sortund-backend"
-                  docker buildx imagetools create -t "${REPO}:latest" "${REPO}:${{ github.sha }}"
+              run: docker buildx imagetools create -t "$REPO:latest" "$REPO:$GITHUB_SHA"
 
             - name: Disconnect Tailscale
               if: always()
@@ -482,7 +446,13 @@ jobs:
         concurrency:
             group: deploy-server
             cancel-in-progress: false
+        env:
+            REPO: ${{ secrets.DOCKERHUB_USERNAME }}/ai-worker
         steps:
+            - uses: actions/checkout@v7
+              with:
+                  sparse-checkout: ops
+
             - name: Connect to Tailscale
               uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
               with:
@@ -490,60 +460,26 @@ jobs:
                   oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
                   tags: tag:ci
 
-            # Runtime secrets live in ~/sortund/worker.env (chmod 600): WORKER_TOKEN (shared with the
-            # backend), HF_TOKEN, WHISPER_MODEL, … Only the backend talks to the worker (over
-            # sortund-net); the port is bound to localhost for debugging only.
-            # ONNX models are kept on the server (~/sortund/models) so the worker does not depend on
-            # downloading them from the private Hugging Face repository on every start
-            # (if the directory is empty, the worker falls back to downloading them).
-            - name: Deploy via SSH
-              uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
-              with:
-                  host: ${{ secrets.SERVER_IP }}
-                  username: ${{ secrets.SERVER_USER }}
-                  key: ${{ secrets.SSH_PRIVATE_KEY }}
-                  command_timeout: 25m
-                  script: |
-                      set -e
-                      REPO="${{ secrets.DOCKERHUB_USERNAME }}/ai-worker"
-                      # Braces matter: the server's login shell is zsh, where "$REPO:c..." applies the :c
-                      # modifier (a commit sha starting with c lost ":c" and the image was not found).
-                      IMAGE="${REPO}:${{ github.sha }}"
-                      test -f ~/sortund/worker.env || { echo "~/sortund/worker.env is missing"; exit 1; }
-                      docker network create sortund-net 2>/dev/null || true
-                      mkdir -p "$HOME/sortund/models"
+            - name: Set up SSH
+              env:
+                  SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+                  SERVER: ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}
+              run: |
+                  install -m 700 -d ~/.ssh
+                  install -m 600 /dev/stdin ~/.ssh/id_deploy <<<"$SSH_PRIVATE_KEY"
+                  printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking accept-new\n' \
+                      "${SERVER#*@}" "${SERVER%@*}" > ~/.ssh/config
 
-                      start() {
-                        docker rm -f ai-worker >/dev/null 2>&1 || true
-                        docker run -d --name ai-worker --network sortund-net --log-driver journald -p 127.0.0.1:8000:8000 --env-file "$HOME/sortund/worker.env" -v sortund-worker-cache:/home/user/.cache -v "$HOME/sortund/models:/home/user/app/app/ml/model:ro" --restart unless-stopped "$1"
-                      }
-                      # Models are loaded on startup (first start downloads them) — wait for /health.
-                      healthy() {
-                        for i in $(seq 1 120); do
-                          curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1 && return 0
-                          sleep 5
-                        done
-                        return 1
-                      }
-
-                      PREV=$(docker inspect -f '{{.Config.Image}}' ai-worker 2>/dev/null || true)
-                      docker pull "$IMAGE"
-                      start "$IMAGE"
-                      if healthy; then
-                        echo "AI worker is healthy ($IMAGE)"
-                        docker images "$REPO" --format '{{.Repository}}:{{.Tag}}' | grep -vxF -e "$IMAGE" -e "${PREV:-none}" | xargs -r docker rmi >/dev/null 2>&1 || true
-                        docker image prune -f >/dev/null
-                        exit 0
-                      fi
-
-                      echo "AI worker did not become healthy"
-                      docker logs --tail 100 ai-worker
-                      if [ -n "$PREV" ] && [ "$PREV" != "$IMAGE" ]; then
-                        echo "Rolling back to $PREV"
-                        start "$PREV"
-                        healthy && echo "Rollback is healthy" || echo "Rollback is NOT healthy either"
-                      fi
-                      exit 1
+            # Runtime secrets: ~/sortund/worker.env (WORKER_TOKEN shared with the backend, HF_TOKEN,
+            # WHISPER_MODEL, ...). ONNX models are kept in ~/sortund/models, so a start does not depend
+            # on the private Hugging Face repository. Loading the models takes minutes, hence the timeout.
+            - name: Deploy the AI worker
+              run: |
+                  ssh server "mkdir -p ~/sortund/models && bash -s -- ai-worker $REPO:$GITHUB_SHA \
+                    http://127.0.0.1:8000/health 600 \
+                    -p 127.0.0.1:8000:8000 --env-file ~/sortund/worker.env \
+                    -v sortund-worker-cache:/home/user/.cache \
+                    -v ~/sortund/models:/home/user/app/app/ml/model:ro" < ops/deploy-container.sh
 
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
             - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -551,9 +487,7 @@ jobs:
                   username: ${{ secrets.DOCKERHUB_USERNAME }}
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
             - name: Tag the deployed image as latest
-              run: |
-                  REPO="${{ secrets.DOCKERHUB_USERNAME }}/ai-worker"
-                  docker buildx imagetools create -t "${REPO}:latest" "${REPO}:${{ github.sha }}"
+              run: docker buildx imagetools create -t "$REPO:latest" "$REPO:$GITHUB_SHA"
 
             - name: Disconnect Tailscale
               if: always()

@@ -104,10 +104,7 @@ function playTrack(player: AudioPlayer, track: MusicTrack) {
     reported = null;
     reportedError = null;
     try {
-        // Scanned URIs are already encoded; rows from very old versions may hold raw paths.
-        const uri = track.sourceUri.includes("%") ? track.sourceUri : encodeURI(track.sourceUri);
-        // ExoPlayer starts as soon as the new source is prepared; no delay is needed.
-        player.replace({ uri });
+        player.replace({ uri: track.sourceUri });
         player.play();
     } catch (error) {
         log.error("Player: failed to start the track", error);

@@ -209,6 +209,9 @@ const syncResponseSchema = z.object({
 });
 
 export const syncApi = {
+    /** Everything the server stores for this account. */
+    download: () => syncApi.sync([], [], 0),
+    /** Uploads changes and returns what changed on the server after `since`. */
     sync: (items: SyncItem[], playlists: SyncPlaylist[], since: number) =>
         api("/sync", syncResponseSchema, {
             method: "POST",

@@ -14,5 +14,7 @@ export default defineConfig({
         coverage: { enabled: false },
         // Boot runs every migration on an empty database.
         hookTimeout: 60_000,
+        // Every file uses the same database (shared queue, one active model): run them one by one.
+        fileParallelism: false,
     },
 });

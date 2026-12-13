@@ -303,7 +303,7 @@ function HeartButton({ active, onPress }: { active: boolean; onPress: () => void
 /** Current queue: tap a track to jump to it. */
 function QueueSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
     const t = useT();
-    const queue = usePlayerStore((s) => s.tracks);
+    const queue = usePlayerStore((s) => s.queue);
     const current = usePlayerStore((s) => s.currentIndex);
     const repeat = usePlayerStore((s) => s.repeat);
     const upcoming = upNext(queue, current, repeat);

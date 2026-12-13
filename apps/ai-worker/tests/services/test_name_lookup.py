@@ -1,3 +1,8 @@
+from typing import Self
+
+import pytest
+
+from app.services import name_lookup
 from app.services.name_lookup import CatalogueAnswers as Answers, NameQuery, remainder, resolve
 
 
@@ -95,3 +100,100 @@ def test_artist_and_title_must_not_overlap():
 
 def test_short_names_are_not_split_by_video_titles():
     assert resolve(NameQuery("Happy! Sorry!!"), Answers(videos=["Happy - Sorry!!"])).artist is None
+
+
+class FakeResponse:
+    def __init__(self, status: int, body: object) -> None:
+        self.status = status
+        self._body = body
+
+    async def json(self) -> object:
+        return self._body
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+
+class FakeSession:
+    """The part of aiohttp.ClientSession that search_deezer uses."""
+
+    def __init__(self, status: int = 200, body: object = None) -> None:
+        self.response = FakeResponse(status, body if body is not None else {"data": []})
+        self.queries: list[str] = []
+
+    def get(self, _url: str, params: dict[str, str]) -> FakeResponse:
+        self.queries.append(params["q"])
+        return self.response
+
+
+def deezer_hit(artist: str, title: str) -> dict:
+    return {"artist": {"name": artist}, "title": title}
+
+
+def ytm_hit(artist: str, title: str) -> dict:
+    return {"artists": [{"name": artist}], "title": title}
+
+
+@pytest.mark.asyncio
+async def test_deezer_answers_become_candidates():
+    session = FakeSession(body={"data": [deezer_hit("Bebe Rexha", "I Got You")]})
+    assert await name_lookup.search_deezer(session, "x") == [("Bebe Rexha", "I Got You")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [(500, {}), (200, {"data": [{"title": "no artist"}]}), (200, {"data": "not a list"})],
+)
+async def test_deezer_failures_mean_not_found(status, body):
+    assert await name_lookup.search_deezer(FakeSession(status, body), "x") == []
+
+
+@pytest.mark.asyncio
+async def test_youtube_music_failure_means_not_found(mocker):
+    mocker.patch.object(name_lookup.yt_music_client, "search", side_effect=Exception("quota"))
+    assert await name_lookup.search_ytmusic("x", "songs") == []
+
+
+@pytest.mark.asyncio
+async def test_a_song_match_needs_no_video_search(mocker):
+    search = mocker.patch.object(
+        name_lookup.yt_music_client, "search", return_value=[ytm_hit("Cannibal Corpse", "Encased in Concrete")]
+    )
+    result = await name_lookup.lookup_name(FakeSession(), NameQuery("Cannibal Corpse Encased in Concrete"))
+
+    assert (result.artist, result.title, result.source) == ("Cannibal Corpse", "Encased in Concrete", "ytmusic")
+    assert [c.kwargs["filter"] for c in search.call_args_list] == ["songs"]
+
+
+@pytest.mark.asyncio
+async def test_without_a_song_match_video_titles_are_searched(mocker):
+    video = {"title": "Андрій Миколайчук - Піду втоплюся (Official Video)"}
+    mocker.patch.object(
+        name_lookup.yt_music_client, "search", side_effect=lambda *_, **kw: [video] if kw["filter"] == "videos" else []
+    )
+    result = await name_lookup.lookup_name(FakeSession(), NameQuery("Андрій Миколайчук Піду втоплюся"))
+
+    assert (result.artist, result.title, result.source) == ("Андрій Миколайчук", "Піду втоплюся", "video")
+
+
+@pytest.mark.asyncio
+async def test_the_apps_own_split_is_not_searched_in_videos(mocker):
+    search = mocker.patch.object(name_lookup.yt_music_client, "search", return_value=[])
+    await name_lookup.lookup_name(FakeSession(), NameQuery("A B C", hint_artist="A", hint_title="B C"))
+    assert [c.kwargs["filter"] for c in search.call_args_list] == ["songs"]
+
+
+@pytest.mark.asyncio
+async def test_covers_are_not_looked_up(mocker):
+    search = mocker.patch.object(name_lookup.yt_music_client, "search")
+    session = FakeSession()
+
+    result = await name_lookup.lookup_name(session, NameQuery("Song cover", is_cover=True))
+
+    assert result == name_lookup.LookupResult()
+    search.assert_not_called()
+    assert session.queries == []

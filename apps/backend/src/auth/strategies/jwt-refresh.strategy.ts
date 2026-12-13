@@ -37,7 +37,7 @@ export class JwtRefreshStrategy extends PassportStrategy(Strategy, "jwt-refresh"
             throw new UnauthorizedException("Session expired or not found");
         }
 
-        const tokenMatches = await refreshTokenMatches(rawToken, session.refreshTokenHash);
+        const tokenMatches = refreshTokenMatches(rawToken, session.refreshTokenHash);
         if (!tokenMatches) {
             // Possible token reuse — invalidate the session for security
             await this.sessionsService.delete(payload.sessionId);

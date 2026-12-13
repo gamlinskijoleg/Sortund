@@ -1,7 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { MoreThan, Not, Repository } from "typeorm";
-import * as bcrypt from "bcrypt";
 import { createHash, timingSafeEqual } from "crypto";
 import { Session } from "./entities/session.entity";
 import type { DeviceInfo } from "./device-info";
@@ -16,14 +15,10 @@ export function hashRefreshToken(token: string): string {
     return `sha256:${createHash("sha256").update(token).digest("hex")}`;
 }
 
-export async function refreshTokenMatches(token: string, storedHash: string): Promise<boolean> {
-    if (storedHash.startsWith("sha256:")) {
-        const expected = Buffer.from(storedHash);
-        const actual = Buffer.from(hashRefreshToken(token));
-        return expected.length === actual.length && timingSafeEqual(expected, actual);
-    }
-    // Legacy sessions created before the fix; replaced by a SHA-256 hash on the next rotation.
-    return bcrypt.compare(token, storedHash);
+export function refreshTokenMatches(token: string, storedHash: string): boolean {
+    const expected = Buffer.from(storedHash);
+    const actual = Buffer.from(hashRefreshToken(token));
+    return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
 @Injectable()

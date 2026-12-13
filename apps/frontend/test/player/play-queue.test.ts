@@ -13,8 +13,8 @@ const tracks: MusicTrack[] = ["1", "2", "3", "4"].map((id) => ({
 
 beforeEach(() => {
     usePlayerStore.setState({
-        tracks: [],
-        originalTracks: [],
+        queue: [],
+        unshuffledQueue: [],
         currentIndex: -1,
         activeTrack: null,
         shuffle: false,
@@ -31,14 +31,14 @@ describe("playQueue", () => {
         expect(state.shuffle).toBe(true);
         expect(state.activeTrack).toBe(tracks[2]);
         expect(state.currentIndex).toBe(0);
-        expect(state.originalTracks).toBe(tracks);
+        expect(state.unshuffledQueue).toBe(tracks);
     });
 
     it("tapping a track keeps the queue in order when shuffle is off", () => {
         playQueue(tracks, 2);
         const state = usePlayerStore.getState();
         expect(state.shuffle).toBe(false);
-        expect(state.tracks).toBe(tracks);
+        expect(state.queue).toBe(tracks);
         expect(state.currentIndex).toBe(2);
     });
 
@@ -47,7 +47,7 @@ describe("playQueue", () => {
         playQueue(tracks, 0, false);
         const state = usePlayerStore.getState();
         expect(state.shuffle).toBe(false);
-        expect(state.tracks).toBe(tracks);
+        expect(state.queue).toBe(tracks);
         expect(state.activeTrack).toBe(tracks[0]);
     });
 
@@ -55,9 +55,7 @@ describe("playQueue", () => {
         playQueue(tracks, 0, true);
         const state = usePlayerStore.getState();
         expect(state.shuffle).toBe(true);
-        expect([...state.tracks].sort((a, b) => a.assetId.localeCompare(b.assetId))).toEqual(
-            tracks
-        );
+        expect([...state.queue].sort((a, b) => a.assetId.localeCompare(b.assetId))).toEqual(tracks);
     });
 
     it("ignores an empty list", () => {

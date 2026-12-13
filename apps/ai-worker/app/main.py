@@ -41,7 +41,8 @@ setup_logging()
 logger = logging.getLogger("sortund-ai-pipeline")
 
 SUPPORTED_EXTENSIONS = (".mp3", ".wav", ".m4a", ".ogg", ".flac")
-MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+# The backend accepts fragments up to 12 MB (MAX_FRAGMENT_BYTES) and forwards them unchanged.
+MAX_UPLOAD_BYTES = 12 * 1024 * 1024
 
 
 @asynccontextmanager

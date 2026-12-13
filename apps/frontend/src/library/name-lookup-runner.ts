@@ -2,7 +2,7 @@ import { analysisApi } from "../api/endpoints";
 import { hasSession } from "../api/client";
 import { getPendingNameLookups, getTrack, updateTrack } from "../data/db";
 import { refreshTracks } from "../data/music";
-import { usePlayerStore } from "../store/usePlayerStore";
+import { useLibraryStore } from "../store/useLibraryStore";
 import { log } from "@/utils/logger";
 import { applyNameLookup, nameKey, type ParsedTrackName } from "./title-parser";
 
@@ -19,7 +19,7 @@ export async function runNameLookups(): Promise<void> {
     running = true;
     try {
         const libraryArtists = new Set(
-            usePlayerStore
+            useLibraryStore
                 .getState()
                 .allTracks.map((t) => nameKey(t.artist))
                 .filter(Boolean)

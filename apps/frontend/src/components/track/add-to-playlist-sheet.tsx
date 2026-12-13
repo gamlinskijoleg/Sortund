@@ -3,7 +3,7 @@ import React, { useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { useT } from "../../i18n";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { Mosaic, Sheet } from "../ui/primitives";
 
@@ -21,7 +21,7 @@ export function AddToPlaylistSheet({
     const t = useT();
     const theme = useAppTheme();
     const allPlaylists = usePlaylistStore((s) => s.playlists);
-    const library = usePlayerStore((s) => s.allTracks);
+    const library = useLibraryStore((s) => s.allTracks);
     const playlists = useMemo(() => allPlaylists.filter((p) => !p.isSmart), [allPlaylists]);
     const artwork = useMemo(() => new Map(library.map((x) => [x.assetId, x.artwork])), [library]);
     const [name, setName] = useState("");

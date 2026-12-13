@@ -101,10 +101,14 @@ describe("refresh token hashing", () => {
     const oldToken = `${prefix}.old-signature`;
     const newToken = `${prefix}.new-signature`;
 
-    it("does not accept a rotated-out token that shares the first 72 bytes", async () => {
+    it("does not accept a rotated-out token that shares the first 72 bytes", () => {
         const stored = hashRefreshToken(newToken);
-        await expect(refreshTokenMatches(newToken, stored)).resolves.toBe(true);
-        await expect(refreshTokenMatches(oldToken, stored)).resolves.toBe(false);
+        expect(refreshTokenMatches(newToken, stored)).toBe(true);
+        expect(refreshTokenMatches(oldToken, stored)).toBe(false);
+    });
+
+    it("rejects a hash of a different length without comparing", () => {
+        expect(refreshTokenMatches(newToken, "sha256:short")).toBe(false);
     });
 });
 

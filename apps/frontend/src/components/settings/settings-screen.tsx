@@ -20,7 +20,7 @@ import { rescanLibrary } from "../../data/music";
 import { useT } from "../../i18n";
 import { formatDateTime } from "../../i18n/format";
 import { useAuthStore } from "../../store/useAuthStore";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { scanFraction, useScanStore } from "../../store/useScanStore";
 import { useSettingsStore, type Language } from "../../store/useSettingsStore";
 import { useLastSync } from "../../sync/sync";
@@ -41,7 +41,7 @@ export default function SettingsScreen() {
     const themeMode = useSettingsStore((s) => s.themeMode);
     const user = useAuthStore((s) => s.user);
     const status = useAuthStore((s) => s.status);
-    const trackCount = usePlayerStore((s) => s.libraryTracks.length);
+    const trackCount = useLibraryStore((s) => s.tracks.length);
     const scanProgress = useScanStore((s) => s.progress);
     const updateChecking = useUpdateStore((s) => s.status === "checking");
     const lastSync = useLastSync();

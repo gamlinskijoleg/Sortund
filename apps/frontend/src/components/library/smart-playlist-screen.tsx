@@ -44,7 +44,7 @@ import {
 } from "../../library/smart";
 import { GENRES, KEYS, LANGUAGES, MOODS, THEMES, withLibraryValues } from "../../library/taxonomy";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
-import { usePlayerStore } from "../../store/usePlayerStore";
+import { useLibraryStore } from "../../store/useLibraryStore";
 import { useAppTheme } from "../../theme/app-theme";
 import { showToast } from "../../feedback/feedback-store";
 
@@ -310,7 +310,7 @@ export default function SmartPlaylistScreen() {
     const t = useT();
     const theme = useAppTheme();
     const conditionText = useConditionText();
-    const library = usePlayerStore((s) => s.libraryTracks);
+    const library = useLibraryStore((s) => s.tracks);
     const existing = usePlaylistStore((s) =>
         id ? s.playlists.find((p) => p.id === id) : undefined
     );
