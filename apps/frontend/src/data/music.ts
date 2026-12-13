@@ -35,10 +35,8 @@ import type { MusicTrack } from "./types";
 
 export type { MusicTrack } from "./types";
 
-export type LibrarySectionKey = "favourites" | "playlists" | "recent";
-
 /** Formats supported by the scanner and the analysis service. */
-export const SUPPORTED_EXTENSIONS = ["mp3", "m4a", "wav", "ogg", "flac"];
+const SUPPORTED_EXTENSIONS = ["mp3", "m4a", "wav", "ogg", "flac"];
 
 function isSupportedFile(filename: string): boolean {
     return SUPPORTED_EXTENSIONS.includes(
@@ -46,7 +44,7 @@ function isSupportedFile(filename: string): boolean {
     );
 }
 
-export function colorFromName(value: string) {
+function colorFromName(value: string) {
     let hash = 0;
     for (let index = 0; index < value.length; index += 1) {
         hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
@@ -217,7 +215,7 @@ export async function syncMusicLibrary(
 
         for (const item of found) {
             const rawId = item.id;
-            const cleanId = rawId.includes("/") ? rawId.split("/").pop()! : rawId;
+            const cleanId = rawId.slice(rawId.lastIndexOf("/") + 1);
             currentAssetIds.add(cleanId);
             // Other audio in the Music folder (voice notes, ringtones…) is never stored, so it would
             // otherwise be opened again on every scan.
@@ -341,12 +339,12 @@ export async function syncMusicLibrary(
 
 const PARSER_VERSION_KEY = "library.titleParserVersion";
 
-/** Loads the cached library instantly, then rescans the device in the background. */
-export function startLibrarySync(force = false): Promise<void> {
+/**
+ * Shows the cached library at once. Returns the tracks the scan compares the device against, or
+ * null when the database could not be opened.
+ */
+function showCachedLibrary(): { known: MusicTrack[]; reparse: boolean } | null {
     const store = usePlayerStore.getState();
-    if (store.hasSynced && !force) return Promise.resolve();
-    store.setHasSynced(true);
-
     try {
         initDatabase();
         try {
@@ -362,32 +360,39 @@ export function startLibrarySync(force = false): Promise<void> {
         // After an update of the name cleaning, every file is read again once so the new rules
         // apply to the whole library (analysed and edited tracks keep their names).
         const reparse = kvGet(PARSER_VERSION_KEY) !== String(TITLE_PARSER_VERSION);
-        const toSync = reparse ? cached.map((t) => ({ ...t, modificationTime: 0 })) : cached;
-
-        // Resolves once the scan has finished (the settings screen shows it while it runs).
-        return new Promise((resolve) => {
-            setTimeout(() => {
-                void (async () => {
-                    try {
-                        await syncMusicLibrary(toSync, () => {
-                            refreshLibrary();
-                            usePlayerStore.getState().setLibraryLoading(false);
-                        });
-                        if (reparse) kvSet(PARSER_VERSION_KEY, String(TITLE_PARSER_VERSION));
-                    } catch (syncError) {
-                        log.error("Error during syncMusicLibrary:", syncError);
-                    } finally {
-                        usePlayerStore.getState().setLibraryLoading(false);
-                        notifyLibraryScanned();
-                        resolve();
-                    }
-                })();
-            }, 500);
-        });
-    } catch (err) {
-        log.error("Error initializing tracks database:", err);
+        const known = reparse ? cached.map((t) => ({ ...t, modificationTime: 0 })) : cached;
+        return { known, reparse };
+    } catch (error) {
+        log.error("Error initializing tracks database:", error);
         store.setLibraryLoading(false);
-        return Promise.resolve();
+        return null;
+    }
+}
+
+/**
+ * Loads the cached library instantly, then rescans the device in the background. Resolves once the
+ * scan has finished (the settings screen shows it while it runs).
+ */
+export async function startLibrarySync(force = false): Promise<void> {
+    const store = usePlayerStore.getState();
+    if (store.hasSynced && !force) return;
+    store.setHasSynced(true);
+
+    const library = showCachedLibrary();
+    if (!library) return;
+    // Lets the first screen render before the scan starts reading files.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    try {
+        await syncMusicLibrary(library.known, () => {
+            refreshLibrary();
+            usePlayerStore.getState().setLibraryLoading(false);
+        });
+        if (library.reparse) kvSet(PARSER_VERSION_KEY, String(TITLE_PARSER_VERSION));
+    } catch (error) {
+        log.error("Error during syncMusicLibrary:", error);
+    } finally {
+        usePlayerStore.getState().setLibraryLoading(false);
+        notifyLibraryScanned();
     }
 }
 

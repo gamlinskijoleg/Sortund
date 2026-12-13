@@ -587,12 +587,11 @@ function finish(result: ParsedTrackName, versions: string[]): ParsedTrackName {
     };
 }
 
-export function parseTrackName(input: TrackNameInput): ParsedTrackName {
-    const { raw, fromTag } = sourceName(input);
-    const tagArtist = cleanTagArtist(input.tagArtist);
-    const result: ParsedTrackName = { title: "", artist: "", isCover: false, needsLookup: false };
-    if (!raw) return finish({ ...result, title: stemOf(input.filename), artist: tagArtist }, []);
+/** What the stages find besides artist and title; each fills in what it recognises. */
+type Notes = { featured: string[]; versions: string[]; album?: string; year?: number };
 
+/** Numbering, pipe-separated video titles and quoting quirks of uploads, normalised. */
+function prepareName(raw: string): string {
     let s = normalizeRaw(raw);
     s = s.replace(/^\d{1,2}\.\s+(?=\p{L})/u, ""); // "01. Song"
     s = s.replace(/^\d{1,2}\s+-\s+(?=\p{L})/u, ""); // "05 - Song"
@@ -609,14 +608,26 @@ export function parseTrackName(input: TrackNameInput): ParsedTrackName {
     }
     // Anime uploads quote the song: Opening FULL "KICK BACK by Kenshi Yonezu".
     s = s.replace(/(\b(?:opening|ending|op|ed)\b[^"]*?)"([^"]+)"/i, "$1『$2』");
-    s = s.replace(/([^\s])feat(?=[\s._])/g, "$1 feat"); // "コメディfeat Ado"
-    // Eurovision uploads: "Artist - Song - Country - Grand Final - Eurovision 2010".
-    const isEurovision = /eurovision/i.test(s);
+    return s.replace(/([^\s])feat(?=[\s._])/g, "$1 feat"); // "コメディfeat Ado"
+}
 
-    const featured: string[] = [];
-    const versions: string[] = [];
-    let album: string | undefined;
-    let year: number | undefined;
+type BracketReading = {
+    /** The name with brackets resolved; a quoted title stays as `quoteMarker`. */
+    body: string;
+    /** The name with every bracket removed: the title when nothing better is found. */
+    plainTitle: string;
+    /** 【Ado】MIRROR */
+    artist?: string;
+    /** 『Title』 in anime uploads. */
+    quotedTitle?: string;
+    quoteMarker: string;
+    coverPerformer?: string;
+    /** Set (possibly empty) when a note says the track covers another song. */
+    coverOf?: string;
+};
+
+/** Decides what every bracketed group means; versions, features, source and year go to `notes`. */
+function readBrackets(s: string, notes: Notes): BracketReading {
     let artistFromBracket: string | undefined;
     let titleFromBracket: string | undefined;
     let titleMarker = "";
@@ -625,10 +636,10 @@ export function parseTrackName(input: TrackNameInput): ParsedTrackName {
 
     const { text, parts } = extractBrackets(s);
     let body = text;
-    const plainTitle = squash(text.replace(/\uE000\d+\uE000/g, " ").replace(SEPARATOR, " "));
+    const plainTitle = squash(text.replace(/\d+/g, " ").replace(SEPARATOR, " "));
 
     parts.forEach((part, i) => {
-        const marker = `\uE000${i}\uE000`;
+        const marker = `${i}`;
         let replacement = "";
         const isJapaneseQuote = "「『".includes(part.open);
         const inner = squash(part.inner.replace(/_/g, " "));
@@ -674,39 +685,51 @@ export function parseTrackName(input: TrackNameInput): ParsedTrackName {
                     replacement = ` (${inner}) `;
                     break;
                 case "version":
-                    versions.push(kind.label);
+                    notes.versions.push(kind.label);
                     break;
                 case "feat":
-                    featured.push(kind.names);
+                    notes.featured.push(kind.names);
                     break;
                 case "source":
-                    album ??= kind.source;
+                    notes.album ??= kind.source;
                     break;
                 case "year":
-                    year ??= kind.year;
+                    notes.year ??= kind.year;
                     break;
                 case "cover":
                     coverPerformer = kind.performer;
                     break;
                 case "coverOf":
                     coverOf = kind.original;
-                    replacement = " \uE002 "; // where the cover note was (the title side)
+                    replacement = "  "; // where the cover note was (the title side)
                     break;
             }
         }
         body = body.replace(marker, replacement);
     });
-    body = squash(body);
-    // "Overnight (La Monde cover) - Qveen Herby": the side with the note is the song.
-    const coverNoteLeft = coverOf !== undefined && /^[^-–—]*\uE002/.test(body);
-    body = squash(body.replace(/\uE002/g, " "));
-    if (coverOf !== undefined) result.isCover = true;
+    return {
+        body: squash(body),
+        plainTitle,
+        artist: artistFromBracket,
+        quotedTitle: titleFromBracket,
+        quoteMarker: titleMarker,
+        coverPerformer,
+        coverOf,
+    };
+}
 
+/** Drops live notes, junk segments and a trailing year; says whether a separator remains. */
+function dropNoise(
+    input: string,
+    isEurovision: boolean,
+    notes: Notes
+): { body: string; hadSeparator: boolean } {
+    let body = input;
     // Eurovision uploads: "Artist Song LIVE Latvia Grand Final Eurovision 2024".
     const euro = re(`\\s+live\\s+.*eurovision(?:\\s+\\d{4})?$`).exec(body);
     if (euro) {
         body = body.slice(0, euro.index);
-        versions.push("Live");
+        notes.versions.push("Live");
     }
 
     // Pure-junk segments between separators ("Sweet Victory - David Glen Eisley - Lyrics").
@@ -715,6 +738,7 @@ export function parseTrackName(input: TrackNameInput): ParsedTrackName {
         .map((x) => stripTrailingJunk(trimEnds(x)))
         // Labels in uploads: "… - DEL Records 2021".
         .filter((x) => x && !isJunk(x) && !/\brecords?\b(?:\s+\d{4})?$/i.test(x));
+    // "Artist - Song - Country - Grand Final - Eurovision 2010".
     if (isEurovision && segments.length > 2) segments = segments.slice(0, 2);
     const hadSeparator = segments.length > 1;
     body = segments.join(" - ");
@@ -722,206 +746,185 @@ export function parseTrackName(input: TrackNameInput): ParsedTrackName {
     // A year written after the title: "La Femme - Sur La Planche 2013".
     const trailingYear = /\s(1[89]\d\d|20\d\d)$/.exec(body);
     if (trailingYear && hadSeparator && !body.slice(0, -trailingYear[0].length).endsWith(" -")) {
-        year ??= Number(trailingYear[1]);
+        notes.year ??= Number(trailingYear[1]);
         body = trimEnds(body.slice(0, -trailingYear[0].length));
     }
-    body = stripTrailingJunk(body);
+    return { body: stripTrailingJunk(body), hadSeparator };
+}
 
-    // Covers.
-    const cover = parseCover(body, coverPerformer, raw, featured, versions, tagArtist);
-    if (cover) return finish({ ...cover, album: cover.album ?? album, year }, versions);
-    const coverSep = /^(.+?)\s+[-–—]\s+(.+)$/.exec(body);
-    if (coverNoteLeft && coverSep) {
-        // "Overnight (La Monde cover) - Qveen Herby".
-        return finish(
-            {
-                ...result,
-                title: withFeat(trimEnds(coverSep[1]!), featured),
-                artist: trimEnds(coverSep[2]!),
-                isCover: true,
-                album,
-                year,
-            },
-            versions
-        );
-    }
+type Split = { artist: string; title: string; splitByName: boolean };
 
+/** "<Series> Opening Full『Title』by Artist" / "Aimer「残響散歌」" / "…「Polaris」 BLUE ENCOUNT". */
+function splitAroundQuote(body: string, quote: BracketReading, notes: Notes): Split {
+    const [beforeQuote = "", afterQuote = ""] = body
+        .split(quote.quoteMarker)
+        .map((x) => trimEnds(x));
+    let title = quote.quotedTitle ?? "";
     let artist = "";
-    let title = "";
-    let splitByName = false;
-    const byMatch = /^(.*?)\s+(?:performed\s+)?by\s+(.+)$/i.exec(body);
-
-    if (titleFromBracket) {
-        // "<Series> Opening Full『Title』by Artist" / "Aimer「残響散歌」" / "…「Polaris」 BLUE ENCOUNT".
-        const [beforeQuote = "", afterQuote = ""] = body.split(titleMarker).map((x) => trimEnds(x));
-        title = titleFromBracket;
-        // 「Iro Kousui (色香水) - Yoh Kamiyama」: song and artist inside the quote.
-        const inner =
-            /^(.+?)\s+(?:by|→)\s+(.+)$/i.exec(title) ??
-            (beforeQuote === "" ? /^(.+?)\s+[-–—]\s+(.+)$/.exec(title) : null);
-        if (inner) {
-            title = trimEnds(inner[1]!);
-            artist = trimEnds(inner[2]!);
-        }
-        const afterBy = /^(?:by|→)\s+(.+?)(?:\s+[-–—]\s+.*)?$/i.exec(afterQuote);
-        const afterFeat = /^(?:feat\.?|ft\.?)\s*(\S+)(.*)$/i.exec(afterQuote);
-        if (afterFeat) {
-            // 『フールフールフール』 feat. Ado (fool,fool,fool)
-            featured.push(afterFeat[1]!);
-            const kept = afterFeat[2]!.match(/\([^)]*\)/g);
-            if (kept) title = `${title} ${kept.join(" ")}`;
-        }
-        if (!artist && afterBy) artist = stripTrailingJunk(afterBy[1]!);
-        if (
-            !artist &&
-            !afterFeat &&
-            afterQuote &&
-            words(afterQuote).length <= 3 &&
-            OPENING.test(beforeQuote)
-        )
-            artist = stripTrailingJunk(afterQuote);
-        if (!artist && beforeQuote && !OPENING.test(beforeQuote) && words(beforeQuote).length <= 3)
-            artist = beforeQuote;
-        if (OPENING.test(beforeQuote))
-            album ??= trimEnds(
-                beforeQuote.replace(
-                    re(`${B}(?:season\\s+\\d+\\s+)?(?:opening|ending|op|ed|opopening).*$`),
-                    ""
-                )
-            );
-    } else if (artistFromBracket) {
-        artist = artistFromBracket;
-        title = trimEnds(body);
-    } else {
-        const sep = /^(.+?)\s+[-–—]\s+(.+)$/.exec(body);
-        const glued = /^(.+?[^\s-])[-–—]\s+(.+)$/.exec(body); // "Set It Off- Partners In Crime"
-        if (sep) {
-            ({ artist, title, album } = splitSeparated(
-                trimEnds(sep[1]!),
-                trimEnds(sep[2]!),
-                tagArtist,
-                input.tagAlbum,
-                album,
-                result
-            ));
-            splitByName = !!artist && !!title;
-        } else if (glued) {
-            artist = trimEnds(glued[1]!);
-            title = trimEnds(glued[2]!);
-        } else if (byMatch && OPENING.test(byMatch[1]!)) {
-            // "Dr Stone Opening 2 Full Sangenshoku by PELICAN FANCLUB".
-            title = afterOpening(byMatch[1]!) ?? trimEnds(byMatch[1]!);
-            artist = trimEnds(byMatch[2]!);
-        } else if (
-            byMatch &&
-            /^[\p{Lu}\p{N}@]/u.test(byMatch[2]!) &&
-            words(byMatch[2]!).length <= 5
-        ) {
-            // "Caramelldansen by Caramella Girls", "… Max & Chloe By Jonathan Morali".
-            title = trimEnds(byMatch[1]!);
-            artist = trimEnds(byMatch[2]!);
-            const ost = re(`^(.*?)\\s+${B}(?:soundtrack|ost)${E}\\s+(.+)$`).exec(title);
-            if (ost) {
-                album ??= trimEnds(ost[1]!);
-                title = trimEnds(ost[2]!);
-            }
-        } else {
-            title = trimEnds(body.replace(/\s+by$/i, ""));
-            // "… ЗАВЕДУ КОТА live", "… шоубіз демка": a trailing version word.
-            const versionWord = re(`\\s+(live|демка|demo)$`).exec(title);
-            if (versionWord) {
-                versions.push(/live/i.test(versionWord[1]!) ? "Live" : "Demo");
-                title = title.slice(0, versionWord.index);
-            }
-            // "Doki Doki Literature Club! OST Your Reality": the source, then the song.
-            const ostMiddle = re(`^(.+?)\\s+${B}(?:ost|soundtrack)${E}\\s+(.+)$`).exec(title);
-            // "イート jon YAKITORY feat Ado eat …": Japanese title, artist, featured singer.
-            const jpFirst = re(
-                "^([\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Han}][^\\s]*)\\s+([\\p{Script=Latin}][^]*?)\\s+feat\\.?\\s+(\\S+)"
-            ).exec(title);
-            if (ostMiddle && !OPENING.test(ostMiddle[1]!)) {
-                album ??= trimEnds(ostMiddle[1]!);
-                title = trimEnds(ostMiddle[2]!);
-                result.needsLookup = true;
-            } else if (jpFirst) {
-                title = jpFirst[1]!;
-                artist = trimEnds(jpFirst[2]!);
-                featured.push(jpFirst[3]!);
-            }
-            if (OPENING.test(title)) {
-                // "Jujutsu Kaisen … Ending FULL more than words": the song follows the marker.
-                const song = afterOpening(title);
-                if (song) {
-                    album ??= trimEnds(
-                        title
-                            .slice(0, title.length - song.length)
-                            .replace(OPENING, " ")
-                            .replace(/\b(?:full|tv|season\s+\d+|\d+)\b/gi, " ")
-                    );
-                    title = song;
-                }
-                result.needsLookup = true;
-            }
-            const colon = /^(.+?):\s+(.+)$/.exec(title);
-            const script = SCRIPT_SPLIT.exec(title);
-            if (artist) {
-                // Already decided above (Japanese title first).
-            } else if (colon && tagArtist && sameName(colon[1]!, tagArtist)) {
-                // "Metallica: Enter Sandman" when the tag confirms the artist.
-                artist = trimEnds(colon[1]!);
-                title = trimEnds(colon[2]!);
-            } else if (
-                tagArtist &&
-                nameKey(title).startsWith(nameKey(tagArtist)) &&
-                title.includes(" ")
-            ) {
-                // "System Of A Down Banana" with a matching tag.
-                const n = words(tagArtist).length;
-                const ws = title.split(" ");
-                if (sameName(ws.slice(0, n).join(" "), tagArtist)) {
-                    artist = tagArtist;
-                    title = ws.slice(n).join(" ");
-                }
-            } else if (
-                script &&
-                !tagArtist &&
-                !OPENING.test(script[1]!) &&
-                /\p{L}.*\p{L}/u.test(script[1]!)
-            ) {
-                // "Rohata Zhaba Лісовик", "MONO NO AWARE かむかもしかもにどもかも！".
-                artist = trimEnds(script[1]!);
-                title = trimEnds(script[2]!);
-            }
-            if (!artist) artist = tagArtist;
-        }
+    // 「Iro Kousui (色香水) - Yoh Kamiyama」: song and artist inside the quote.
+    const inner =
+        /^(.+?)\s+(?:by|→)\s+(.+)$/i.exec(title) ??
+        (beforeQuote === "" ? /^(.+?)\s+[-–—]\s+(.+)$/.exec(title) : null);
+    if (inner) {
+        title = trimEnds(inner[1]!);
+        artist = trimEnds(inner[2]!);
     }
-
-    // A trusted tag fills in when the name had no artist.
-    if (!artist && tagArtist && !titleFromBracket) artist = tagArtist;
-    // "miki matsubara-stay With Me": a dash without spaces may separate artist and title.
-    if (/\p{L}[-–—]\p{L}/u.test(title) && !/\s[-–—]\s/.test(body)) result.needsLookup = true;
-    if (tagArtist && CHANNEL_LIKE.test(input.tagArtist ?? "")) result.needsLookup = true;
-    // Several words, no separator: artist and title may be glued together.
+    const afterBy = /^(?:by|→)\s+(.+?)(?:\s+[-–—]\s+.*)?$/i.exec(afterQuote);
+    const afterFeat = /^(?:feat\.?|ft\.?)\s*(\S+)(.*)$/i.exec(afterQuote);
+    if (afterFeat) {
+        // 『フールフールフール』 feat. Ado (fool,fool,fool)
+        notes.featured.push(afterFeat[1]!);
+        const kept = afterFeat[2]!.match(/\([^)]*\)/g);
+        if (kept) title = `${title} ${kept.join(" ")}`;
+    }
+    if (!artist && afterBy) artist = stripTrailingJunk(afterBy[1]!);
     if (
-        !/\s[-–—]\s/.test(body) &&
-        !titleFromBracket &&
-        !artistFromBracket &&
-        words(title).length >= 4
+        !artist &&
+        !afterFeat &&
+        afterQuote &&
+        words(afterQuote).length <= 3 &&
+        OPENING.test(beforeQuote)
     )
-        result.needsLookup = true;
+        artist = stripTrailingJunk(afterQuote);
+    if (!artist && beforeQuote && !OPENING.test(beforeQuote) && words(beforeQuote).length <= 3)
+        artist = beforeQuote;
+    if (OPENING.test(beforeQuote))
+        notes.album ??= trimEnds(
+            beforeQuote.replace(
+                re(`${B}(?:season\\s+\\d+\\s+)?(?:opening|ending|op|ed|opopening).*$`),
+                ""
+            )
+        );
+    return { artist, title, splitByName: false };
+}
 
-    let cleanArtist = stripTrailingJunk(trimEnds(artist))
+/** A name without brackets to go by: separators, "by" credits, or the words themselves. */
+function splitName(
+    body: string,
+    input: TrackNameInput,
+    tagArtist: string,
+    notes: Notes,
+    result: ParsedTrackName
+): Split {
+    const sep = /^(.+?)\s+[-–—]\s+(.+)$/.exec(body);
+    const glued = /^(.+?[^\s-])[-–—]\s+(.+)$/.exec(body); // "Set It Off- Partners In Crime"
+    const byMatch = /^(.*?)\s+(?:performed\s+)?by\s+(.+)$/i.exec(body);
+    if (sep) {
+        const split = splitSeparated(
+            trimEnds(sep[1]!),
+            trimEnds(sep[2]!),
+            tagArtist,
+            input.tagAlbum,
+            notes.album,
+            result
+        );
+        notes.album = split.album;
+        const { artist, title } = split;
+        return { artist, title, splitByName: !!artist && !!title };
+    }
+    if (glued) {
+        return { artist: trimEnds(glued[1]!), title: trimEnds(glued[2]!), splitByName: false };
+    }
+    if (byMatch && OPENING.test(byMatch[1]!)) {
+        // "Dr Stone Opening 2 Full Sangenshoku by PELICAN FANCLUB".
+        const title = afterOpening(byMatch[1]!) ?? trimEnds(byMatch[1]!);
+        return { artist: trimEnds(byMatch[2]!), title, splitByName: false };
+    }
+    if (byMatch && /^[\p{Lu}\p{N}@]/u.test(byMatch[2]!) && words(byMatch[2]!).length <= 5) {
+        // "Caramelldansen by Caramella Girls", "… Max & Chloe By Jonathan Morali".
+        let title = trimEnds(byMatch[1]!);
+        const ost = re(`^(.*?)\\s+${B}(?:soundtrack|ost)${E}\\s+(.+)$`).exec(title);
+        if (ost) {
+            notes.album ??= trimEnds(ost[1]!);
+            title = trimEnds(ost[2]!);
+        }
+        return { artist: trimEnds(byMatch[2]!), title, splitByName: false };
+    }
+    return { ...splitUnseparated(body, tagArtist, notes, result), splitByName: false };
+}
+
+/** No separator and no credit: version words, soundtrack names, scripts and the tag decide. */
+function splitUnseparated(
+    body: string,
+    tagArtist: string,
+    notes: Notes,
+    result: ParsedTrackName
+): { artist: string; title: string } {
+    let artist = "";
+    let title = trimEnds(body.replace(/\s+by$/i, ""));
+    // "… ЗАВЕДУ КОТА live", "… шоубіз демка": a trailing version word.
+    const versionWord = re(`\\s+(live|демка|demo)$`).exec(title);
+    if (versionWord) {
+        notes.versions.push(/live/i.test(versionWord[1]!) ? "Live" : "Demo");
+        title = title.slice(0, versionWord.index);
+    }
+    // "Doki Doki Literature Club! OST Your Reality": the source, then the song.
+    const ostMiddle = re(`^(.+?)\\s+${B}(?:ost|soundtrack)${E}\\s+(.+)$`).exec(title);
+    // "イート jon YAKITORY feat Ado eat …": Japanese title, artist, featured singer.
+    const jpFirst = re(
+        "^([\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Han}][^\\s]*)\\s+([\\p{Script=Latin}][^]*?)\\s+feat\\.?\\s+(\\S+)"
+    ).exec(title);
+    if (ostMiddle && !OPENING.test(ostMiddle[1]!)) {
+        notes.album ??= trimEnds(ostMiddle[1]!);
+        title = trimEnds(ostMiddle[2]!);
+        result.needsLookup = true;
+    } else if (jpFirst) {
+        title = jpFirst[1]!;
+        artist = trimEnds(jpFirst[2]!);
+        notes.featured.push(jpFirst[3]!);
+    }
+    if (OPENING.test(title)) {
+        // "Jujutsu Kaisen … Ending FULL more than words": the song follows the marker.
+        const song = afterOpening(title);
+        if (song) {
+            notes.album ??= trimEnds(
+                title
+                    .slice(0, title.length - song.length)
+                    .replace(OPENING, " ")
+                    .replace(/\b(?:full|tv|season\s+\d+|\d+)\b/gi, " ")
+            );
+            title = song;
+        }
+        result.needsLookup = true;
+    }
+    if (artist) return { artist, title }; // Japanese title first
+
+    const colon = /^(.+?):\s+(.+)$/.exec(title);
+    const script = SCRIPT_SPLIT.exec(title);
+    if (colon && tagArtist && sameName(colon[1]!, tagArtist)) {
+        // "Metallica: Enter Sandman" when the tag confirms the artist.
+        return { artist: trimEnds(colon[1]!), title: trimEnds(colon[2]!) };
+    }
+    if (tagArtist && nameKey(title).startsWith(nameKey(tagArtist)) && title.includes(" ")) {
+        // "System Of A Down Banana" with a matching tag.
+        const n = words(tagArtist).length;
+        const ws = title.split(" ");
+        if (sameName(ws.slice(0, n).join(" "), tagArtist)) {
+            return { artist: tagArtist, title: ws.slice(n).join(" ") };
+        }
+        return { artist: tagArtist, title };
+    }
+    if (script && !tagArtist && !OPENING.test(script[1]!) && /\p{L}.*\p{L}/u.test(script[1]!)) {
+        // "Rohata Zhaba Лісовик", "MONO NO AWARE かむかもしかもにどもかも！".
+        return { artist: trimEnds(script[1]!), title: trimEnds(script[2]!) };
+    }
+    return { artist: tagArtist, title };
+}
+
+/** The main artist without channel notes and transliterations, and anyone featured in it. */
+function cleanArtistName(artist: string): [string, string | undefined] {
+    let clean = stripTrailingJunk(trimEnds(artist))
         .replace(re(`\\s+${B}(?:op|ed)\\d*$`), "") // "Masayoshi Oishi OP"
         .replace(/\s*\([^)]*\)$/, ""); // "しぐれうい (9さい)"
     // "МоторРолла MotoRRolla": the name followed by its transliteration.
-    const translit = re("^(\\p{Script=Cyrillic}\\S*)\\s+(\\p{Script=Latin}\\S*)$").exec(
-        cleanArtist
-    );
-    if (translit && Math.abs(translit[1]!.length - translit[2]!.length) <= 2)
-        cleanArtist = translit[1]!;
-    const [mainArtist, featInArtist] = splitFeaturing(cleanArtist);
-    if (featInArtist) featured.push(featInArtist);
-    title = liftTrailingFeat(stripTrailingJunk(trimEnds(title)), featured);
+    const translit = re("^(\\p{Script=Cyrillic}\\S*)\\s+(\\p{Script=Latin}\\S*)$").exec(clean);
+    if (translit && Math.abs(translit[1]!.length - translit[2]!.length) <= 2) clean = translit[1]!;
+    return splitFeaturing(clean);
+}
+
+/** The title without quotes, junk and cover words; trailing features move to `featured`. */
+function cleanTitle(input: string, featured: string[], result: ParsedTrackName): string {
+    let title = liftTrailingFeat(stripTrailingJunk(trimEnds(input)), featured);
     // Quotes around the whole title: Skillet - "Feel Invincible"; a quoted title before a note.
     title = title.replace(/^"(.+)"$/, "$1").replace(/^'(.+)'$/, "$1");
     title = title.replace(/^"([^"]+)"\s+\([^)]*\)$/, "$1");
@@ -933,23 +936,99 @@ export function parseTrackName(input: TrackNameInput): ParsedTrackName {
         result.isCover = true;
         title = trimEnds(title.replace(/\s*(?:歌いました|歌ってみた|utattemita)\s*/i, " "));
     }
+    return title;
+}
+
+export function parseTrackName(input: TrackNameInput): ParsedTrackName {
+    const { raw, fromTag } = sourceName(input);
+    const tagArtist = cleanTagArtist(input.tagArtist);
+    const result: ParsedTrackName = { title: "", artist: "", isCover: false, needsLookup: false };
+    if (!raw) return finish({ ...result, title: stemOf(input.filename), artist: tagArtist }, []);
+
+    const name = prepareName(raw);
+    const notes: Notes = { featured: [], versions: [] };
+    const brackets = readBrackets(name, notes);
+    // "Overnight (La Monde cover) - Qveen Herby": the side with the note is the song.
+    const coverNoteLeft = brackets.coverOf !== undefined && /^[^-–—]*/.test(brackets.body);
+    if (brackets.coverOf !== undefined) result.isCover = true;
+    const { body } = dropNoise(
+        squash(brackets.body.replace(//g, " ")),
+        /eurovision/i.test(name),
+        notes
+    );
+
+    // Covers.
+    const cover = parseCover(
+        body,
+        brackets.coverPerformer,
+        raw,
+        notes.featured,
+        notes.versions,
+        tagArtist
+    );
+    if (cover) {
+        return finish(
+            { ...cover, album: cover.album ?? notes.album, year: notes.year },
+            notes.versions
+        );
+    }
+    const coverSep = /^(.+?)\s+[-–—]\s+(.+)$/.exec(body);
+    if (coverNoteLeft && coverSep) {
+        // "Overnight (La Monde cover) - Qveen Herby".
+        return finish(
+            {
+                ...result,
+                title: withFeat(trimEnds(coverSep[1]!), notes.featured),
+                artist: trimEnds(coverSep[2]!),
+                isCover: true,
+                album: notes.album,
+                year: notes.year,
+            },
+            notes.versions
+        );
+    }
+
+    const split = brackets.quotedTitle
+        ? splitAroundQuote(body, brackets, notes)
+        : brackets.artist
+          ? { artist: brackets.artist, title: trimEnds(body), splitByName: false }
+          : splitName(body, input, tagArtist, notes, result);
+    // A trusted tag fills in when the name had no artist.
+    const artist = split.artist || (brackets.quotedTitle ? "" : tagArtist);
+
+    const separated = /\s[-–—]\s/.test(body);
+    // "miki matsubara-stay With Me": a dash without spaces may separate artist and title.
+    if (/\p{L}[-–—]\p{L}/u.test(split.title) && !separated) result.needsLookup = true;
+    if (tagArtist && CHANNEL_LIKE.test(input.tagArtist ?? "")) result.needsLookup = true;
+    // Several words, no separator: artist and title may be glued together.
+    if (!separated && !brackets.quotedTitle && !brackets.artist && words(split.title).length >= 4)
+        result.needsLookup = true;
+
+    const [mainArtist, featInArtist] = cleanArtistName(artist);
+    if (featInArtist) notes.featured.push(featInArtist);
+    const title = cleanTitle(split.title, notes.featured, result);
     if (COVER_WORD.test(raw)) result.isCover = true;
     if (fromTag && tagArtist && !sameName(mainArtist, tagArtist) && !result.isCover)
         result.needsLookup = true;
 
-    const finalTitle = withFeat(title || trimEnds(plainTitle), featured);
     const parsed = finish(
-        { ...result, artist: trimEnds(mainArtist), title: finalTitle, album, year },
-        versions
+        {
+            ...result,
+            artist: trimEnds(mainArtist),
+            title: withFeat(title || trimEnds(brackets.plainTitle), notes.featured),
+            album: notes.album,
+            year: notes.year,
+        },
+        notes.versions
     );
     if (parsed.needsLookup && !parsed.isCover) {
         // The catalogue search works best without "(feat. …)", "(Live)" and similar notes.
         const bare = (t: string) => trimEnds(t.replace(/(?:\s*\([^)]*\))+$/, "")) || t;
-        const bareTitle = bare(title || plainTitle);
+        const bareTitle = bare(title || brackets.plainTitle);
         const artistSide = trimEnds(mainArtist);
-        const fromSeries = OPENING.test(normalizeRaw(raw)) || !!album;
+        const fromSeries = OPENING.test(normalizeRaw(raw)) || !!notes.album;
         parsed.lookup =
-            splitByName && artistSide
+            split.splitByName && artistSide
                 ? { query: `${artistSide} - ${bareTitle}`, artist: artistSide, title: bareTitle }
                 : { query: bareTitle, fromSeries };
     }

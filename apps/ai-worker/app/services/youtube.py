@@ -1,75 +1,59 @@
 import asyncio
 import difflib
 import logging
+import re
+from pathlib import Path
 
 from ytmusicapi import YTMusic
 
+from app.core.utils import UNKNOWN_ARTIST, is_known_artist
 from app.schemas.analysis import YTMetadata
 
 logger = logging.getLogger("sortund-ai-pipeline")
 yt_music_client = YTMusic()
 
-# A short filename-only query is replaced by the YouTube hit only when the titles almost match.
+# A short title is replaced by the YouTube hit only when the titles almost match.
 SHORT_QUERY_LENGTH = 5
 SHORT_QUERY_MIN_SIMILARITY = 0.9
 
+# Covers and Ukrainian versions are searched by the whole file name: "Artist - Title" would find
+# the original recording.
+LOCAL_VERSION = re.compile(r"\b(?:cover|українською|ukrainian|ukr|ua|шмальцгаузен|schmalgauzen)\b", re.IGNORECASE)
+
 
 async def fetch_and_validate_youtube_metadata(
-    artist: str, title: str, source_analysis: str, original_filename: str
+    artist: str, title: str, original_filename: str, *, may_replace: bool
 ) -> YTMetadata:
-    """Searches for a track on YouTube Music and validates the match to protect local releases."""
-    enrichment = YTMetadata(
-        extra_info=[],
-        source=source_analysis,
-        title=title,
-        artist=artist,
-        year=None,
-    )
+    """Looks the track up on YouTube Music for its album.
 
+    With `may_replace`, a hit also replaces an unknown artist and its title (when the titles are
+    close enough for short ones), so a bare file name still gets a real artist.
+    """
+    result = YTMetadata(artist=artist, title=title)
     try:
-        fn_lower = original_filename.lower()
-        is_cover_or_local = any(
-            m in fn_lower
-            for m in [
-                "cover",
-                "українською",
-                "ukrainian",
-                "ukr",
-                "ua",
-                "шмальцгаузен",
-                "schmalgauzen",
-            ]
-        )
-
-        if is_cover_or_local:
-            search_query = original_filename.rsplit(".", 1)[0].replace("_", " ")
-            logger.info("Searching YouTube Music specifically for cover/local track: %r", search_query)
-            yt_search = await asyncio.to_thread(yt_music_client.search, search_query)
+        if LOCAL_VERSION.search(original_filename):
+            query = Path(original_filename).stem.replace("_", " ")
+            logger.info("Searching YouTube Music specifically for cover/local track: %r", query)
+            hits = await asyncio.to_thread(yt_music_client.search, query)
         else:
-            search_query = f"{artist} - {title}" if artist != "Unknown Artist" else title
-            yt_search = await asyncio.to_thread(yt_music_client.search, search_query, filter="songs")
+            query = f"{artist} - {title}" if is_known_artist(artist) else title
+            hits = await asyncio.to_thread(yt_music_client.search, query, filter="songs")
+        if not hits:
+            return result
 
-        if yt_search:
-            top_hit = yt_search[0]
-            found_title = top_hit.get("title", "")
-            found_artist = top_hit["artists"][0].get("name", "") if top_hit.get("artists") else "Unknown Artist"
-
+        top = hits[0]
+        result.album = (top.get("album") or {}).get("name") or None
+        if may_replace and not is_known_artist(artist):
+            found_title = top.get("title", "")
             similarity = difflib.SequenceMatcher(None, title.lower(), found_title.lower()).ratio()
-
-            if source_analysis == "Filename Local Parser" and artist == "Unknown Artist":
-                if len(title) <= SHORT_QUERY_LENGTH and similarity < SHORT_QUERY_MIN_SIMILARITY:
-                    logger.info("Query too short (%s), low match. YouTube result ignored.", title)
-                else:
-                    logger.info("Auto-replacing with YouTube Music metadata for %r", title)
-                    enrichment.title = found_title
-                    enrichment.artist = found_artist
-                    enrichment.source = "YouTube Music Search Engine"
-
-            album_name = (top_hit.get("album") or {}).get("name", "")
-            if album_name:
-                enrichment.extra_info.append(f"Album: {album_name}")
-
+            if len(title) <= SHORT_QUERY_LENGTH and similarity < SHORT_QUERY_MIN_SIMILARITY:
+                logger.info("Query too short (%s), low match. YouTube result ignored.", title)
+            else:
+                logger.info("Auto-replacing with YouTube Music metadata for %r", title)
+                artists = top.get("artists") or [{}]
+                result.artist = artists[0].get("name") or UNKNOWN_ARTIST
+                result.title = found_title
+                result.replaced = True
     except Exception as e:  # noqa: BLE001 — enrichment is optional; any YouTube failure keeps local metadata
         logger.warning("Failed to enrich metadata from YouTube: %s", e)
-
-    return enrichment
+    return result

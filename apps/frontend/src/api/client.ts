@@ -85,13 +85,14 @@ export async function saveTokens(pair: TokenPair | null) {
     accessToken = pair?.accessToken ?? null;
     refreshToken = pair?.refreshToken ?? null;
     tokensLoaded = true;
-    if (pair) {
-        await SecureStore.setItemAsync(ACCESS_KEY, pair.accessToken);
-        await SecureStore.setItemAsync(REFRESH_KEY, pair.refreshToken);
-    } else {
-        await SecureStore.deleteItemAsync(ACCESS_KEY);
-        await SecureStore.deleteItemAsync(REFRESH_KEY);
-    }
+    await Promise.all(
+        pair
+            ? [
+                  SecureStore.setItemAsync(ACCESS_KEY, pair.accessToken),
+                  SecureStore.setItemAsync(REFRESH_KEY, pair.refreshToken),
+              ]
+            : [SecureStore.deleteItemAsync(ACCESS_KEY), SecureStore.deleteItemAsync(REFRESH_KEY)]
+    );
 }
 
 export function hasSession(): boolean {

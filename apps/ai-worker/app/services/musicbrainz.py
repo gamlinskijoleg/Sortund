@@ -5,7 +5,7 @@ from http import HTTPStatus
 
 import musicbrainzngs
 
-from app.core.utils import search_title
+from app.core.utils import is_known_artist, search_title
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
@@ -61,7 +61,7 @@ async def fetch_release_year_from_musicbrainz_by_isrc(isrc: str) -> int | None:
 
 async def fetch_release_year_from_musicbrainz(artist: str, title: str) -> int | None:
     """Searches for track release year using MusicBrainz API."""
-    if artist == "Unknown Artist":
+    if not is_known_artist(artist):
         return None
 
     clean_title = search_title(title)

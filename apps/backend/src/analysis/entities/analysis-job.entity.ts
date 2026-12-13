@@ -7,6 +7,9 @@ export enum JobStatus {
     Failed = "failed",
 }
 
+/** Jobs that still wait for a result: they count toward the limit and block a duplicate upload. */
+export const ACTIVE_STATUSES = [JobStatus.Queued, JobStatus.Processing];
+
 /** One request to analyse one track fragment. Processed asynchronously by AnalysisProcessor. */
 @Entity("analysis_jobs")
 @Index("IDX_analysis_jobs_status_created", ["status", "createdAt"])

@@ -148,6 +148,8 @@ export class AnalysisController {
                 trackId: { type: "string" },
                 filename: { type: "string" },
                 force: { type: "boolean" },
+                artist: { type: "string" },
+                title: { type: "string" },
             },
         },
     })

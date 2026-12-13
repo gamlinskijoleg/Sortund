@@ -113,19 +113,12 @@ const sessionListSchema = z.object({
 });
 export type DeviceSessionList = z.infer<typeof sessionListSchema>;
 
+const signIn = (path: string) => (email: string, password: string) =>
+    api(path, tokenPairSchema, { method: "POST", body: { email, password }, auth: false });
+
 export const authApi = {
-    register: (email: string, password: string) =>
-        api("/auth/register", tokenPairSchema, {
-            method: "POST",
-            body: { email, password },
-            auth: false,
-        }),
-    login: (email: string, password: string) =>
-        api("/auth/login", tokenPairSchema, {
-            method: "POST",
-            body: { email, password },
-            auth: false,
-        }),
+    register: signIn("/auth/register"),
+    login: signIn("/auth/login"),
     // Signing out waits for these, so they give up sooner than other requests.
     logout: () => api("/auth/logout", z.unknown(), { method: "POST", timeoutMs: 10_000 }),
     /** Devices signed in to the account, this one first. */

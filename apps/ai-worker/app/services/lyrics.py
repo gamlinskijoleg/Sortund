@@ -20,6 +20,7 @@ import numpy as np
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 
 from app.core.settings import settings
+from app.core.utils import is_known_artist
 
 if TYPE_CHECKING:
     from faster_whisper import WhisperModel
@@ -127,7 +128,7 @@ async def fetch_lyrics_lrclib(artist: str, title: str) -> LrclibLyrics | None:
     original-script title (e.g. Ado "Charles" is stored as "シャルル"). The free-text search finds
     those, so it is tried next, keeping only results by the same artist.
     """
-    if not artist or not title or artist == "Unknown Artist":
+    if not title or not is_known_artist(artist):
         return None
     try:
         timeout = aiohttp.ClientTimeout(total=8)

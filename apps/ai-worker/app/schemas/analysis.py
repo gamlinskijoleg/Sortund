@@ -3,11 +3,13 @@ from pydantic import BaseModel, Field
 
 
 class YTMetadata(BaseModel):
-    extra_info: list[str] = Field(default_factory=list)
-    source: str
-    title: str
+    """Artist and title after the YouTube Music check, and the album of the top hit."""
+
     artist: str
-    year: int | None = None
+    title: str
+    album: str | None = None
+    # True when the YouTube Music hit replaced an unknown artist and its title.
+    replaced: bool = False
 
 
 class Recognition(BaseModel):

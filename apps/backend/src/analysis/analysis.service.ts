@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { DataSource, In, MoreThanOrEqual, Repository } from "typeorm";
-import { AnalysisJob, JobStatus } from "./entities/analysis-job.entity";
+import { ACTIVE_STATUSES, AnalysisJob, JobStatus } from "./entities/analysis-job.entity";
 import { TrackAnalysis } from "./entities/track-analysis.entity";
 import { UsersService } from "../users/users.service";
 import { ModelsService } from "../models/models.service";
@@ -100,25 +100,30 @@ export class AnalysisService {
     // ── Limits ───────────────────────────────────────────────────────────────
 
     async usage(userId: string): Promise<Usage> {
-        const user = await this.usersService.findById(userId);
-        if (!user) throw new NotFoundException();
         const { start, end } = monthBounds();
-        const [used, pending] = await Promise.all([
-            this.jobs.count({
-                where: { userId, countsTowardLimit: true, finishedAt: MoreThanOrEqual(start) },
-            }),
-            this.jobs.count({
-                where: { userId, status: In([JobStatus.Queued, JobStatus.Processing]) },
-            }),
-        ]);
+        const { used, pending, limit } = await this.limitState(userId, this.jobs);
         return {
             used,
             pending,
-            limit: user.monthlyAnalysisLimit,
-            remaining: Math.max(0, user.monthlyAnalysisLimit - used),
+            limit,
+            remaining: Math.max(0, limit - used),
             periodStart: start.toISOString(),
             periodEnd: end.toISOString(),
         };
+    }
+
+    /** The user's monthly limit, the analyses finished this month and the jobs still waiting. */
+    private async limitState(userId: string, repo: Repository<AnalysisJob>) {
+        const user = await this.usersService.findById(userId);
+        if (!user) throw new NotFoundException();
+        const { start } = monthBounds();
+        const [used, pending] = await Promise.all([
+            repo.count({
+                where: { userId, countsTowardLimit: true, finishedAt: MoreThanOrEqual(start) },
+            }),
+            repo.count({ where: { userId, status: In(ACTIVE_STATUSES) } }),
+        ]);
+        return { used, pending, limit: user.monthlyAnalysisLimit };
     }
 
     // ── Queue ────────────────────────────────────────────────────────────────
@@ -151,7 +156,7 @@ export class AnalysisService {
                 where: {
                     userId,
                     clientTrackId: params.trackId,
-                    status: In([JobStatus.Queued, JobStatus.Processing]),
+                    status: In(ACTIVE_STATUSES),
                 },
             });
             if (duplicate) return this.toDto(duplicate);
@@ -175,24 +180,14 @@ export class AnalysisService {
     }
 
     private async assertWithinLimit(userId: string, repo: Repository<AnalysisJob>): Promise<void> {
-        const user = await this.usersService.findById(userId);
-        if (!user) throw new NotFoundException();
-        const { start } = monthBounds();
-        const [used, pending] = await Promise.all([
-            repo.count({
-                where: { userId, countsTowardLimit: true, finishedAt: MoreThanOrEqual(start) },
-            }),
-            repo.count({
-                where: { userId, status: In([JobStatus.Queued, JobStatus.Processing]) },
-            }),
-        ]);
-        if (used + pending >= user.monthlyAnalysisLimit) {
+        const { used, pending, limit } = await this.limitState(userId, repo);
+        if (used + pending >= limit) {
             throw new ForbiddenException({
                 code: "LIMIT_EXCEEDED",
                 message: "Monthly analysis limit reached",
                 used,
                 pending,
-                limit: user.monthlyAnalysisLimit,
+                limit,
             });
         }
     }

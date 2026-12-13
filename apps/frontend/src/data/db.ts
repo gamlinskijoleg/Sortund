@@ -20,7 +20,7 @@ import {
 import { effectiveTags } from "../library/track-utils";
 import { isOneOf } from "../utils/guards";
 
-const db = openDatabaseSync("music_player.db");
+const connection = openDatabaseSync("music_player.db");
 
 // ── Schema & migrations ────────────────────────────────────────────────────
 
@@ -95,10 +95,27 @@ const MIGRATIONS: string[] = [
     `ALTER TABLE playlists ADD COLUMN coverUri TEXT;`,
 ];
 
-let initialized = false;
+let migrated = false;
 
+/**
+ * The database, migrated to the latest schema on first use. Every query goes through here, so
+ * none can run against an old schema.
+ */
+function database() {
+    if (!migrated) {
+        migrate();
+        migrated = true;
+    }
+    return connection;
+}
+
+/** Opens and migrates the database up front (app start), so the first query does not wait. */
 export function initDatabase() {
-    if (initialized) return;
+    database();
+}
+
+function migrate() {
+    const db = connection;
     const row = db.getFirstSync<{ user_version: number }>("PRAGMA user_version");
     let version = row?.user_version ?? 0;
 
@@ -117,13 +134,12 @@ export function initDatabase() {
         });
         log.debug(`SQLite: migrated to schema v${v + 1}`);
     }
-    initialized = true;
 }
 
 // ── Key-value settings ─────────────────────────────────────────────────────
 
 export function kvGet(key: string): string | null {
-    initDatabase();
+    const db = database();
     return (
         db.getFirstSync<{ value: string | null }>("SELECT value FROM kv WHERE key = ?", key)
             ?.value ?? null
@@ -131,7 +147,7 @@ export function kvGet(key: string): string | null {
 }
 
 export function kvSet(key: string, value: string | null) {
-    initDatabase();
+    const db = database();
     if (value === null) db.runSync("DELETE FROM kv WHERE key = ?", key);
     else db.runSync("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", key, value);
 }
@@ -299,7 +315,7 @@ function rowToTrack(r: ListRow): MusicTrack {
 }
 
 export function getCachedTracks(): MusicTrack[] {
-    initDatabase();
+    const db = database();
     const startTime = Date.now();
     const rows = db.getAllSync<ListRow>(`SELECT ${LIST_COLUMNS} FROM tracks`);
     log.debug(`SQLite: Fetching ${rows.length} tracks took ${Date.now() - startTime} ms`);
@@ -307,7 +323,7 @@ export function getCachedTracks(): MusicTrack[] {
 }
 
 export function getTrack(assetId: string): MusicTrack | null {
-    initDatabase();
+    const db = database();
     const row = db.getFirstSync<ListRow>(
         `SELECT ${LIST_COLUMNS} FROM tracks WHERE assetId = ?`,
         assetId
@@ -317,7 +333,7 @@ export function getTrack(assetId: string): MusicTrack | null {
 
 /** The given tracks (in no particular order); unknown ids are skipped. */
 export function getTracksById(assetIds: string[]): MusicTrack[] {
-    initDatabase();
+    const db = database();
     return chunks(assetIds).flatMap((ids) =>
         db
             .getAllSync<ListRow>(
@@ -329,17 +345,27 @@ export function getTracksById(assetIds: string[]): MusicTrack[] {
 }
 
 /**
- * Lyrics of a track, read on demand. Takes the track rather than its id, so a memoised call (React
- * Compiler) runs again whenever the track was reloaded, e.g. after a re-analysis.
+ * A long text column read on demand (left out of the in-memory library). Takes the track rather
+ * than its id, so a memoised call (React Compiler) runs again whenever the track was reloaded,
+ * e.g. after a re-analysis.
  */
-export function getLyrics(track: Pick<MusicTrack, "assetId">): string | undefined {
-    initDatabase();
-    const row = db.getFirstSync<{ lyrics: string | null }>(
-        "SELECT lyrics FROM tracks WHERE assetId = ?",
+function readText(
+    track: Pick<MusicTrack, "assetId">,
+    column: "lyrics" | "syncedLyrics"
+): string | undefined {
+    const row = database().getFirstSync<{ text: string | null }>(
+        `SELECT ${column} AS text FROM tracks WHERE assetId = ?`,
         track.assetId
     );
-    return row?.lyrics ?? undefined;
+    return row?.text ?? undefined;
 }
+
+/** Plain lyrics of a track. */
+export const getLyrics = (track: Pick<MusicTrack, "assetId">) => readText(track, "lyrics");
+
+/** Time-synced lyrics (LRC) of a track. */
+export const getSyncedLyrics = (track: Pick<MusicTrack, "assetId">) =>
+    readText(track, "syncedLyrics");
 
 export type PendingNameLookup = {
     assetId: string;
@@ -350,7 +376,7 @@ export type PendingNameLookup = {
 
 /** Tracks whose name still waits for the online check (not analysed, not edited by hand). */
 export function getPendingNameLookups(limit = 200): PendingNameLookup[] {
-    initDatabase();
+    const db = database();
     return db
         .getAllSync<{
             assetId: string;
@@ -370,23 +396,13 @@ export function getPendingNameLookups(limit = 200): PendingNameLookup[] {
         });
 }
 
-/** Time-synced lyrics (LRC) of a track, read on demand like `getLyrics`. */
-export function getSyncedLyrics(track: Pick<MusicTrack, "assetId">): string | undefined {
-    initDatabase();
-    const row = db.getFirstSync<{ syncedLyrics: string | null }>(
-        "SELECT syncedLyrics FROM tracks WHERE assetId = ?",
-        track.assetId
-    );
-    return row?.syncedLyrics ?? undefined;
-}
-
 /**
  * Inserts newly scanned files or refreshes file-derived fields of known ones. Analysis results,
  * user edits, favourites and the "added" date are never overwritten by a rescan.
  */
 export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
     if (tracks.length === 0) return;
-    initDatabase();
+    const db = database();
     const now = Date.now();
     await db.withTransactionAsync(async () => {
         const statement = await db.prepareAsync(`
@@ -440,7 +456,7 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
 /** Stores file signatures computed for tracks scanned before signatures existed. */
 export async function setContentHashesAsync(hashes: Map<string, string>) {
     if (hashes.size === 0) return;
-    initDatabase();
+    const db = database();
     await db.withTransactionAsync(async () => {
         const statement = await db.prepareAsync(
             "UPDATE tracks SET contentHash = $hash WHERE assetId = $assetId"
@@ -458,7 +474,7 @@ export async function setContentHashesAsync(hashes: Map<string, string>) {
 /** Removes tracks together with their playlist entries. */
 export async function deleteTracksByIdAsync(assetIds: string[]) {
     if (assetIds.length === 0) return;
-    initDatabase();
+    const db = database();
     await db.withTransactionAsync(async () => {
         for (const ids of chunks(assetIds)) {
             const list = placeholders(ids.length);
@@ -476,7 +492,7 @@ export async function deleteTracksByIdAsync(assetIds: string[]) {
  * at the next start.
  */
 export function relocateArtwork(prefix: string, relocate: (uri: string) => string | null) {
-    initDatabase();
+    const db = database();
     const rows = db.getAllSync<{ assetId: string; artwork: string }>(
         "SELECT assetId, artwork FROM tracks WHERE instr(artwork, ?) = 1",
         prefix
@@ -517,7 +533,7 @@ const BOOL_COLUMNS = new Set(["isAnalyzed", "isFavourite"]);
 
 /** Generic partial update; recomputes the effective tag list when tag-related fields change. */
 export function updateTrack(assetId: string, changes: TrackChanges) {
-    initDatabase();
+    const db = database();
     const next: TrackChanges = { ...changes };
     if ("tagDetails" in changes || "userTags" in changes || "removedTags" in changes) {
         // The fields that are not changed come from the stored row.
@@ -555,7 +571,7 @@ export function updateTrack(assetId: string, changes: TrackChanges) {
 }
 
 export function getTracksByStatus(statuses: AnalysisStatus[]): MusicTrack[] {
-    initDatabase();
+    const db = database();
     return db
         .getAllSync<ListRow>(
             `SELECT ${LIST_COLUMNS} FROM tracks WHERE analysisStatus IN (${placeholders(statuses.length)})`,
@@ -581,7 +597,7 @@ type PlaylistRow = {
 };
 
 export function getPlaylists(includeDeleted = false): Playlist[] {
-    initDatabase();
+    const db = database();
     const rows = db.getAllSync<PlaylistRow>(
         `SELECT * FROM playlists ${includeDeleted ? "" : "WHERE deleted = 0"} ORDER BY createdAt`
     );
@@ -611,12 +627,12 @@ export function getPlaylists(includeDeleted = false): Playlist[] {
 }
 
 export function getDeletedPlaylistIds(): { id: string; updatedAt: number }[] {
-    initDatabase();
+    const db = database();
     return db.getAllSync("SELECT id, updatedAt FROM playlists WHERE deleted = 1");
 }
 
 export function savePlaylist(p: Playlist, options: { deleted?: boolean } = {}) {
-    initDatabase();
+    const db = database();
     db.withTransactionSync(() => {
         db.runSync(
             // An upsert, not INSERT OR REPLACE: the local-only coverUri must survive saves and sync.
@@ -651,7 +667,7 @@ export function savePlaylist(p: Playlist, options: { deleted?: boolean } = {}) {
 
 /** Soft delete so the deletion can be synchronised to other devices. */
 export function markPlaylistDeleted(id: string) {
-    initDatabase();
+    const db = database();
     db.withTransactionSync(() => {
         db.runSync(
             "UPDATE playlists SET deleted = 1, coverUri = NULL, updatedAt = ? WHERE id = ?",
@@ -667,14 +683,14 @@ export function markPlaylistDeleted(id: string) {
  * win "last write wins" against a real edit made on another device.
  */
 export function setPlaylistCover(id: string, coverUri: string | null) {
-    initDatabase();
+    const db = database();
     db.runSync("UPDATE playlists SET coverUri = ? WHERE id = ?", coverUri, id);
 }
 
 // ── Listening history ──────────────────────────────────────────────────────
 
 export function insertListen(assetId: string, startedAt: number, durationMs: number): number {
-    initDatabase();
+    const db = database();
     return db.runSync(
         "INSERT INTO listens (assetId, startedAt, durationMs) VALUES (?, ?, ?)",
         assetId,
@@ -684,11 +700,15 @@ export function insertListen(assetId: string, startedAt: number, durationMs: num
 }
 
 export function updateListenDuration(id: number, durationMs: number) {
-    db.runSync("UPDATE listens SET durationMs = ? WHERE id = ?", Math.round(durationMs), id);
+    database().runSync(
+        "UPDATE listens SET durationMs = ? WHERE id = ?",
+        Math.round(durationMs),
+        id
+    );
 }
 
 export function getRecentAssetIds(limit = 50): string[] {
-    initDatabase();
+    const db = database();
     return db
         .getAllSync<{
             assetId: string;
@@ -702,7 +722,7 @@ export function getRecentAssetIds(limit = 50): string[] {
 export type ListenAggregate = { assetId: string; plays: number; totalMs: number };
 
 export function getListenAggregates(since: number): ListenAggregate[] {
-    initDatabase();
+    const db = database();
     return db.getAllSync<ListenAggregate>(
         `SELECT assetId, COUNT(*) AS plays, SUM(durationMs) AS totalMs
          FROM listens WHERE startedAt >= ? GROUP BY assetId`,
@@ -718,7 +738,7 @@ export function getListenAggregates(since: number): ListenAggregate[] {
  */
 export function resetAnalysisStatus(assetIds: string[], status: AnalysisStatus) {
     if (assetIds.length === 0) return;
-    initDatabase();
+    const db = database();
     db.withTransactionSync(() => {
         for (const chunk of chunks(assetIds)) {
             db.runSync(

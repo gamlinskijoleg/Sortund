@@ -1,19 +1,4 @@
-from app.core.utils import (
-    clean_trash_name_from_youtube,
-    extract_year_from_filename,
-    is_cover_track,
-    parse_filename_fallback,
-)
-
-
-def test_clean_youtube_trash():
-    assert clean_trash_name_from_youtube("My_Song_-_Official_Video") == "My Song"
-    assert clean_trash_name_from_youtube("Song__Name___Here") == "Song Name Here"
-
-    # Testing cleanup patterns
-    assert clean_trash_name_from_youtube("My Song (Official Video)") == "My Song"
-    assert clean_trash_name_from_youtube("My Song [HQ Audio]") == "My Song"
-    assert clean_trash_name_from_youtube("My Song {Remix}") == "My Song"
+from app.core.utils import UNKNOWN_ARTIST, extract_year_from_filename, is_cover_track, is_known_artist
 
 
 def test_is_cover_track():
@@ -23,59 +8,11 @@ def test_is_cover_track():
     assert not is_cover_track("Original Song.mp3")
 
 
-def test_parse_filename_fallback():
-    # Regular artist - title
-    assert parse_filename_fallback("Artist - Title.mp3") == ("Artist", "Title")
-    assert parse_filename_fallback("Artist – Title.mp3") == ("Artist", "Title")
-    assert parse_filename_fallback("Artist — Title.mp3") == ("Artist", "Title")
-
-    # Cover track that hits COVER_MATCH_PATTERN
-    assert parse_filename_fallback("My Awesome Song cover by The Great Artist.mp3") == (
-        "The Great Artist",
-        "My Awesome Song",
-    )
-
-    # Cover track where artist gets stripped by OST_PATTERN
-    assert parse_filename_fallback("Anime Theme cover by OST.mp3") == ("Unknown Artist", "Anime Theme")
-
-    # Legacy tests that fall back to Unknown Artist due to METADATA_RE stripping "ukr cover"
-    assert parse_filename_fallback("Title ukr cover by Artist.mp3") == ("Unknown Artist", "Title by Artist")
-
-    # Brackets track
-    assert parse_filename_fallback("【artist】Title.mp3") == ("artist", "Title")
-    assert parse_filename_fallback("[Artist] Title.mp3") == ("Artist", "Title")
-    assert parse_filename_fallback("(Artist) Title.mp3") == ("Artist", "Title")
-    assert parse_filename_fallback("「Artist」 Title.mp3") == ("Artist", "Title")
-    assert parse_filename_fallback("『Artist』 Title.mp3") == ("Artist", "Title")
-    assert parse_filename_fallback("＂Artist＂ Title.mp3") == ("Artist", "Title")
-
-    # Unknown artist fallback
-    assert parse_filename_fallback("Just A Title.mp3") == ("Unknown Artist", "Just A Title")
-    assert parse_filename_fallback("Ado-FREEDOM.mp3") == ("Unknown Artist", "Ado-FREEDOM")
-    assert parse_filename_fallback("Spider-Man.mp3") == ("Unknown Artist", "Spider-Man")
-
-
-def test_clean_trash_name_from_youtube_edge_cases():
-    # Emojis
-    assert clean_trash_name_from_youtube("🦇 ZWYNTAR — Кажани 1983 [LYRICS VIDEO]") == "ZWYNTAR — Кажани 1983"
-
-    # X2Download and kbps
-    assert clean_trash_name_from_youtube("X2Download.app - A Silent Voice (128 kbps)") == "A Silent Voice"
-    assert (
-        clean_trash_name_from_youtube("Y2meta.app - NOTHING'S NEW - RIO ROMEO (128 kbps)")
-        == "NOTHING'S NEW - RIO ROMEO"
-    )
-
-    # Anime tags
-    assert (
-        clean_trash_name_from_youtube("Boku_no_Hero_Academia_Season_4_Ending_Full『Sayuri_Koukai_no_Uta』【ENG")
-        == "Boku no Hero Academia Season 4 『Sayuri Koukai no Uta』【ENG"
-    )
-
-
-def test_clean_trash_name_empty():
-    assert clean_trash_name_from_youtube("") == ""
-    assert clean_trash_name_from_youtube(None) == ""
+def test_is_known_artist():
+    assert is_known_artist("Ado")
+    assert not is_known_artist("")
+    assert not is_known_artist(None)
+    assert not is_known_artist(UNKNOWN_ARTIST)
 
 
 def test_extract_year_from_filename():

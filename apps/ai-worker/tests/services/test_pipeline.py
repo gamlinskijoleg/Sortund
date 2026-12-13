@@ -13,7 +13,6 @@ from app.services.pipeline import (
     GenreModelMissingError,
     execute_analysis_pipeline,
     get_base_metadata,
-    parse_youtube_extra_info,
     resolve_year,
 )
 
@@ -44,12 +43,6 @@ def audio(mocker):
     return probs
 
 
-def test_parse_youtube_extra_info():
-    album, tags = parse_youtube_extra_info(["Album: Test Album", "Official Video", "Remastered"])
-    assert album == "Test Album"
-    assert tags == ["Official Video", "Remastered"]
-
-
 @pytest.mark.asyncio
 async def test_resolve_year_prefers_isrc(mocker):
     mocker.patch(
@@ -74,7 +67,7 @@ async def test_pipeline_with_recognition(registry, audio, mocker):
     mocker.patch(
         "app.services.pipeline.fetch_and_validate_youtube_metadata",
         new_callable=AsyncMock,
-        return_value=YTMetadata(source="Shazam", title="Title", artist="Artist", extra_info=["Album: LP"]),
+        return_value=YTMetadata(title="Title", artist="Artist", album="LP"),
     )
     mocker.patch("app.services.pipeline.resolve_year", new_callable=AsyncMock, return_value=(2010, "MusicBrainz"))
     mocker.patch(
@@ -121,7 +114,7 @@ async def test_pipeline_filename_fallback_instrumental(registry, mocker):
     mocker.patch(
         "app.services.pipeline.fetch_and_validate_youtube_metadata",
         new_callable=AsyncMock,
-        return_value=YTMetadata(source="Filename Local Parser", title="Nocturne", artist="Chopin"),
+        return_value=YTMetadata(title="Nocturne", artist="Chopin"),
     )
     mocker.patch("app.services.pipeline.resolve_year", new_callable=AsyncMock, return_value=(None, None))
     mocker.patch("app.services.pipeline.zero_shot_single_label", return_value={})
@@ -156,14 +149,23 @@ async def test_unrecognised_track_uses_the_apps_cleaned_name(mocker):
     yt = mocker.patch(
         "app.services.pipeline.fetch_and_validate_youtube_metadata",
         new_callable=AsyncMock,
-        side_effect=lambda artist, title, source, filename: YTMetadata(
-            extra_info=[], source=source, title=title, artist=artist, year=None
-        ),
+        side_effect=lambda artist, title, _filename, **_: YTMetadata(title=title, artist=artist),
     )
-    parse = mocker.patch("app.services.pipeline.parse_filename_fallback")
     meta = await get_base_metadata(
         None, "Nick_Cave_&_The_Bad_Seeds_Up_Jumped_the_Devil.mp3", ("Nick Cave & The Bad Seeds", "Up Jumped the Devil")
     )
     assert (meta.artist, meta.title) == ("Nick Cave & The Bad Seeds", "Up Jumped the Devil")
-    parse.assert_not_called()
     assert yt.await_args.args[:2] == ("Nick Cave & The Bad Seeds", "Up Jumped the Devil")
+
+
+@pytest.mark.asyncio
+async def test_without_a_hint_the_file_name_is_the_title(mocker):
+    yt = mocker.patch(
+        "app.services.pipeline.fetch_and_validate_youtube_metadata",
+        new_callable=AsyncMock,
+        return_value=YTMetadata(title="Up Jumped the Devil", artist="Nick Cave", replaced=True),
+    )
+    meta = await get_base_metadata(None, "Up Jumped the Devil.mp3")
+    assert yt.await_args.args[:2] == ("Unknown Artist", "Up Jumped the Devil")
+    assert yt.await_args.kwargs == {"may_replace": True}
+    assert (meta.artist, meta.source) == ("Nick Cave", "File name + YouTube Music")

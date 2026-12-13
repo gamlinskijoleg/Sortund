@@ -106,6 +106,7 @@ export function IconButton({
     color,
     style,
     disabled,
+    filled,
 }: {
     icon: IconName;
     onPress: (e: GestureResponderEvent) => void;
@@ -115,6 +116,8 @@ export function IconButton({
     color?: string;
     style?: StyleProp<ViewStyle>;
     disabled?: boolean;
+    /** A tinted circle at rest, for standalone actions next to a button. */
+    filled?: boolean;
 }) {
     const theme = useAppTheme();
     return (
@@ -128,7 +131,11 @@ export function IconButton({
             style={({ pressed }) => [
                 styles.iconButton,
                 {
-                    backgroundColor: pressed ? theme.surfaceStrong : "transparent",
+                    backgroundColor: pressed
+                        ? theme.surfaceStrong
+                        : filled
+                          ? theme.surface
+                          : "transparent",
                     opacity: disabled ? 0.35 : 1,
                 },
                 pressScale(pressed),

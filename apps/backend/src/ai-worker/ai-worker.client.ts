@@ -102,20 +102,21 @@ export class AiWorkerClient {
         this.token = config.get<string>("AI_WORKER_TOKEN", "");
     }
 
-    private headers(extra: Record<string, string> = {}): Record<string, string> {
-        return this.token ? { "X-Worker-Token": this.token, ...extra } : extra;
-    }
-
     private async request<S extends z.ZodType>(
         path: string,
         schema: S,
-        init: RequestInit,
-        timeoutMs: number
+        timeoutMs: number,
+        init: { method?: string; body?: BodyInit; json?: boolean } = {}
     ): Promise<z.output<S>> {
+        const headers: Record<string, string> = {};
+        if (this.token) headers["X-Worker-Token"] = this.token;
+        if (init.json) headers["Content-Type"] = "application/json";
         let response: Response;
         try {
             response = await fetch(`${this.baseUrl}${path}`, {
-                ...init,
+                method: init.method,
+                body: init.body,
+                headers,
                 signal: AbortSignal.timeout(timeoutMs),
             });
         } catch (error) {
@@ -146,6 +147,20 @@ export class AiWorkerClient {
         return parsed.data;
     }
 
+    private sendJson<S extends z.ZodType>(
+        method: "POST" | "PUT",
+        path: string,
+        schema: S,
+        body: unknown,
+        timeoutMs: number
+    ): Promise<z.output<S>> {
+        return this.request(path, schema, timeoutMs, {
+            method,
+            body: JSON.stringify(body),
+            json: true,
+        });
+    }
+
     private form(payload: Buffer, filename: string, fields: Record<string, string> = {}): FormData {
         const form = new FormData();
         form.append("file", new Blob([new Uint8Array(payload)]), filename);
@@ -154,14 +169,13 @@ export class AiWorkerClient {
     }
 
     fingerprint(payload: Buffer, filename: string): Promise<FingerprintResult> {
-        return this.request(
-            "/v1/fingerprint",
-            fingerprintResultSchema,
-            { method: "POST", body: this.form(payload, filename), headers: this.headers() },
-            60_000
-        );
+        return this.request("/v1/fingerprint", fingerprintResultSchema, 60_000, {
+            method: "POST",
+            body: this.form(payload, filename),
+        });
     }
 
+    /** Full analysis of a fragment that `fingerprint` has already recognised (or not). */
     analyze(
         payload: Buffer,
         filename: string,
@@ -169,42 +183,35 @@ export class AiWorkerClient {
             modelVersion: string;
             fingerprint: string;
             recognition: Recognition | null;
-            /** The app's cleaned artist/title; replaces parsing the file name on the worker. */
+            /** The app's cleaned artist/title, used when Shazam does not know the recording. */
             hint?: { artist: string; title: string } | null;
         }
     ): Promise<WorkerAnalysisResult> {
         const fields: Record<string, string> = {
             model_version: options.modelVersion,
             fingerprint: options.fingerprint,
-            skip_recognition: options.recognition ? "true" : "false",
+            // Shazam already answered in the fingerprint step; "not recognised" is an answer too.
+            skip_recognition: "true",
         };
         if (options.recognition) fields.recognition = JSON.stringify(options.recognition);
         if (options.hint) {
             fields.artist_hint = options.hint.artist;
             fields.title_hint = options.hint.title;
         }
-        return this.request(
-            "/v1/analyze-track",
-            workerAnalysisResultSchema,
-            { method: "POST", body: this.form(payload, filename, fields), headers: this.headers() },
-            300_000
-        );
+        return this.request("/v1/analyze-track", workerAnalysisResultSchema, 300_000, {
+            method: "POST",
+            body: this.form(payload, filename, fields),
+        });
     }
 
     listModels() {
-        return this.request(
-            "/v1/genre-models",
-            modelListSchema,
-            { headers: this.headers() },
-            15_000
-        );
+        return this.request("/v1/genre-models", modelListSchema, 15_000);
     }
 
     exportModel(version: string) {
         return this.request(
             `/v1/genre-models/${encodeURIComponent(version)}`,
             modelExportSchema,
-            { headers: this.headers() },
             30_000
         );
     }
@@ -214,14 +221,11 @@ export class AiWorkerClient {
         weights: Buffer,
         metrics: ModelMetrics | null
     ): Promise<void> {
-        await this.request(
+        await this.sendJson(
+            "PUT",
             `/v1/genre-models/${encodeURIComponent(version)}`,
             z.unknown(),
-            {
-                method: "PUT",
-                headers: this.headers({ "Content-Type": "application/json" }),
-                body: JSON.stringify({ weights_b64: weights.toString("base64"), metrics }),
-            },
+            { weights_b64: weights.toString("base64"), metrics },
             30_000
         );
         this.logger.log(`Uploaded genre model ${version} to the AI worker`);
@@ -229,21 +233,19 @@ export class AiWorkerClient {
 
     /** Artist / title for file names the app could not split offline (≤ 50 per call). */
     lookupNames(items: NameLookupItem[]): Promise<{ results: NameLookupAnswer[] }> {
-        return this.request(
+        const body = {
+            items: items.map((i) => ({
+                query: i.query,
+                is_cover: i.isCover ?? false,
+                artist: i.artist ?? null,
+                title: i.title ?? null,
+            })),
+        };
+        return this.sendJson(
+            "POST",
             "/v1/lookup-names",
             z.object({ results: z.array(nameLookupAnswerSchema) }),
-            {
-                method: "POST",
-                headers: this.headers({ "Content-Type": "application/json" }),
-                body: JSON.stringify({
-                    items: items.map((i) => ({
-                        query: i.query,
-                        is_cover: i.isCover ?? false,
-                        artist: i.artist ?? null,
-                        title: i.title ?? null,
-                    })),
-                }),
-            },
+            body,
             120_000
         );
     }
@@ -252,14 +254,11 @@ export class AiWorkerClient {
         version: string,
         samples: { features: number[]; label: string }[]
     ): Promise<TrainResponse> {
-        return this.request(
+        return this.sendJson(
+            "POST",
             "/v1/genre-models/train",
             trainResponseSchema,
-            {
-                method: "POST",
-                headers: this.headers({ "Content-Type": "application/json" }),
-                body: JSON.stringify({ version, samples }),
-            },
+            { version, samples },
             600_000
         );
     }

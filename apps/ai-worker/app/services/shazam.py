@@ -3,6 +3,7 @@ import logging
 
 from shazamio import Shazam
 
+from app.core.utils import UNKNOWN_ARTIST
 from app.ml.features import needs_av, wav_bytes_via_av
 from app.schemas.analysis import Recognition
 
@@ -32,7 +33,7 @@ async def recognize_via_shazam_local(file_path: str) -> Recognition | None:
         if track:
             return Recognition(
                 title=track.get("title") or "Unknown Title",
-                artist=track.get("subtitle") or "Unknown Artist",
+                artist=track.get("subtitle") or UNKNOWN_ARTIST,
                 artwork=(track.get("images") or {}).get("coverart"),
                 isrc=track.get("isrc"),
                 shazam_key=str(track["key"]) if track.get("key") else None,

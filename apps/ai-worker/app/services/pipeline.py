@@ -4,12 +4,13 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
 from app.core.settings import settings
 from app.core.taxonomy import GENRE_TEXT_HYPOTHESES, MOOD_TEXT_HYPOTHESES, THEME_HYPOTHESES
-from app.core.utils import extract_year_from_filename, is_cover_track, parse_filename_fallback
+from app.core.utils import UNKNOWN_ARTIST, extract_year_from_filename, is_cover_track, is_known_artist
 from app.ml.features import DspSummary, build_feature_vector, compute_dsp, embedding_from_features, load_audio
 from app.ml.genre_model import registry
 from app.ml.models import audioset_probabilities, clean_text_for_zero_shot, zero_shot, zero_shot_single_label
@@ -23,7 +24,7 @@ from app.ml.tagging import (
     detect_vocal,
     ranked,
 )
-from app.schemas.analysis import AnalyzeResult, FingerprintResult, LabelScore, Recognition, YTMetadata
+from app.schemas.analysis import AnalyzeResult, FingerprintResult, LabelScore, Recognition
 from app.services.fingerprint import fingerprint_for
 from app.services.lyrics import get_lyrics
 from app.services.musicbrainz import (
@@ -37,7 +38,6 @@ from app.services.youtube import fetch_and_validate_youtube_metadata
 logger = logging.getLogger("sortund-ai-pipeline")
 
 GENRE_MIN_CONFIDENCE = 0.2
-UNKNOWN_ARTIST = "Unknown Artist"
 
 
 class GenreModelMissingError(Exception):
@@ -69,18 +69,6 @@ class BaseMetadata:
     source: str
 
 
-def parse_youtube_extra_info(yt_extra_info: list) -> tuple[str | None, list]:
-    """Extracts album name and additional tags from YouTube metadata."""
-    album_name = None
-    extra_tags = []
-    for tag in yt_extra_info:
-        if tag.startswith("Album: "):
-            album_name = tag.replace("Album: ", "").strip()
-        else:
-            extra_tags.append(tag)
-    return album_name, extra_tags
-
-
 async def recognize(temp_file_path: str, original_filename: str) -> Recognition | None:
     if is_cover_track(original_filename):
         # Covers are recognised as the original recording, which would give wrong metadata.
@@ -96,26 +84,26 @@ async def get_base_metadata(
     """Artist / title from the acoustic fingerprint; otherwise the app's cleaned name.
 
     The app cleans file names itself (apps/frontend/src/library/title-parser.ts) and sends the
-    result as `name_hint`. Parsing the raw file name here remains only for older app versions.
+    result as `name_hint`; without one the file name is the title and YouTube Music may name the artist.
     """
     if recognition:
-        yt: YTMetadata = await fetch_and_validate_youtube_metadata(
-            recognition.artist, recognition.title, "Shazam", original_filename
+        yt = await fetch_and_validate_youtube_metadata(
+            recognition.artist, recognition.title, original_filename, may_replace=False
         )
-        album, _ = parse_youtube_extra_info(yt.extra_info)
-        source = "Shazam (acoustic fingerprint)" + (" + YouTube Music" if album else "")
-        return BaseMetadata(recognition.artist, recognition.title, album, recognition.artwork, recognition.isrc, source)
+        source = "Shazam (acoustic fingerprint)" + (" + YouTube Music" if yt.album else "")
+        return BaseMetadata(
+            recognition.artist, recognition.title, yt.album, recognition.artwork, recognition.isrc, source
+        )
 
-    if name_hint and name_hint[1]:
-        fallback_artist, fallback_title = name_hint[0] or "Unknown Artist", name_hint[1]
-    else:
-        fallback_artist, fallback_title = parse_filename_fallback(original_filename)
+    hint_artist, hint_title = name_hint or ("", "")
     yt = await fetch_and_validate_youtube_metadata(
-        fallback_artist, fallback_title, "Filename Local Parser", original_filename
+        hint_artist or UNKNOWN_ARTIST,
+        hint_title or Path(original_filename).stem,
+        original_filename,
+        may_replace=True,
     )
-    album, _ = parse_youtube_extra_info(yt.extra_info)
-    source = "File name" if yt.source == "Filename Local Parser" else "File name + YouTube Music"
-    return BaseMetadata(yt.artist, yt.title, album, None, None, source)
+    source = "File name + YouTube Music" if yt.replaced else "File name"
+    return BaseMetadata(yt.artist, yt.title, yt.album, None, None, source)
 
 
 async def resolve_year(artist: str, title: str, isrc: str | None, filename: str) -> tuple[int | None, str | None]:
@@ -125,7 +113,7 @@ async def resolve_year(artist: str, title: str, isrc: str | None, filename: str)
         if year:
             return year, "MusicBrainz (ISRC)"
 
-    if artist and artist != UNKNOWN_ARTIST:
+    if is_known_artist(artist):
         adb_year, mb_year = await asyncio.gather(
             fetch_release_year_from_theaudiodb(artist, title),
             fetch_release_year_from_musicbrainz(artist, title),
@@ -139,12 +127,10 @@ async def resolve_year(artist: str, title: str, isrc: str | None, filename: str)
 
 
 def classify_genre(features: np.ndarray, artist: str, title: str, model_version: str) -> tuple[LabelScore | None, dict]:
-    if not registry.has(model_version):
-        raise GenreModelMissingError(model_version)
     audio_scores = registry.get(model_version).predict(features)
 
     text_scores = {}
-    if artist and artist != UNKNOWN_ARTIST:
+    if is_known_artist(artist):
         text_scores = zero_shot_single_label(
             clean_text_for_zero_shot(f"{artist} - {title}"),
             {k: v for k, v in GENRE_TEXT_HYPOTHESES.items() if k in audio_scores},

@@ -2,60 +2,67 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.core.utils import UNKNOWN_ARTIST
 from app.services.youtube import fetch_and_validate_youtube_metadata
 
 
-@pytest.mark.asyncio
-async def test_fetch_and_validate_youtube_metadata_success(
-    mocker,
-):
-    mock_search = [
-        {
-            "title": "Test Title",
-            "artists": [{"name": "Test Artist"}],
-            "album": {"name": "Test Album"},
-        }
-    ]
-    mocker.patch("asyncio.to_thread", new_callable=AsyncMock, return_value=mock_search)
-
-    result = await fetch_and_validate_youtube_metadata("Test Artist", "Test Title", "Local", "artist - title.mp3")
-
-    assert result.title == "Test Title"
-    assert result.artist == "Test Artist"
-    assert "Album: Test Album" in result.extra_info
-    assert result.source == "Local"  # Keeps local source if similarity is high and artist is known
+def _hit(title, artist, album):
+    return [{"title": title, "artists": [{"name": artist}], "album": {"name": album}}]
 
 
 @pytest.mark.asyncio
-async def test_fetch_and_validate_youtube_metadata_unknown_artist(mocker):
-    mock_search = [
-        {
-            "title": "Real Title",
-            "artists": [{"name": "Real Artist"}],
-            "album": {"name": "Real Album"},
-        }
-    ]
-    mocker.patch("asyncio.to_thread", new_callable=AsyncMock, return_value=mock_search)
+async def test_known_artist_keeps_the_name_and_takes_the_album(mocker):
+    mocker.patch("asyncio.to_thread", new_callable=AsyncMock, return_value=_hit("Other", "Someone", "Test Album"))
+
+    result = await fetch_and_validate_youtube_metadata("Artist", "Title", "artist - title.mp3", may_replace=True)
+
+    assert (result.artist, result.title, result.album, result.replaced) == ("Artist", "Title", "Test Album", False)
+
+
+@pytest.mark.asyncio
+async def test_unknown_artist_is_replaced_by_the_hit(mocker):
+    mocker.patch("asyncio.to_thread", new_callable=AsyncMock, return_value=_hit("Real Title", "Real Artist", "Album"))
 
     result = await fetch_and_validate_youtube_metadata(
-        "Unknown Artist",
-        "Long Enough Title",
-        "Filename Local Parser",
-        "title.mp3",
+        UNKNOWN_ARTIST, "Long Enough Title", "title.mp3", may_replace=True
     )
 
-    # Should replace because it's unknown artist and fallback parser
-    assert result.title == "Real Title"
-    assert result.artist == "Real Artist"
-    assert result.source == "YouTube Music Search Engine"
+    assert (result.artist, result.title, result.replaced) == ("Real Artist", "Real Title", True)
 
 
 @pytest.mark.asyncio
-async def test_fetch_and_validate_youtube_metadata_exception(mocker):
+async def test_recognised_names_are_never_replaced(mocker):
+    mocker.patch("asyncio.to_thread", new_callable=AsyncMock, return_value=_hit("Real Title", "Real Artist", "Album"))
+
+    result = await fetch_and_validate_youtube_metadata(UNKNOWN_ARTIST, "Long Title", "x.mp3", may_replace=False)
+
+    assert (result.artist, result.title, result.replaced) == (UNKNOWN_ARTIST, "Long Title", False)
+
+
+@pytest.mark.asyncio
+async def test_short_title_needs_a_close_match(mocker):
+    mocker.patch("asyncio.to_thread", new_callable=AsyncMock, return_value=_hit("Something else", "X", "Album"))
+
+    result = await fetch_and_validate_youtube_metadata(UNKNOWN_ARTIST, "Hi", "hi.mp3", may_replace=True)
+
+    assert (result.title, result.replaced) == ("Hi", False)
+
+
+@pytest.mark.asyncio
+async def test_covers_search_by_the_file_name(mocker):
+    search = mocker.patch("asyncio.to_thread", new_callable=AsyncMock, return_value=[])
+
+    await fetch_and_validate_youtube_metadata("A", "T", "Song_(ukr cover).mp3", may_replace=True)
+    assert search.await_args.args[1] == "Song (ukr cover)"
+
+    await fetch_and_validate_youtube_metadata("A", "Guardian", "A - Guardian.mp3", may_replace=True)
+    assert search.await_args.args[1] == "A - Guardian"  # "ua" inside a word is not a marker
+
+
+@pytest.mark.asyncio
+async def test_youtube_failure_keeps_the_name(mocker):
     mocker.patch("asyncio.to_thread", new_callable=AsyncMock, side_effect=Exception("YT Error"))
 
-    result = await fetch_and_validate_youtube_metadata("Artist", "Title", "Local", "artist - title.mp3")
+    result = await fetch_and_validate_youtube_metadata("Artist", "Title", "artist - title.mp3", may_replace=True)
 
-    assert result.title == "Title"
-    assert result.artist == "Artist"
-    assert result.source == "Local"
+    assert (result.artist, result.title, result.album) == ("Artist", "Title", None)

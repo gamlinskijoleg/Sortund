@@ -16,7 +16,6 @@ import {
     Section,
     Sheet,
     TopBar,
-    type IconName,
     CountPill,
 } from "../ui/primitives";
 import { AddToPlaylistSheet } from "./add-to-playlist-sheet";
@@ -134,35 +133,6 @@ function AnalysisState({ track }: { track: MusicTrack }) {
 }
 
 /** Round icon action next to the play button (favourite, playlist, similar). */
-function RoundAction({
-    icon,
-    label,
-    onPress,
-}: {
-    icon: IconName;
-    label: string;
-    onPress: () => void;
-}) {
-    const theme = useAppTheme();
-    return (
-        <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            onPress={onPress}
-            hitSlop={4}
-            style={({ pressed }) => [
-                styles.round,
-                {
-                    backgroundColor: pressed ? theme.surfaceStrong : theme.surface,
-                    transform: [{ scale: pressed ? 0.92 : 1 }],
-                },
-            ]}
-        >
-            <MaterialCommunityIcons name={icon} size={22} color={theme.text} />
-        </Pressable>
-    );
-}
-
 /** Track card: short summary up front, the full analysis on request. */
 export default function TrackCardScreen() {
     const bottomSpace = useBottomSpace();
@@ -293,17 +263,26 @@ export default function TrackCardScreen() {
                         onPress={play}
                         style={{ flex: 1 }}
                     />
-                    <RoundAction
+                    <IconButton
+                        filled
+                        size={22}
+                        style={styles.round}
                         icon={track.isFavourite ? "heart" : "heart-outline"}
                         label={t(track.isFavourite ? "track.unfavourite" : "track.favourite")}
                         onPress={() => toggleFavourite(track.assetId)}
                     />
-                    <RoundAction
+                    <IconButton
+                        filled
+                        size={22}
+                        style={styles.round}
                         icon="playlist-plus"
                         label={t("track.toPlaylist")}
                         onPress={() => setPlaylistOpen(true)}
                     />
-                    <RoundAction
+                    <IconButton
+                        filled
+                        size={22}
+                        style={styles.round}
                         icon="waveform"
                         label={t("track.similarShort")}
                         onPress={() =>

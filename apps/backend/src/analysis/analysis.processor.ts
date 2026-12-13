@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/commo
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
 import { DataSource, In, Repository } from "typeorm";
-import { AnalysisJob, JobStatus } from "./entities/analysis-job.entity";
+import { ACTIVE_STATUSES, AnalysisJob, JobStatus } from "./entities/analysis-job.entity";
 import { TrackAnalysis } from "./entities/track-analysis.entity";
 import {
     AiWorkerClient,
@@ -166,7 +166,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
         const started = Date.now();
         try {
             const modelVersion = await this.modelsService.getActiveVersion();
-            const fp: FingerprintResult = await this.worker.fingerprint(job.payload, job.filename);
+            const fp = await this.worker.fingerprint(job.payload, job.filename);
 
             let analysis = job.force
                 ? null
@@ -176,7 +176,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
             const fromCache = !!analysis;
 
             if (!analysis) {
-                const result = await this.analyzeWithRestore(job, fp, modelVersion);
+                const result = await this.analyzeWithRestore(job, job.payload, fp, modelVersion);
                 analysis = await this.storeResult(fp.fingerprint, modelVersion, result);
             }
 
@@ -207,11 +207,12 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
 
     private async analyzeWithRestore(
         job: AnalysisJob,
+        payload: Buffer,
         fp: FingerprintResult,
         modelVersion: string
     ): Promise<WorkerAnalysisResult> {
         const call = () =>
-            this.worker.analyze(job.payload!, job.filename, {
+            this.worker.analyze(payload, job.filename, {
                 modelVersion,
                 fingerprint: fp.fingerprint,
                 recognition: fp.recognition,
@@ -245,8 +246,8 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
             result: rest,
             embedding,
             features,
-            genre: result.genre ?? null,
-            processingMs: result.processing_ms ?? null,
+            genre: result.genre,
+            processingMs: result.processing_ms,
         });
         await this.analyses.upsert(entity, {
             conflictPaths: ["fingerprint", "modelVersion"],
@@ -267,7 +268,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
     private async notifyIfQueueEmpty(userId: string): Promise<void> {
         try {
             const pending = await this.jobs.count({
-                where: { userId, status: In([JobStatus.Queued, JobStatus.Processing]) },
+                where: { userId, status: In(ACTIVE_STATUSES) },
             });
             if (pending > 0) return;
 

@@ -3,7 +3,7 @@ from http import HTTPStatus
 
 import aiohttp
 
-from app.core.utils import search_title
+from app.core.utils import is_known_artist, search_title
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
@@ -38,7 +38,7 @@ async def _get_list(session: aiohttp.ClientSession, endpoint: str, params: dict[
 
 async def fetch_release_year_from_theaudiodb(artist: str, title: str) -> int | None:
     """Searches for track release year using TheAudioDB API: track search → its album → album year."""
-    if artist == "Unknown Artist":
+    if not is_known_artist(artist):
         return None
 
     clean_title = search_title(title)
