@@ -579,11 +579,6 @@ export function getPlaylists(includeDeleted = false): Playlist[] {
     }));
 }
 
-export function getDeletedPlaylistIds(): { id: string; updatedAt: number }[] {
-    const db = database();
-    return db.getAllSync("SELECT id, updatedAt FROM playlists WHERE deleted = 1");
-}
-
 export function savePlaylist(p: Playlist, options: { deleted?: boolean } = {}) {
     const db = database();
     db.withTransactionSync(() => {

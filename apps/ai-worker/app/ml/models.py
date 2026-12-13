@@ -35,7 +35,10 @@ class _LoadedModels:
 
 _models = _LoadedModels()
 
-# Index of the "contradiction" and "entailment" logits of the MNLI head.
+# MNLI (Natural Language Inference) models output 3 raw scores ("logits") for every text pair:
+#   0 = contradiction (the hypothesis disagrees with the premise),
+#   1 = neutral       (not enough information — ignored by zero-shot classification),
+#   2 = entailment    (the hypothesis logically follows from the premise).
 _CONTRADICTION = 0
 _ENTAILMENT = 2
 _VERSION_SUFFIX_RE = re.compile(
@@ -73,7 +76,13 @@ class TokenizerPadError(RuntimeError):
 
 
 def load_tokenizer(path: Path) -> Tokenizer:
-    """The NLI model's fast tokenizer, set up like ``tokenizer(..., truncation="only_first", padding=True)``."""
+    """Loads the text model's tokenizer (words -> integer token IDs for ONNX).
+
+    Settings match Hugging Face's ``tokenizer(..., truncation="only_first", padding=True)``:
+    - ``only_first`` trims the long lyrics (first text) to fit ``MAX_TOKENS``, never the short
+      hypothesis ("This song is about love.") so the question itself is never cut off.
+    - ``padding`` pads shorter rows in a batch with ``<pad>`` so all rows share one matrix width.
+    """
     tokenizer = Tokenizer.from_file(str(path))
     pad_id = tokenizer.token_to_id(TOKENIZER_PAD)
     if pad_id is None:
@@ -138,13 +147,21 @@ def _nli_logits(
     hypotheses: dict[str, str],
     template: str,
 ) -> tuple[list[str], np.ndarray] | None:
+    """Runs one ONNX batch for ``(premise, hypothesis)`` pairs and returns raw ``(N, 3)`` logits.
+
+    Each row in the batch tests one candidate label against the same text, e.g.:
+      premise    = "I miss you every night..."
+      hypothesis = "This music is sad and melancholic."
+    ``input_ids`` holds token IDs; ``attention_mask`` is 1 for real tokens and 0 for ``<pad>``.
+    """
     session, tokenizer = _models.text_session, _models.text_tokenizer
     if session is None or tokenizer is None or not premise.strip() or not hypotheses:
         return None
 
     labels = list(hypotheses.keys())
     try:
-        encodings = tokenizer.encode_batch([(premise, template.format(hypotheses[label])) for label in labels])
+        pairs = [(premise, template.format(hypotheses[label])) for label in labels]
+        encodings = tokenizer.encode_batch(pairs)
         feed = {
             "input_ids": np.array([e.ids for e in encodings], dtype=np.int64),
             "attention_mask": np.array([e.attention_mask for e in encodings], dtype=np.int64),
@@ -162,12 +179,17 @@ def zero_shot(
     hypotheses: dict[str, str],
     template: str = "This music is {}.",
 ) -> dict[str, float]:
-    """Multi-label zero-shot classification: entailment probability (0..1) for every hypothesis."""
+    """Multi-label zero-shot classification (e.g. themes: a song can be about love AND war).
+
+    Scores each label independently via a 2-class softmax over ``[contradiction, entailment]``
+    (dropping the neutral logit, matching Hugging Face's zero-shot-classification pipeline).
+    """
     result = _nli_logits(premise, hypotheses, template)
     if result is None:
         return {}
     labels, logits = result
     pair = logits[:, [_CONTRADICTION, _ENTAILMENT]]
+    # Subtract the row max before exp() for numerical stability (prevents overflow).
     pair -= pair.max(axis=1, keepdims=True)
     probs = np.exp(pair)
     probs /= probs.sum(axis=1, keepdims=True)
@@ -177,7 +199,11 @@ def zero_shot(
 def zero_shot_single_label(
     premise: str, hypotheses: dict[str, str], template: str = "This music is {}."
 ) -> dict[str, float]:
-    """Single-label variant: raw entailment logits normalised with softmax across all hypotheses."""
+    """Single-label zero-shot classification (e.g. picking one primary mood or genre).
+
+    Takes each label's raw entailment logit and applies one softmax across all labels so the
+    returned probabilities sum to 1.0 and labels compete directly against each other.
+    """
     result = _nli_logits(premise, hypotheses, template)
     if result is None:
         return {}

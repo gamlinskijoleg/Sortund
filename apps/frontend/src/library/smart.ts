@@ -173,10 +173,3 @@ export function rangeCondition(
     if (b !== undefined) return { field, op: "lte", value: b };
     return { field, op: "between", value: 0 };
 }
-
-export function emptyRules(): SmartRules {
-    return {
-        match: "all",
-        groups: [{ match: "all", conditions: [{ field: "genre", op: "is", value: "" }] }],
-    };
-}
