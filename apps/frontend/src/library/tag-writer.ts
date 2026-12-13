@@ -35,11 +35,20 @@ export async function ensureWriteAccess(track: MusicTrack): Promise<WriteAccess>
     return (await mediaWrite.requestWriteAccess([track.assetId])) ? "granted" : "denied";
 }
 
+/**
+ * Replaces characters that Android's java.net.URI rejects in file:// paths (e.g. `[`, `]`, `#`,
+ * `?`, `%`) while keeping readable letters, spaces and extension intact.
+ */
+function safeCacheFileName(name: string): string {
+    const cleaned = name.replace(/[[\]#?%{}^`\\<>|"\p{Cc}]/gu, "_").trim();
+    return cleaned || "track.mp3";
+}
+
 function cacheFile(name: string): File {
     // Only needed for a moment, so it goes to the cache instead of filling app storage.
     const dir = new Directory(Paths.cache, "tagged");
     if (!dir.exists) dir.create({ intermediates: true });
-    const file = new File(dir, name);
+    const file = new File(dir, safeCacheFileName(name));
     file.create({ overwrite: true });
     return file;
 }

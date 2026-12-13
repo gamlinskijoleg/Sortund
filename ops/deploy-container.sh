@@ -23,7 +23,11 @@ start() {
 
 healthy() {
     local deadline=$((SECONDS + timeout_s))
-    until curl -fsS --fail-early "${health_urls[@]}" >/dev/null 2>&1; do
+    until curl -fsS --fail-early --connect-timeout 3 --max-time 5 "${health_urls[@]}" >/dev/null 2>&1; do
+        # Fail fast if the container already crashed on startup instead of waiting out timeout_s.
+        if [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null || echo false)" != "true" ]; then
+            return 1
+        fi
         ((SECONDS < deadline)) || return 1
         sleep 3
     done

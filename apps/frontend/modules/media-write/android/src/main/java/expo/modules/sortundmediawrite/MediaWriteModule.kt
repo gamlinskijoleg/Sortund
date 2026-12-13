@@ -30,8 +30,11 @@ class MediaWriteModule : Module() {
 
   private var pendingRequest: Promise? = null
 
-  private fun audioUri(assetId: String): Uri =
-    ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, assetId.toLong())
+  private fun audioUri(assetId: String): Uri {
+    val id = assetId.toLongOrNull()
+      ?: throw WriteFailedException("Invalid audio asset id.")
+    return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+  }
 
   private fun hasAccess(uri: Uri): Boolean =
     context.checkUriPermission(
@@ -87,9 +90,20 @@ class MediaWriteModule : Module() {
     /** Replaces the file's content with the bytes of `sourcePath` (a file:// URI or a path). */
     AsyncFunction("writeFromFile") { assetId: String, sourcePath: String ->
       val path = Uri.parse(sourcePath).path ?: sourcePath
-      val output = context.contentResolver.openOutputStream(audioUri(assetId), "wt")
-        ?: throw WriteFailedException("The audio file could not be opened for writing.")
-      output.use { out -> File(path).inputStream().use { it.copyTo(out) } }
+      val source = File(path)
+      if (!source.isFile || source.length() <= 0L) {
+        throw WriteFailedException("The tagged source file is missing or empty.")
+      }
+      // Open the source BEFORE opening MediaStore with "wt" (truncate), so a missing/unreadable
+      // temp file can never wipe the user's original audio file to 0 bytes.
+      source.inputStream().use { input ->
+        val output = context.contentResolver.openOutputStream(audioUri(assetId), "wt")
+          ?: throw WriteFailedException("The audio file could not be opened for writing.")
+        output.use { out ->
+          input.copyTo(out)
+          out.flush()
+        }
+      }
     }
 
     OnActivityResult { _, payload ->
@@ -97,6 +111,11 @@ class MediaWriteModule : Module() {
         pendingRequest?.resolve(payload.resultCode == Activity.RESULT_OK)
         pendingRequest = null
       }
+    }
+
+    OnDestroy {
+      pendingRequest?.resolve(false)
+      pendingRequest = null
     }
   }
 

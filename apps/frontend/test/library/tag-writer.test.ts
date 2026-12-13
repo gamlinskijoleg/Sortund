@@ -25,6 +25,12 @@ jest.mock("expo-file-system", () => {
             return Promise.resolve();
         }
         create() {
+            // Android's java.net.URI rejects unencoded brackets and URI delimiters in path.
+            if (/[[\]#?{}^`\\<>|"]/.test(this.uri)) {
+                throw new Error(
+                    `java.lang.IllegalArgumentException: Illegal character in path: ${this.uri}`
+                );
+            }
             mockFs.files.set(this.uri, new Uint8Array());
         }
         delete() {
@@ -146,6 +152,22 @@ describe("writeTagsToFile", () => {
             kind: "unsupported",
         });
         expect(await writeTagsToFile(track({ filename: undefined }))).toEqual({ kind: "written" });
+    });
+
+    it("sanitizes brackets and URI-illegal characters in cache filenames", async () => {
+        mockFs.readOnly.add(URI);
+        mockMediaWriteAvailable = true;
+
+        const outcome = await writeTagsToFile(
+            track({ filename: "Darling In The Franxx - [ Torikago ] #1?.AMV.mp3" })
+        );
+
+        expect(outcome).toEqual({ kind: "written" });
+        expect(mockMediaWrite.writeFromFile).toHaveBeenCalledTimes(1);
+        const tempUri = mockMediaWrite.writeFromFile.mock.calls[0]?.[1];
+        expect(tempUri).toBeDefined();
+        expect(tempUri).not.toMatch(/[[\]#?]/);
+        expect(readId3Text(mockFs.files.get(URI)!).TIT2).toBe("Song");
     });
 });
 

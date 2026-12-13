@@ -54,12 +54,18 @@ def tool(name: str) -> str:
     return path
 
 
+MIN_QUOTED_LEN = 2
+
+
 def read_env(path: Path) -> dict[str, str]:
     values = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         key, sep, value = line.partition("=")
         if sep and not key.strip().startswith("#"):
-            values[key.strip()] = value.strip()
+            cleaned = value.strip()
+            if len(cleaned) >= MIN_QUOTED_LEN and cleaned[0] == cleaned[-1] and cleaned[0] in ("'", '"'):
+                cleaned = cleaned[1:-1]
+            values[key.strip()] = cleaned
     return values
 
 
@@ -96,11 +102,34 @@ def is_error(container: str, entry: dict, text: str) -> bool:
 
 def new_error_lines(state: dict) -> list[str]:
     """Error lines since the stored cursor; advances the cursor."""
-    args = [tool("journalctl"), "--no-pager", "-o", "json"]
-    args += [f"--after-cursor={state['cursor']}"] if state.get("cursor") else [f"--since={state['since']}"]
-    args += [f"CONTAINER_NAME={name}" for name in CONTAINERS]
-    # Fixed arguments plus the cursor journalctl itself returned.
-    out = subprocess.run(args, capture_output=True, text=True, check=True).stdout  # noqa: S603
+    base_args = [tool("journalctl"), "--no-pager", "-o", "json"]
+    filters = [f"CONTAINER_NAME={name}" for name in CONTAINERS]
+    cursor = state.get("cursor")
+    if cursor:
+        try:
+            # Fixed arguments plus the cursor journalctl itself returned.
+            out = subprocess.run(  # noqa: S603
+                [*base_args, f"--after-cursor={cursor}", *filters],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+        except subprocess.CalledProcessError:
+            # Cursor was evicted by journal rotation or corrupted: recover automatically.
+            state.pop("cursor", None)
+            out = subprocess.run(  # noqa: S603
+                [*base_args, "--since=-10min", *filters],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+    else:
+        out = subprocess.run(  # noqa: S603
+            [*base_args, f"--since={state['since']}", *filters],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
 
     lines = []
     for raw in out.splitlines():
