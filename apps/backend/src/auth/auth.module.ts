@@ -5,7 +5,6 @@ import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { UsersModule } from "../users/users.module";
 import { SessionsModule } from "../sessions/sessions.module";
-import { LocalStrategy } from "./strategies/local.strategy";
 import { JwtStrategy } from "./strategies/jwt.strategy";
 import { JwtRefreshStrategy } from "./strategies/jwt-refresh.strategy";
 
@@ -19,6 +18,6 @@ import { JwtRefreshStrategy } from "./strategies/jwt-refresh.strategy";
         SessionsModule,
     ],
     controllers: [AuthController],
-    providers: [AuthService, LocalStrategy, JwtStrategy, JwtRefreshStrategy],
+    providers: [AuthService, JwtStrategy, JwtRefreshStrategy],
 })
 export class AuthModule {}

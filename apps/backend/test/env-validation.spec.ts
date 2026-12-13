@@ -39,3 +39,14 @@ it("accepts both postgres:// and postgresql:// database URLs", () => {
     }
     expect(() => validateEnv({ ...required, DATABASE_URL: "mysql://db" })).toThrow(/postgres/);
 });
+
+it("rejects identical access and refresh JWT secrets, zero durations, and colliding ports", () => {
+    const same = "x".repeat(32);
+    expect(() => validateEnv({ ...required, JWT_SECRET: same, JWT_REFRESH_SECRET: same })).toThrow(
+        /JWT_REFRESH_SECRET/
+    );
+    expect(() => validateEnv({ ...required, JWT_EXPIRES_IN: "0s" })).toThrow(/JWT_EXPIRES_IN/);
+    expect(() => validateEnv({ ...required, PORT: "3000", ADMIN_PORT: "3000" })).toThrow(
+        /ADMIN_PORT/
+    );
+});

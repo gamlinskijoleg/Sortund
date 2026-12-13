@@ -78,7 +78,7 @@ export class AuthService {
 
     /**
      * Validates email + password. Returns the User if valid, null otherwise.
-     * Called by LocalStrategy.
+     * Called by AuthController.login.
      */
     async validateUser(email: string, password: string): Promise<User | null> {
         const user = await this.usersService.findByEmail(email.trim().toLowerCase());
@@ -108,9 +108,14 @@ export class AuthService {
 
     /**
      * Issue a rotated access + refresh token pair for an existing session.
-     * The old refresh token is immediately invalidated (hash replaced in DB).
+     * Rotation is atomic on the expected refresh-token hash so concurrent replays cannot both pass.
      */
-    async refresh(userId: string, sessionId: string, req: ClientRequest): Promise<TokenPair> {
+    async refresh(
+        userId: string,
+        sessionId: string,
+        expectedRefreshToken: string,
+        req: ClientRequest
+    ): Promise<TokenPair> {
         const user = await this.usersService.findById(userId);
         if (!user) throw new UnauthorizedException();
         if (user.isBlocked) {
@@ -126,13 +131,24 @@ export class AuthService {
             this.signRefresh(user.id, sessionId, refreshExpiresIn),
         ]);
 
-        // Rotate — old token's hash is overwritten; replaying it will fail
-        await this.sessionsService.rotate(
+        // Rotate atomically — only succeeds if the session still holds `expectedRefreshToken`.
+        const rotated = await this.sessionsService.rotate(
             sessionId,
+            userId,
+            expectedRefreshToken,
             refreshToken,
             expiresAt,
             deviceInfoFromHeaders(req.headers)
         );
+        if (!rotated) {
+            const existing = await this.sessionsService.findById(sessionId);
+            if (existing) {
+                // Concurrent replay of a single-use refresh token: revoke the session.
+                await this.sessionsService.delete(sessionId);
+                throw new UnauthorizedException("Refresh token reuse detected");
+            }
+            throw new UnauthorizedException("Session expired or not found");
+        }
 
         return { accessToken, refreshToken };
     }

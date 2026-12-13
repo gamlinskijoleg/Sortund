@@ -123,13 +123,16 @@ export class AiWorkerClient {
             throw new WorkerError(`AI worker unreachable: ${String(error)}`, 503);
         }
         if (!response.ok) {
+            const text = await response.text().catch(() => "");
             let detail: string | undefined;
-            try {
-                const body: unknown = await response.json();
-                const raw = isRecord(body) ? body.detail : body;
-                detail = typeof raw === "string" ? raw : JSON.stringify(raw);
-            } catch {
-                detail = await response.text().catch(() => undefined);
+            if (text) {
+                try {
+                    const body: unknown = JSON.parse(text);
+                    const raw = isRecord(body) ? body.detail : body;
+                    detail = typeof raw === "string" ? raw : JSON.stringify(raw);
+                } catch {
+                    detail = text;
+                }
             }
             throw new WorkerError(
                 `AI worker responded ${response.status}: ${detail ?? ""}`,

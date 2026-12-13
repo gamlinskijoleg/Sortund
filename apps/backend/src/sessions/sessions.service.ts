@@ -47,8 +47,8 @@ export class SessionsService {
             userId: params.userId,
             refreshTokenHash,
             expiresAt: params.expiresAt,
-            userAgent: params.userAgent ?? null,
-            ipAddress: params.ipAddress ?? null,
+            userAgent: params.userAgent?.slice(0, 500) ?? null,
+            ipAddress: params.ipAddress?.slice(0, 45) ?? null,
             ...params.device,
             lastUsedAt: new Date(),
         });
@@ -57,6 +57,12 @@ export class SessionsService {
 
     findById(id: string): Promise<Session | null> {
         return this.sessionsRepository.findOne({ where: { id } });
+    }
+
+    findActiveById(id: string, userId: string, now = new Date()): Promise<Session | null> {
+        return this.sessionsRepository.findOne({
+            where: { id, userId, expiresAt: MoreThan(now) },
+        });
     }
 
     findAllByUser(userId: string): Promise<Session[]> {
@@ -75,23 +81,33 @@ export class SessionsService {
     }
 
     /**
-     * Rotate the refresh token in-place.
-     * Called on every successful /auth/refresh so old tokens are immediately invalidated.
-     * Device fields are updated only when the app sent them (older app versions do not).
+     * Rotate the refresh token in-place only when the stored hash still matches `expectedRefreshToken`.
+     * Returns false when the session was deleted, expired, or rotated concurrently.
      */
     async rotate(
         sessionId: string,
+        userId: string,
+        expectedRefreshToken: string,
         newRefreshToken: string,
         newExpiresAt: Date,
         device: DeviceInfo
-    ): Promise<void> {
-        const newHash = hashRefreshToken(newRefreshToken);
-        await this.sessionsRepository.update(sessionId, {
-            refreshTokenHash: newHash,
-            expiresAt: newExpiresAt,
-            lastUsedAt: new Date(),
-            ...(device.deviceModel ? device : {}),
-        });
+    ): Promise<boolean> {
+        const now = new Date();
+        const result = await this.sessionsRepository.update(
+            {
+                id: sessionId,
+                userId,
+                refreshTokenHash: hashRefreshToken(expectedRefreshToken),
+                expiresAt: MoreThan(now),
+            },
+            {
+                refreshTokenHash: hashRefreshToken(newRefreshToken),
+                expiresAt: newExpiresAt,
+                lastUsedAt: now,
+                ...(device.deviceModel ? device : {}),
+            }
+        );
+        return (result.affected ?? 0) > 0;
     }
 
     async delete(id: string): Promise<void> {

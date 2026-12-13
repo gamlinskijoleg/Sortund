@@ -75,6 +75,20 @@ describe("NameLookupService", () => {
         expect(worker.lookupNames).toHaveBeenCalledTimes(1);
     });
 
+    it("passes an explicit timestamp and truncates overly long catalogue strings on upsert", async () => {
+        const { service, repo, worker } = await setup();
+        worker.lookupNames.mockResolvedValueOnce({
+            results: [{ artist: "A".repeat(400), title: "B".repeat(400), source: "ytmusic" }],
+        });
+
+        await service.lookup([{ query: "Long track name" }]);
+
+        const created = repo.create.mock.calls[0]?.[0];
+        expect(created?.artist).toBe("A".repeat(300));
+        expect(created?.title).toBe("B".repeat(300));
+        expect(created?.createdAt).toBeInstanceOf(Date);
+    });
+
     it("keys include the split hint and the cover flag", () => {
         expect(lookupKey({ query: "A - B", artist: "A", title: "B" })).not.toBe(
             lookupKey({ query: "A - B" })

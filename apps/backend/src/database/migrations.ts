@@ -4,6 +4,7 @@ import { AddLoginLockout1764500000000 } from "./migrations/1764500000000-AddLogi
 import { AddNameLookups1765000000000 } from "./migrations/1765000000000-AddNameLookups";
 import { AddJobNameHints1765000000001 } from "./migrations/1765000000001-AddJobNameHints";
 import { AddSessionDevices1766000000000 } from "./migrations/1766000000000-AddSessionDevices";
+import { DropDuplicateUsersEmailIndex1767000000000 } from "./migrations/1767000000000-DropDuplicateUsersEmailIndex";
 
 /**
  * Every migration, oldest first. Listed as classes instead of a file glob so that TypeORM does not
@@ -17,4 +18,5 @@ export const MIGRATIONS = [
     AddNameLookups1765000000000,
     AddJobNameHints1765000000001,
     AddSessionDevices1766000000000,
+    DropDuplicateUsersEmailIndex1767000000000,
 ];

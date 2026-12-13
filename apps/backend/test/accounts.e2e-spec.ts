@@ -50,7 +50,7 @@ describe("accounts (PostgreSQL)", () => {
             await refresh(tokenPair.parse(rotated.body).refreshToken).expect(401);
         });
 
-        it("cannot refresh after logout", async () => {
+        it("cannot refresh or use the access token after logout", async () => {
             const tokens = await backend.signIn(await backend.newUser());
 
             await request(backend.publicApi)
@@ -58,7 +58,22 @@ describe("accounts (PostgreSQL)", () => {
                 .auth(tokens.accessToken, { type: "bearer" })
                 .expect(200);
 
+            await request(backend.publicApi)
+                .get("/auth/me")
+                .auth(tokens.accessToken, { type: "bearer" })
+                .expect(401);
             await refresh(tokens.refreshToken).expect(401);
+        });
+
+        it("does not allow two concurrent refreshes with the same single-use token", async () => {
+            const tokens = await backend.signIn(await backend.newUser());
+
+            const [first, second] = await Promise.all([
+                refresh(tokens.refreshToken),
+                refresh(tokens.refreshToken),
+            ]);
+
+            expect([first.status, second.status].sort()).toEqual([200, 401]);
         });
 
         it("refuses a blocked account and ends its session", async () => {

@@ -10,6 +10,12 @@ export interface JwtRefreshPayload {
     sessionId: string;
 }
 
+export interface RefreshUser {
+    id: string;
+    sessionId: string;
+    refreshToken: string;
+}
+
 @Injectable()
 export class JwtRefreshStrategy extends PassportStrategy(Strategy, "jwt-refresh") {
     constructor(
@@ -24,10 +30,7 @@ export class JwtRefreshStrategy extends PassportStrategy(Strategy, "jwt-refresh"
         });
     }
 
-    async validate(
-        req: Request,
-        payload: JwtRefreshPayload
-    ): Promise<{ id: string; sessionId: string }> {
+    async validate(req: Request, payload: JwtRefreshPayload): Promise<RefreshUser> {
         const rawToken = ExtractJwt.fromAuthHeaderAsBearerToken()(req);
         if (!rawToken) throw new UnauthorizedException();
 
@@ -44,6 +47,6 @@ export class JwtRefreshStrategy extends PassportStrategy(Strategy, "jwt-refresh"
             throw new UnauthorizedException("Refresh token reuse detected");
         }
 
-        return { id: payload.sub, sessionId: payload.sessionId };
+        return { id: payload.sub, sessionId: payload.sessionId, refreshToken: rawToken };
     }
 }

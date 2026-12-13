@@ -1,7 +1,7 @@
 import { isOneOf } from "../common/types/narrowing";
 
-/** Token lifetimes in the environment: a number and a unit, e.g. "15m", "7d". */
-export const DURATION_PATTERN = /^(\d+)([dhms])$/;
+/** Token lifetimes in the environment: a positive number and a unit, e.g. "15m", "7d". */
+export const DURATION_PATTERN = /^([1-9]\d*)([dhms])$/;
 
 const UNITS = ["d", "h", "m", "s"] as const;
 const UNIT_MS: Record<(typeof UNITS)[number], number> = {

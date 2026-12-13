@@ -1,13 +1,19 @@
 import { BadRequestException, ForbiddenException, GoneException } from "@nestjs/common";
+import request from "supertest";
 import { DataSource } from "typeorm";
 import { WorkerError } from "../src/ai-worker/ai-worker.client";
 import {
     AnalysisProcessor,
     FAILED_PAYLOADS_KEPT_PER_USER,
+    MAX_JOB_ATTEMPTS,
 } from "../src/analysis/analysis.processor";
 import { AnalysisService } from "../src/analysis/analysis.service";
 import { AnalysisJob, JobStatus } from "../src/analysis/entities/analysis-job.entity";
+import { NameLookup } from "../src/analysis/entities/name-lookup.entity";
+import { NameLookupService, lookupKey } from "../src/analysis/name-lookup.service";
+import { PushService } from "../src/analysis/push.service";
 import { ModelsService } from "../src/models/models.service";
+import { UsersService } from "../src/users/users.service";
 import { analysisResult, startBackend, type Backend } from "./support/backend";
 
 /** The analysis queue end to end against PostgreSQL: limits, cache, failures and retries. */
@@ -229,6 +235,120 @@ describe("analysis queue (PostgreSQL)", () => {
 
             expect(await service.getJobs(stranger.id, [job.id])).toEqual([]);
             await expect(service.retry(job.id, stranger.id)).rejects.toThrow("Job not found");
+        });
+
+        it("requeues stale processing jobs and fails ones that exceeded MAX_JOB_ATTEMPTS", async () => {
+            const user = await backend.newUser();
+            const repo = dataSource.getRepository(AnalysisJob);
+            const staleTime = new Date(Date.now() - 20 * 60_000);
+            const retryable = await repo.save(
+                repo.create({
+                    userId: user.id,
+                    clientTrackId: "stale-retryable",
+                    filename: "a.mp3",
+                    payload: fragment,
+                    status: JobStatus.Processing,
+                    startedAt: staleTime,
+                    attempts: 1,
+                })
+            );
+            const exhausted = await repo.save(
+                repo.create({
+                    userId: user.id,
+                    clientTrackId: "stale-exhausted",
+                    filename: "b.mp3",
+                    payload: fragment,
+                    status: JobStatus.Processing,
+                    startedAt: staleTime,
+                    attempts: MAX_JOB_ATTEMPTS,
+                })
+            );
+
+            await processor.requeueStale();
+
+            expect((await stored(retryable.id)).status).toBe(JobStatus.Queued);
+            expect((await stored(exhausted.id)).status).toBe(JobStatus.Failed);
+        });
+
+        it("does not reject process() when loading the job throws a DB error", async () => {
+            const repo = dataSource.getRepository(AnalysisJob);
+            const spy = vi.spyOn(repo, "createQueryBuilder").mockImplementationOnce(() => {
+                throw new Error("simulated DB blip");
+            });
+            try {
+                await expect(
+                    processor.process("00000000-0000-4000-8000-000000000000")
+                ).resolves.toBeUndefined();
+            } finally {
+                spy.mockRestore();
+            }
+        });
+
+        it("sends at most one push when concurrent jobs finish for the same user", async () => {
+            const user = await backend.newUser();
+            await backend.app.get(UsersService).setPushToken(user.id, "ExponentPushToken[test]");
+            const push = backend.app.get(PushService);
+            const sendSpy = vi.spyOn(push, "send").mockResolvedValue(true);
+            try {
+                const j1 = await enqueue(user.id, "p1");
+                const j2 = await enqueue(user.id, "p2");
+                await Promise.all([processor.process(j1.id), processor.process(j2.id)]);
+                expect(sendSpy).toHaveBeenCalledTimes(1);
+            } finally {
+                sendSpy.mockRestore();
+            }
+        });
+
+        it("accepts >100 KB JSON bodies on /analysis/similar and ignores non-UUID ids on /analysis/jobs", async () => {
+            const user = await backend.newUser();
+            const tokens = await backend.signIn(user);
+
+            const badIds = await request(backend.publicApi)
+                .get("/analysis/jobs?ids=------------------------------------")
+                .auth(tokens.accessToken, { type: "bearer" })
+                .expect(200);
+            expect(badIds.body).toEqual([]);
+
+            // >100 KB body (1600 local fingerprints ≈ 112 KB) should not fail with 413
+            const candidates = Array.from({ length: 1600 }, (_, i) => `loc:${"a".repeat(60)}${i}`);
+            const similar = await request(backend.publicApi)
+                .post("/analysis/similar")
+                .auth(tokens.accessToken, { type: "bearer" })
+                .send({ fingerprint: "loc:missing", candidates });
+            expect(similar.status).toBe(404);
+
+            // Empty query string in /analysis/names is rejected with 400 (not 422 from worker)
+            await request(backend.publicApi)
+                .post("/analysis/names")
+                .auth(tokens.accessToken, { type: "bearer" })
+                .send({ items: [{ query: "" }] })
+                .expect(400);
+        });
+
+        it("refreshes created_at on NameLookup upsert so expired empty entries are cached again", async () => {
+            const lookups = backend.app.get(NameLookupService);
+            const repo = dataSource.getRepository(NameLookup);
+            const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60_000);
+            const query = `expired-${Date.now()}`;
+            const key = lookupKey({ query });
+            await repo.save(
+                repo.create({
+                    lookupKey: key,
+                    artist: null,
+                    title: null,
+                    source: null,
+                    createdAt: oldDate,
+                })
+            );
+            backend.worker.lookupNames.mockClear();
+            backend.worker.lookupNames.mockResolvedValue({
+                results: [{ artist: null, title: null, source: null }],
+            });
+
+            await lookups.lookup([{ query }]);
+            await lookups.lookup([{ query }]);
+
+            expect(backend.worker.lookupNames).toHaveBeenCalledTimes(1);
         });
     });
 });

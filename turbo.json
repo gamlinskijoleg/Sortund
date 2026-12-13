@@ -19,19 +19,11 @@
             "env": ["ANDROID_HOME", "PORT", "ADMIN_PORT"]
         },
         "format": {
-            "inputs": ["src/**/*.py", "pyproject.toml"],
+            "inputs": ["**/*.py", "pyproject.toml"],
             "outputs": []
         },
         "test": {
             "dependsOn": ["^test"],
-            "inputs": [
-                "src/**/*.ts",
-                "**/*.py",
-                "tsconfig.json",
-                "jest.config.js",
-                "vitest.config.mts",
-                "pytest.ini"
-            ],
             "outputs": []
         }
     }

@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
-import { DataSource, In, Repository } from "typeorm";
+import { DataSource, Repository } from "typeorm";
 import { ACTIVE_STATUSES, AnalysisJob, JobStatus } from "./entities/analysis-job.entity";
 import { TrackAnalysis } from "./entities/track-analysis.entity";
 import {
@@ -17,6 +17,8 @@ import { z } from "zod";
 import { returnedRows } from "../common/types/sql";
 
 const STALE_PROCESSING_MS = 15 * 60_000;
+const STALE_SWEEP_MS = 60_000;
+export const MAX_JOB_ATTEMPTS = 3;
 const MAX_ERROR_LENGTH = 2000;
 
 /**
@@ -36,6 +38,7 @@ const FAILED_PAYLOAD_SWEEP_MS = 60 * 60_000;
 export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly logger = new Logger(AnalysisProcessor.name);
     private timer: NodeJS.Timeout | null = null;
+    private staleTimer: NodeJS.Timeout | null = null;
     private sweepTimer: NodeJS.Timeout | null = null;
     private inFlight = 0;
     private ticking = false;
@@ -65,6 +68,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
         await this.requeueStale();
         await this.dropExpiredFailedPayloads();
         this.timer = setInterval(() => void this.tick(), this.pollIntervalMs);
+        this.staleTimer = setInterval(() => void this.requeueStale(), STALE_SWEEP_MS);
         this.sweepTimer = setInterval(
             () => void this.dropExpiredFailedPayloads(),
             FAILED_PAYLOAD_SWEEP_MS
@@ -73,8 +77,10 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
 
     onModuleDestroy(): void {
         if (this.timer) clearInterval(this.timer);
+        if (this.staleTimer) clearInterval(this.staleTimer);
         if (this.sweepTimer) clearInterval(this.sweepTimer);
         this.timer = null;
+        this.staleTimer = null;
         this.sweepTimer = null;
     }
 
@@ -111,13 +117,29 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
         }
     }
 
-    /** Jobs left in "processing" by a crashed instance go back to the queue. */
-    private async requeueStale(): Promise<void> {
-        await this.dataSource.query(
-            `UPDATE analysis_jobs SET status = 'queued', started_at = NULL
-             WHERE status = 'processing' AND started_at < now() - ($1 || ' milliseconds')::interval`,
-            [String(STALE_PROCESSING_MS)]
-        );
+    /** Jobs left in "processing" by a crashed instance go back to the queue (up to MAX_JOB_ATTEMPTS). */
+    async requeueStale(): Promise<void> {
+        try {
+            await this.dataSource.query(
+                `UPDATE analysis_jobs
+                 SET status = 'failed',
+                     error = 'Analysis timed out after repeated attempts',
+                     finished_at = now()
+                 WHERE status = 'processing'
+                   AND attempts >= $2
+                   AND started_at < now() - ($1 || ' milliseconds')::interval`,
+                [String(STALE_PROCESSING_MS), MAX_JOB_ATTEMPTS]
+            );
+            await this.dataSource.query(
+                `UPDATE analysis_jobs SET status = 'queued', started_at = NULL
+                 WHERE status = 'processing'
+                   AND attempts < $2
+                   AND started_at < now() - ($1 || ' milliseconds')::interval`,
+                [String(STALE_PROCESSING_MS), MAX_JOB_ATTEMPTS]
+            );
+        } catch (error) {
+            this.logger.warn(`Stale-job requeue failed: ${String(error)}`);
+        }
     }
 
     async tick(): Promise<void> {
@@ -129,7 +151,11 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
             const claimed = await this.claim(free);
             for (const id of claimed) {
                 this.inFlight++;
-                void this.process(id).finally(() => this.inFlight--);
+                void this.process(id)
+                    .catch((error) =>
+                        this.logger.error(`Unexpected error in job ${id}: ${String(error)}`)
+                    )
+                    .finally(() => this.inFlight--);
             }
         } catch (error) {
             this.logger.error(`Queue tick failed: ${String(error)}`);
@@ -153,11 +179,17 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
 
     /** Processes one claimed job. Public for tests. */
     async process(jobId: string): Promise<void> {
-        const job = await this.jobs
-            .createQueryBuilder("j")
-            .addSelect("j.payload")
-            .where("j.id = :jobId", { jobId })
-            .getOne();
+        let job: AnalysisJob | null;
+        try {
+            job = await this.jobs
+                .createQueryBuilder("j")
+                .addSelect("j.payload")
+                .where("j.id = :jobId", { jobId })
+                .getOne();
+        } catch (error) {
+            this.logger.error(`Could not load job ${jobId}: ${String(error)}`);
+            return;
+        }
         if (!job || !job.payload) {
             await this.fail(jobId, "Audio fragment is missing");
             return;
@@ -256,32 +288,42 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
     }
 
     private async fail(jobId: string, message: string, durationMs?: number): Promise<void> {
-        await this.jobs.update(jobId, {
-            status: JobStatus.Failed,
-            error: message.slice(0, MAX_ERROR_LENGTH),
-            durationMs: durationMs ?? null,
-            finishedAt: new Date(),
-        });
+        try {
+            await this.jobs.update(jobId, {
+                status: JobStatus.Failed,
+                error: message.slice(0, MAX_ERROR_LENGTH),
+                durationMs: durationMs ?? null,
+                finishedAt: new Date(),
+            });
+        } catch (error) {
+            this.logger.error(`Could not mark job ${jobId} as failed: ${String(error)}`);
+        }
     }
 
     /** Sends one push when all of the user's queued tracks are finished. */
     private async notifyIfQueueEmpty(userId: string): Promise<void> {
         try {
-            const pending = await this.jobs.count({
-                where: { userId, status: In(ACTIVE_STATUSES) },
-            });
-            if (pending > 0) return;
-
-            const finished = await this.jobs.find({
-                where: { userId, notified: false, status: In([JobStatus.Done, JobStatus.Failed]) },
-                select: { id: true, status: true },
-            });
+            // Atomically claim finished, unnotified jobs only if no active job remains for this user,
+            // so two jobs finishing concurrently never send duplicate push notifications.
+            const rows: unknown = await this.dataSource.query(
+                `UPDATE analysis_jobs
+                 SET notified = true
+                 WHERE user_id = $1
+                   AND notified = false
+                   AND status IN ('done', 'failed')
+                   AND NOT EXISTS (
+                       SELECT 1 FROM analysis_jobs
+                       WHERE user_id = $1 AND status = ANY($2::text[])
+                   )
+                 RETURNING status`,
+                [userId, ACTIVE_STATUSES]
+            );
+            const finished = returnedRows(rows, z.object({ status: z.string() }));
             if (finished.length === 0) return;
-            await this.jobs.update({ id: In(finished.map((j) => j.id)) }, { notified: true });
 
             const user = await this.usersService.findById(userId);
             if (!user?.pushToken) return;
-            const done = finished.filter((j) => j.status === JobStatus.Done).length;
+            const done = finished.filter((j) => j.status === String(JobStatus.Done)).length;
             const failed = finished.length - done;
             await this.push.send(
                 user.pushToken,

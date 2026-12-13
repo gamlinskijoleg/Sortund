@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { PassportStrategy } from "@nestjs/passport";
 import { ExtractJwt, Strategy } from "passport-jwt";
 import { UsersService } from "../../users/users.service";
+import { SessionsService } from "../../sessions/sessions.service";
 import type { UserRole } from "../../users/entities/user.entity";
 
 export interface JwtPayload {
@@ -24,7 +25,8 @@ export interface AuthenticatedUser {
 export class JwtStrategy extends PassportStrategy(Strategy, "jwt") {
     constructor(
         configService: ConfigService,
-        private readonly usersService: UsersService
+        private readonly usersService: UsersService,
+        private readonly sessionsService: SessionsService
     ) {
         super({
             jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -34,12 +36,15 @@ export class JwtStrategy extends PassportStrategy(Strategy, "jwt") {
     }
 
     /**
-     * Return value becomes request.user. The user is re-read from the database so that
-     * blocking and role changes take effect immediately, not only after the token expires.
+     * Return value becomes request.user. Both the user and the session are checked so that
+     * blocking, role changes and session revocation take effect immediately.
      */
     async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
-        const user = await this.usersService.findById(payload.sub);
-        if (!user) throw new UnauthorizedException();
+        const [user, session] = await Promise.all([
+            this.usersService.findById(payload.sub),
+            this.sessionsService.findActiveById(payload.sessionId, payload.sub),
+        ]);
+        if (!user || !session) throw new UnauthorizedException();
         if (user.isBlocked) throw new ForbiddenException("Account is blocked");
         return {
             id: user.id,

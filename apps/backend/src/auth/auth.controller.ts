@@ -9,6 +9,7 @@ import {
     ParseUUIDPipe,
     Post,
     Req,
+    UnauthorizedException,
     UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
@@ -19,10 +20,9 @@ import { RegisterDto } from "./dto/register.dto";
 import { LoginDto } from "./dto/login.dto";
 import { Public } from "../common/decorators/public.decorator";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
-import { LocalAuthGuard } from "../common/guards/local-auth.guard";
 import { JwtRefreshGuard } from "../common/guards/jwt-refresh.guard";
-import type { User } from "../users/entities/user.entity";
 import type { AuthenticatedUser } from "./strategies/jwt.strategy";
+import type { RefreshUser } from "./strategies/jwt-refresh.strategy";
 
 /** Stricter rate limit for auth endpoints: 10 requests per minute. */
 const AUTH_THROTTLE = { default: { limit: 10, ttl: 60_000 } };
@@ -46,20 +46,14 @@ export class AuthController {
 
     @Public()
     @Throttle(AUTH_THROTTLE)
-    @UseGuards(LocalAuthGuard)
     @Post("login")
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: "Login with email + password" })
     @ApiResponse({ status: 200, description: "Returns access + refresh tokens." })
     @ApiResponse({ status: 401, description: "Invalid credentials." })
-    // LoginDto is consumed by LocalStrategy; document it for Swagger
-    login(
-        @CurrentUser() user: User,
-        @Req() req: Request & { body: LoginDto },
-        // LoginDto param is included so Swagger can reflect the request body schema
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        @Body() _dto: LoginDto
-    ) {
+    async login(@Body() dto: LoginDto, @Req() req: Request) {
+        const user = await this.authService.validateUser(dto.email, dto.password);
+        if (!user) throw new UnauthorizedException("Invalid credentials");
         return this.authService.login(user, req);
     }
 
@@ -71,8 +65,8 @@ export class AuthController {
     @ApiOperation({ summary: "Rotate tokens using a refresh token" })
     @ApiResponse({ status: 200, description: "Returns a new access + refresh token pair." })
     @ApiResponse({ status: 401, description: "Invalid or expired refresh token." })
-    refresh(@CurrentUser() user: { id: string; sessionId: string }, @Req() req: Request) {
-        return this.authService.refresh(user.id, user.sessionId, req);
+    refresh(@CurrentUser() user: RefreshUser, @Req() req: Request) {
+        return this.authService.refresh(user.id, user.sessionId, user.refreshToken, req);
     }
 
     // ── Protected endpoints ──────────────────────────────────────────────────

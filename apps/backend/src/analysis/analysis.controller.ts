@@ -31,11 +31,13 @@ import {
     ValidateNested,
     IsBoolean,
     IsInt,
+    IsNotEmpty,
     IsOptional,
     IsString,
     Max,
     MaxLength,
     Min,
+    isUUID,
 } from "class-validator";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/strategies/jwt.strategy";
@@ -96,6 +98,7 @@ class SimilarDto {
 class NameLookupItemDto {
     @ApiProperty({ description: 'Cleaned file name, e.g. "Cannibal Corpse Encased in Concrete"' })
     @IsString()
+    @IsNotEmpty()
     @MaxLength(300)
     query!: string;
 
@@ -179,7 +182,7 @@ export class AnalysisController {
         const list = ids
             .split(",")
             .map((s) => s.trim())
-            .filter((s) => /^[0-9a-f-]{36}$/i.test(s))
+            .filter((s) => isUUID(s))
             .slice(0, 200);
         return this.analysisService.getJobs(user.id, list);
     }

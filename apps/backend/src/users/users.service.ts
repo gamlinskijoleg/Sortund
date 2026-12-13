@@ -6,7 +6,14 @@ import * as bcrypt from "bcrypt";
 import { User, UserRole } from "./entities/user.entity";
 import { lockDurationMs } from "../auth/login-lockout";
 import { z } from "zod";
+import { isRecord } from "../common/types/narrowing";
 import { returnedRows } from "../common/types/sql";
+
+function isUniqueViolation(error: unknown): boolean {
+    if (!isRecord(error)) return false;
+    if (error.code === "23505") return true;
+    return isRecord(error.driverError) && error.driverError.code === "23505";
+}
 
 const BCRYPT_ROUNDS = 12;
 
@@ -65,7 +72,14 @@ export class UsersService implements OnModuleInit {
                 100
             ),
         });
-        return this.usersRepository.save(user);
+        try {
+            return await this.usersRepository.save(user);
+        } catch (error) {
+            if (isUniqueViolation(error)) {
+                throw new ConflictException("Email is already registered");
+            }
+            throw error;
+        }
     }
 
     findByEmail(email: string): Promise<User | null> {

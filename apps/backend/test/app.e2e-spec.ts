@@ -111,9 +111,54 @@ describe("Sortund backend (e2e)", () => {
                 .expect(401);
         });
 
+        it("rejects non-string login fields with 400 instead of 500", async () => {
+            await request(publicApi)
+                .post("/auth/login")
+                .send({ email, password: 12345 })
+                .expect(400);
+        });
+
+        it("accepts a User-Agent longer than 500 characters on login", async () => {
+            await request(publicApi)
+                .post("/auth/login")
+                .set("User-Agent", "A".repeat(600))
+                .send({ email, password })
+                .expect(200);
+        });
+
+        it("returns 409 on parallel duplicate registrations instead of 500", async () => {
+            const raceEmail = `race-${randomUUID()}@example.com`;
+            const [a, b] = await Promise.all([
+                request(publicApi).post("/auth/register").send({ email: raceEmail, password }),
+                request(publicApi).post("/auth/register").send({ email: raceEmail, password }),
+            ]);
+            expect([a.status, b.status].sort()).toEqual([201, 409]);
+        });
+
+        it("rejects passwords longer than 72 UTF-8 bytes (e.g. Cyrillic)", async () => {
+            const cyrillic80Bytes = "Aa1!" + "а".repeat(38); // 42 chars, 80 UTF-8 bytes
+            await request(publicApi)
+                .post("/auth/register")
+                .send({ email: `cyr-${randomUUID()}@example.com`, password: cyrillic80Bytes })
+                .expect(400);
+        });
+
         it("rejects requests without a token", async () => {
             await request(publicApi).get("/users/me").expect(401);
         });
+    });
+
+    it("does not keep the duplicate IDX_users_email index", async () => {
+        const dataSource = app.get(DataSource);
+        const rows: unknown = await dataSource.query(
+            `SELECT indexname FROM pg_indexes WHERE tablename = 'users'`
+        );
+        const names = z
+            .array(z.object({ indexname: z.string() }))
+            .parse(rows)
+            .map((r) => r.indexname);
+        expect(names).toContain("UQ_users_email");
+        expect(names).not.toContain("IDX_users_email");
     });
 
     it("returns every validation problem in the standard error shape", async () => {

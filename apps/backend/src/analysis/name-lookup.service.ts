@@ -57,12 +57,14 @@ export class NameLookupService {
         for (let i = 0; i < missing.length; i += WORKER_BATCH) {
             const batch = missing.slice(i, i + WORKER_BATCH);
             const { results } = await this.worker.lookupNames(batch.map((k) => byKey.get(k)!));
+            const now = new Date();
             const rows = batch.map((k, j) =>
                 this.lookups.create({
                     lookupKey: k,
-                    artist: results[j]?.artist ?? null,
-                    title: results[j]?.title ?? null,
-                    source: results[j]?.source ?? null,
+                    artist: results[j]?.artist?.slice(0, 300) ?? null,
+                    title: results[j]?.title?.slice(0, 300) ?? null,
+                    source: results[j]?.source?.slice(0, 16) ?? null,
+                    createdAt: now,
                 })
             );
             await this.lookups.upsert(rows, ["lookupKey"]);
