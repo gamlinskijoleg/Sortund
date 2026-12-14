@@ -53,8 +53,8 @@ Everything runs from Git Bash. Scripts live next to this file in `scripts/`; log
   Verify on the device (a changed label in `ui.sh dump`); `curl`-ing a bundle URL is not the app's bundle.
 - To see a drag in progress, hold it with raw touch events and take a screenshot in between:
   `input motionevent DOWN x y; input motionevent MOVE x y2` -> `ui.sh shot` -> `input motionevent UP x y2`.
-- `up.sh` started with the old Metro launch line hung its caller until Metro exited; it's fixed, but
-  never pipe a command that starts Metro without redirecting the background subshell.
+- A command that starts Metro redirects its background subshell's output; piped without that, it hangs
+  its caller until Metro exits.
 - Modals (`PopoverMenu`, `Sheet`) appear in the dump as normal nodes; back = `input keyevent 4`.
 - `input text` needs `%s` for spaces. Ukrainian text can't be typed through `input text`; use Latin test data.
 - A red RN error screen / LogBox shows in the dump as text - always read the dump after a reload.

@@ -90,6 +90,9 @@ pnpm catalog), Python uses ruff and Black pinned in `apps/ai-worker/pyproject.to
 Prettier does (`prettier --check .` in CI). The pre-commit hook (`lint-staged.config.mjs`) runs ESLint,
 Prettier, ruff and Black on staged files with the same versions as CI.
 
+Rules for coding agents: `AGENTS.md` in the root and in `apps/*`, `.github` and `ops` (each folder's
+`CLAUDE.md` imports it).
+
 Environment examples: `apps/backend/.env.example`, `apps/ai-worker/.env.example`,
 `apps/frontend/.env.example` (`EXPO_PUBLIC_API_URL` must point to the backend).
 
