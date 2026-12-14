@@ -5,6 +5,8 @@
  * our text frames are replaced. The tag keeps the original major version (3 is used for new tags).
  */
 
+import { ascii, syncsafe, u16, u32, u8 } from "../utils/bytes";
+
 export type Id3Fields = {
     title?: string;
     artist?: string;
@@ -23,21 +25,8 @@ const PADDING = 512;
 
 export class Id3Error extends Error {}
 
-function readSyncsafe(b: Uint8Array, o: number): number {
-    return (
-        ((b[o]! & 0x7f) << 21) |
-        ((b[o + 1]! & 0x7f) << 14) |
-        ((b[o + 2]! & 0x7f) << 7) |
-        (b[o + 3]! & 0x7f)
-    );
-}
-
 function writeSyncsafe(n: number): number[] {
     return [(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f, n & 0x7f];
-}
-
-function readUint32(b: Uint8Array, o: number): number {
-    return ((b[o]! << 24) >>> 0) + (b[o + 1]! << 16) + (b[o + 2]! << 8) + b[o + 3]!;
 }
 
 function writeUint32(n: number): number[] {
@@ -66,7 +55,7 @@ function decodeUtf16(bytes: Uint8Array, defaultLe = true): string {
     }
     let s = "";
     for (let i = start; i + 1 < bytes.length; i += 2) {
-        const code = le ? bytes[i]! | (bytes[i + 1]! << 8) : (bytes[i]! << 8) | bytes[i + 1]!;
+        const code = u16(bytes, i, le);
         if (code === 0) break;
         s += String.fromCharCode(code);
     }
@@ -92,9 +81,9 @@ export type ParsedTag = { version: number; frames: RawFrame[]; audioStart: numbe
 export function parseId3(bytes: Uint8Array): ParsedTag | null {
     if (bytes.length < 10 || bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33)
         return null;
-    const version = bytes[3]!;
-    const flags = bytes[5]!;
-    const size = readSyncsafe(bytes, 6);
+    const version = u8(bytes, 3);
+    const flags = u8(bytes, 5);
+    const size = syncsafe(bytes, 6);
     const footer = version === 4 && (flags & 0x10) !== 0 ? 10 : 0;
     const audioStart = 10 + size + footer;
 
@@ -107,32 +96,22 @@ export function parseId3(bytes: Uint8Array): ParsedTag | null {
     if (flags & 0x40) {
         if (offset + 4 > end) throw new Id3Error("Truncated ID3 extended header");
         // Extended header: v2.3 size excludes itself, v2.4 includes itself (syncsafe).
-        offset += version === 4 ? readSyncsafe(bytes, offset) : readUint32(bytes, offset) + 4;
+        offset += version === 4 ? syncsafe(bytes, offset) : u32(bytes, offset) + 4;
         if (offset > end) throw new Id3Error("Invalid ID3 extended header size");
     }
 
     const frames: RawFrame[] = [];
     while (offset + 10 <= end) {
         if (bytes[offset] === 0) break; // zero padding reached
-        const id = String.fromCharCode(
-            bytes[offset]!,
-            bytes[offset + 1]!,
-            bytes[offset + 2]!,
-            bytes[offset + 3]!
-        );
+        const id = ascii(bytes, offset, 4);
         if (!/^[A-Z0-9]{4}$/.test(id)) {
             throw new Id3Error(`Malformed ID3v2.${version} frame header`);
         }
-        if (
-            version === 4 &&
-            ((bytes[offset + 4]! | bytes[offset + 5]! | bytes[offset + 6]! | bytes[offset + 7]!) &
-                0x80) !==
-                0
-        ) {
+        // Syncsafe sizes keep the top bit of every byte clear.
+        if (version === 4 && (u32(bytes, offset + 4) & 0x80808080) !== 0) {
             throw new Id3Error("Non-syncsafe ID3v2.4 frame size is not supported");
         }
-        const frameSize =
-            version === 4 ? readSyncsafe(bytes, offset + 4) : readUint32(bytes, offset + 4);
+        const frameSize = version === 4 ? syncsafe(bytes, offset + 4) : u32(bytes, offset + 4);
         const total = 10 + frameSize;
         if (frameSize <= 0 || offset + total > end) {
             throw new Id3Error(`Invalid ID3v2.${version} frame size for ${id}`);

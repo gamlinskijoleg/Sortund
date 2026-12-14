@@ -605,7 +605,8 @@ export default function SmartPlaylistScreen() {
                 onSave={commitCondition}
                 onRemove={() => {
                     if (!editing || editing.c === null) return;
-                    const group = rules.groups[editing.g]!;
+                    const group = rules.groups[editing.g];
+                    if (!group) return;
                     setGroup(
                         editing.g,
                         group.conditions.filter((_, i) => i !== editing.c)

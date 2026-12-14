@@ -63,3 +63,14 @@ describe("playQueue", () => {
         expect(usePlayerStore.getState().playRequest).toBe(0);
     });
 });
+
+describe("repeat mode", () => {
+    it("cycles off, all, one and back to off", () => {
+        usePlayerStore.setState({ repeat: "off" });
+        const seen = [1, 2, 3].map(() => {
+            usePlayerStore.getState().cycleRepeat();
+            return usePlayerStore.getState().repeat;
+        });
+        expect(seen).toEqual(["all", "one", "off"]);
+    });
+});

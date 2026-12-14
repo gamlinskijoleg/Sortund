@@ -139,6 +139,10 @@ describe("fragment cutting", () => {
         expect(dv.getUint32(40, true)).toBe(length);
     });
 
+    it("rejects a WAV header read that ends inside the fmt chunk", () => {
+        expect(parseWavHeader(wav(1).subarray(0, 30))).toBeNull();
+    });
+
     it("finds FLAC audio start and keeps only STREAMINFO", () => {
         const streamInfo = new Uint8Array(4 + 34);
         streamInfo[0] = 0x00;

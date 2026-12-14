@@ -121,7 +121,8 @@ export const usePlaylistStore = create<PlaylistState>((set, get) => {
                 return;
             const trackIds = [...current.trackIds];
             const [item] = trackIds.splice(from, 1);
-            trackIds.splice(to, 0, item!);
+            if (item === undefined) return;
+            trackIds.splice(to, 0, item);
             persist({ ...current, trackIds, updatedAt: Date.now() });
         },
     };

@@ -25,6 +25,6 @@ export function applyPlurals(
         const value = Number(params[name]);
         if (params[name] === undefined || Number.isNaN(value)) return match;
         const list = forms.split("|");
-        return list[Math.min(pluralIndex(language, value), list.length - 1)]!;
+        return list[Math.min(pluralIndex(language, value), list.length - 1)] ?? match;
     });
 }

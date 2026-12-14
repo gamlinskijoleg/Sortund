@@ -23,7 +23,8 @@ export const EQ_REST: readonly [number, number, number] = [8, 13, 6];
  * Coprime wave periods (in ticks) and phase offsets (radians) for the three bars.
  * LCM(21, 29, 17) = 10 353 ticks (~7.7 min) before the exact 3-bar combination repeats.
  */
-const BARS: readonly { period: number; phase: number }[] = [
+type Bar = { period: number; phase: number };
+const BARS: readonly [Bar, Bar, Bar] = [
     { period: 21, phase: 0.0 },
     { period: 29, phase: 2.1 },
     { period: 17, phase: 4.2 },
@@ -46,8 +47,8 @@ function barHeight(tick: number, period: number, phase: number): number {
 export function equalizerHeights(tick: number): [number, number, number] {
     const t = Math.floor(tick);
     return [
-        barHeight(t, BARS[0]!.period, BARS[0]!.phase),
-        barHeight(t, BARS[1]!.period, BARS[1]!.phase),
-        barHeight(t, BARS[2]!.period, BARS[2]!.phase),
+        barHeight(t, BARS[0].period, BARS[0].phase),
+        barHeight(t, BARS[1].period, BARS[1].phase),
+        barHeight(t, BARS[2].period, BARS[2].phase),
     ];
 }

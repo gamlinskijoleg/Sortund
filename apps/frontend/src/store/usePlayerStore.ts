@@ -46,12 +46,16 @@ interface PlayerState {
     updateQueueTracks: (library: MusicTrack[]) => void;
 }
 
+const NEXT_REPEAT: Record<RepeatMode, RepeatMode> = { off: "all", all: "one", one: "off" };
+
 /** Fisher–Yates shuffle that keeps `first` at position 0. */
 export function shuffleQueue(tracks: MusicTrack[], first: MusicTrack | null): MusicTrack[] {
     const rest = tracks.filter((t) => t !== first);
     for (let i = rest.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [rest[i], rest[j]] = [rest[j]!, rest[i]!];
+        const a = rest[i];
+        const b = rest[j];
+        if (a && b) [rest[i], rest[j]] = [b, a];
     }
     return first ? [first, ...rest] : rest;
 }
@@ -148,9 +152,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         const atEnd = currentIndex + 1 >= queue.length;
         if (atEnd && repeat === "off") return;
         const nextIndex = atEnd ? 0 : currentIndex + 1;
+        const next = queue[nextIndex];
+        if (!next) return;
         set({
             currentIndex: nextIndex,
-            activeTrack: queue[nextIndex]!,
+            activeTrack: next,
             playRequest: get().playRequest + 1,
         });
     },
@@ -176,9 +182,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             return;
         }
         const prevIndex = (currentIndex - 1 + queue.length) % queue.length;
+        const previous = queue[prevIndex];
+        if (!previous) return;
         set({
             currentIndex: prevIndex,
-            activeTrack: queue[prevIndex]!,
+            activeTrack: previous,
             playRequest: get().playRequest + 1,
         });
     },
@@ -186,10 +194,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     selectTrackById: (assetId) => {
         const { queue } = get();
         const index = queue.findIndex((t) => t.assetId === assetId);
-        if (index !== -1) {
+        const track = queue[index];
+        if (track) {
             set({
                 currentIndex: index,
-                activeTrack: queue[index]!,
+                activeTrack: track,
                 playRequest: get().playRequest + 1,
             });
         }
@@ -215,8 +224,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     },
 
     cycleRepeat: () => {
-        const order: RepeatMode[] = ["off", "all", "one"];
-        const { repeat } = get();
-        set({ repeat: order[(order.indexOf(repeat) + 1) % order.length]! });
+        set({ repeat: NEXT_REPEAT[get().repeat] });
     },
 }));

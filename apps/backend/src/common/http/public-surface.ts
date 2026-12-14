@@ -18,8 +18,7 @@ export function isPublicPath(path: string): boolean {
     if (!path.startsWith("/")) return false;
     if (/\\|%2f|%5c|%2e|\/\.\.?(\/|$)/i.test(path)) return false;
 
-    const segments = path.split("/").filter(Boolean);
-    if (segments.length === 0) return true; // "/" is the health check
-    const first = segments[0]!.toLowerCase();
-    return isOneOf(PUBLIC_ROUTE_PREFIXES, first);
+    const [first] = path.split("/").filter(Boolean);
+    if (first === undefined) return true; // "/" is the health check
+    return isOneOf(PUBLIC_ROUTE_PREFIXES, first.toLowerCase());
 }

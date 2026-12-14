@@ -53,6 +53,13 @@ const B = "(?<![\\p{L}\\p{N}])";
 const E = "(?![\\p{L}\\p{N}])";
 const re = (source: string, flags = "iu") => new RegExp(source, flags);
 
+/** A match and its first three capture groups as text ("" for a group that took no part in it). */
+type Groups = [match: string, first: string, second: string, third: string];
+
+function groups(match: RegExpExecArray | null): Groups | null {
+    return match && [match[0], match[1] ?? "", match[2] ?? "", match[3] ?? ""];
+}
+
 // ── Vocabulary ─────────────────────────────────────────────────────────────
 
 const JUNK_WORDS = [
@@ -418,20 +425,20 @@ function classifyBracket(inner: string, title: string): BracketKind {
     const s = squash(inner.replace(/_/g, " "));
     if (!s || !/[\p{L}\p{N}]/u.test(s)) return { kind: "drop" }; // (♪♫), ( )
 
-    const coverBy = /\bcover\s+by\s+@?(.+)$/i.exec(s);
-    if (coverBy) return { kind: "cover", performer: trimEnds(coverBy[1]!) };
+    const coverBy = groups(/\bcover\s+by\s+@?(.+)$/i.exec(s));
+    if (coverBy) return { kind: "cover", performer: trimEnds(coverBy[1]) };
 
     if (REMASTER.test(s)) return { kind: "drop" };
     if (YEAR.test(s)) return { kind: "year", year: Number(s) };
     if (/^\d$/.test(s)) return { kind: "drop" }; // "Мільйон (1)": a duplicate file's index
     if (NOISE_VERSION.test(s)) return { kind: "drop" };
 
-    const feat = /^(?:feat\.?|ft\.?|featuring|with)\s*(.+)$/i.exec(s);
-    if (feat) return isJunk(feat[1]!) ? { kind: "drop" } : { kind: "feat", names: feat[1]! };
+    const feat = groups(/^(?:feat\.?|ft\.?|featuring|with)\s*(.+)$/i.exec(s));
+    if (feat) return isJunk(feat[1]) ? { kind: "drop" } : { kind: "feat", names: feat[1] };
 
     // "(La Monde cover)": the original artist of a cover.
-    const coverOf = re(`^(.+?)\\s+${B}cover${E}$`).exec(s);
-    if (coverOf) return { kind: "coverOf", original: trimEnds(coverOf[1]!) };
+    const coverOf = groups(re(`^(.+?)\\s+${B}cover${E}$`).exec(s));
+    if (coverOf) return { kind: "coverOf", original: trimEnds(coverOf[1]) };
 
     for (const [pattern, label] of MEANINGFUL_VERSIONS) {
         if (pattern.test(s)) return { kind: "version", label: label(s) };
@@ -447,20 +454,24 @@ function classifyBracket(inner: string, title: string): BracketKind {
     }
     if (LANGUAGE_VERSION.test(s)) {
         // A language alone is a different recording ("She Bangs (English)").
-        const word = s.split(/\s+/)[0]!;
-        return { kind: "version", label: word[0]!.toUpperCase() + word.slice(1).toLowerCase() };
+        const word = s.split(/\s+/)[0] ?? s;
+        return {
+            kind: "version",
+            label: word.charAt(0).toUpperCase() + word.slice(1).toLowerCase(),
+        };
     }
     const ws = words(s.toLowerCase().replace(/[(),/]/g, " "));
     if (ws.every((w) => JUNK_WORD.has(w) || LANGUAGE_WORDS.has(w) || YEAR.test(w)))
         return { kind: "drop" };
 
-    const from =
+    const from = groups(
         /^(?:.*?\s)?from\s+(?:the\s+(?:series|movie|film|game)\s+)?["“«]?(.+?)["”»]?(?:\s+(?:soundtrack|ost|the\s+album|season\s+\d+))?$/i.exec(
             s
-        );
-    if (from && !/^theme\s+from\b/i.test(s)) return { kind: "source", source: trimEnds(from[1]!) };
-    const ost = /^(.+?)\s+(?:ost|soundtrack|original\s+score|anime\s+theme)$/i.exec(s);
-    if (ost) return { kind: "source", source: trimEnds(ost[1]!) };
+        )
+    );
+    if (from && !/^theme\s+from\b/i.test(s)) return { kind: "source", source: trimEnds(from[1]) };
+    const ost = groups(/^(.+?)\s+(?:ost|soundtrack|original\s+score|anime\s+theme)$/i.exec(s));
+    if (ost) return { kind: "source", source: trimEnds(ost[1]) };
     if (/^(?:ost|soundtrack)$/i.test(s)) return { kind: "drop" };
 
     // Transliteration / translation of a Cyrillic title: "Дівча (Divcha)", "Човен (The Boat)".
@@ -475,7 +486,7 @@ function stripTrailingJunk(s: string): string {
         prev = out;
         for (const pattern of TRAILING_JUNK) out = out.replace(pattern, "");
         const ws = out.split(" ");
-        while (ws.length > 1 && TRAILING_WORD.has(ws[ws.length - 1]!.toLowerCase())) ws.pop();
+        while (ws.length > 1 && TRAILING_WORD.has((ws.at(-1) ?? "").toLowerCase())) ws.pop();
         out = trimEnds(ws.join(" "));
     }
     return out;
@@ -483,11 +494,12 @@ function stripTrailingJunk(s: string): string {
 
 /** "Artist feat. B" → ["Artist", "B"]; also ft, featuring, " x ", "×", "feat.B". */
 function splitFeaturing(artist: string): [string, string | undefined] {
-    const m =
+    const m = groups(
         /^(.+?)\s+(?:feat\.?|ft\.?|featuring|x|×)\s*(.+)$/i.exec(artist) ??
-        /^(.+?)\s*(?:feat\.|ft\.)\s*(.+)$/i.exec(artist);
+            /^(.+?)\s*(?:feat\.|ft\.)\s*(.+)$/i.exec(artist)
+    );
     if (!m) return [artist, undefined];
-    return [trimEnds(m[1]!), trimEnds(m[2]!)];
+    return [trimEnds(m[1]), trimEnds(m[2])];
 }
 
 function withFeat(title: string, featured: string[]): string {
@@ -498,12 +510,13 @@ function withFeat(title: string, featured: string[]): string {
 
 /** Title text: a trailing "feat. X" moves into the "(feat. X)" form. */
 function liftTrailingFeat(title: string, featured: string[]): string {
-    const m =
+    const m = groups(
         /^(.+?)\s+(?:feat\.?|ft\.?|featuring)\s*(.+)$/i.exec(title) ??
-        /^(.+?)\s*feat\.\s*(.+)$/i.exec(title);
+            /^(.+?)\s*feat\.\s*(.+)$/i.exec(title)
+    );
     if (!m) return title;
-    featured.push(m[2]!);
-    return trimEnds(m[1]!);
+    featured.push(m[2]);
+    return trimEnds(m[1]);
 }
 
 /**
@@ -513,32 +526,32 @@ function liftTrailingFeat(title: string, featured: string[]): string {
  */
 function performerChain(text: string): string {
     const tokens = text.replace(/,/g, " , ").split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) return "";
+    const first = tokens[0];
+    if (first === undefined) return "";
     const isSep = (t: string | undefined) => t === "&" || t === "," || t === "and";
-    const out: string[] = [tokens[0]!];
+    const out = [first];
     let i = 1;
     if (tokens[1] && !isSep(tokens[1]) && isSep(tokens[2])) {
         out.push(tokens[1]);
         i = 2;
     }
-    while (isSep(tokens[i]) && tokens[i + 1] && !isSep(tokens[i + 1])) {
-        out.push(tokens[i] === "," ? "," : tokens[i]!, tokens[i + 1]!);
-        i += 2;
+    for (; ; i += 2) {
+        const sep = tokens[i];
+        const name = tokens[i + 1];
+        if (sep === undefined || !isSep(sep) || !name || isSep(name)) break;
+        out.push(sep, name);
     }
     return trimEnds(out.join(" ").replace(/\s+,/g, ","));
 }
 
 /** Song name after "<Series> Opening 2 Full …"; undefined when nothing follows the marker. */
 function afterOpening(text: string): string | undefined {
-    const m = OPENING_TAIL.exec(text);
+    const m = groups(OPENING_TAIL.exec(text));
     if (!m) return undefined;
-    const ws = trimEnds(m[1]!).split(" ");
-    while (
-        ws.length > 0 &&
-        (JUNK_WORD.has(ws[0]!.toLowerCase()) || /^(?:theme|song)$/i.test(ws[0]!))
-    )
-        ws.shift();
-    const rest = stripTrailingJunk(ws.join(" "));
+    const ws = trimEnds(m[1]).split(" ");
+    const isLead = (w: string) => JUNK_WORD.has(w.toLowerCase()) || /^(?:theme|song)$/i.test(w);
+    const start = ws.findIndex((w) => !isLead(w));
+    const rest = stripTrailingJunk(start === -1 ? "" : ws.slice(start).join(" "));
     if (!/\p{L}/u.test(rest) || /^season\s+\d+$/i.test(rest) || isJunk(rest)) return undefined;
     return rest;
 }
@@ -775,22 +788,23 @@ function splitAroundQuote(body: string, quote: BracketReading, notes: Notes): Sp
     let title = quote.quotedTitle ?? "";
     let artist = "";
     // 「Iro Kousui (色香水) - Yoh Kamiyama」: song and artist inside the quote.
-    const inner =
+    const inner = groups(
         /^(.+?)\s+(?:by|→)\s+(.+)$/i.exec(title) ??
-        (beforeQuote === "" ? /^(.+?)\s+[-–—]\s+(.+)$/.exec(title) : null);
+            (beforeQuote === "" ? /^(.+?)\s+[-–—]\s+(.+)$/.exec(title) : null)
+    );
     if (inner) {
-        title = trimEnds(inner[1]!);
-        artist = trimEnds(inner[2]!);
+        title = trimEnds(inner[1]);
+        artist = trimEnds(inner[2]);
     }
-    const afterBy = /^(?:by|→)\s+(.+?)(?:\s+[-–—]\s+.*)?$/i.exec(afterQuote);
-    const afterFeat = /^(?:feat\.?|ft\.?)\s*(\S+)(.*)$/i.exec(afterQuote);
+    const afterBy = groups(/^(?:by|→)\s+(.+?)(?:\s+[-–—]\s+.*)?$/i.exec(afterQuote));
+    const afterFeat = groups(/^(?:feat\.?|ft\.?)\s*(\S+)(.*)$/i.exec(afterQuote));
     if (afterFeat) {
         // 『フールフールフール』 feat. Ado (fool,fool,fool)
-        notes.featured.push(afterFeat[1]!);
-        const kept = afterFeat[2]!.match(/\([^)]*\)/g);
+        notes.featured.push(afterFeat[1]);
+        const kept = afterFeat[2].match(/\([^)]*\)/g);
         if (kept) title = `${title} ${kept.join(" ")}`;
     }
-    if (!artist && afterBy) artist = stripTrailingJunk(afterBy[1]!);
+    if (!artist && afterBy) artist = stripTrailingJunk(afterBy[1]);
     if (
         !artist &&
         !afterFeat &&
@@ -819,13 +833,13 @@ function splitName(
     notes: Notes,
     result: ParsedTrackName
 ): Split {
-    const sep = /^(.+?)\s+[-–—]\s+(.+)$/.exec(body);
-    const glued = /^(.+?[^\s-])[-–—]\s+(.+)$/.exec(body); // "Set It Off- Partners In Crime"
-    const byMatch = /^(.*?)\s+(?:performed\s+)?by\s+(.+)$/i.exec(body);
+    const sep = groups(/^(.+?)\s+[-–—]\s+(.+)$/.exec(body));
+    const glued = groups(/^(.+?[^\s-])[-–—]\s+(.+)$/.exec(body)); // "Set It Off- Partners In Crime"
+    const byMatch = groups(/^(.*?)\s+(?:performed\s+)?by\s+(.+)$/i.exec(body));
     if (sep) {
         const split = splitSeparated(
-            trimEnds(sep[1]!),
-            trimEnds(sep[2]!),
+            trimEnds(sep[1]),
+            trimEnds(sep[2]),
             tagArtist,
             input.tagAlbum,
             notes.album,
@@ -836,22 +850,22 @@ function splitName(
         return { artist, title, splitByName: !!artist && !!title };
     }
     if (glued) {
-        return { artist: trimEnds(glued[1]!), title: trimEnds(glued[2]!), splitByName: false };
+        return { artist: trimEnds(glued[1]), title: trimEnds(glued[2]), splitByName: false };
     }
-    if (byMatch && OPENING.test(byMatch[1]!)) {
+    if (byMatch && OPENING.test(byMatch[1])) {
         // "Dr Stone Opening 2 Full Sangenshoku by PELICAN FANCLUB".
-        const title = afterOpening(byMatch[1]!) ?? trimEnds(byMatch[1]!);
-        return { artist: trimEnds(byMatch[2]!), title, splitByName: false };
+        const title = afterOpening(byMatch[1]) ?? trimEnds(byMatch[1]);
+        return { artist: trimEnds(byMatch[2]), title, splitByName: false };
     }
-    if (byMatch && /^[\p{Lu}\p{N}@]/u.test(byMatch[2]!) && words(byMatch[2]!).length <= 5) {
+    if (byMatch && /^[\p{Lu}\p{N}@]/u.test(byMatch[2]) && words(byMatch[2]).length <= 5) {
         // "Caramelldansen by Caramella Girls", "… Max & Chloe By Jonathan Morali".
-        let title = trimEnds(byMatch[1]!);
-        const ost = re(`^(.*?)\\s+${B}(?:soundtrack|ost)${E}\\s+(.+)$`).exec(title);
+        let title = trimEnds(byMatch[1]);
+        const ost = groups(re(`^(.*?)\\s+${B}(?:soundtrack|ost)${E}\\s+(.+)$`).exec(title));
         if (ost) {
-            notes.album ??= trimEnds(ost[1]!);
-            title = trimEnds(ost[2]!);
+            notes.album ??= trimEnds(ost[1]);
+            title = trimEnds(ost[2]);
         }
-        return { artist: trimEnds(byMatch[2]!), title, splitByName: false };
+        return { artist: trimEnds(byMatch[2]), title, splitByName: false };
     }
     return { ...splitUnseparated(body, tagArtist, notes, result), splitByName: false };
 }
@@ -866,25 +880,27 @@ function splitUnseparated(
     let artist = "";
     let title = trimEnds(body.replace(/\s+by$/i, ""));
     // "… ЗАВЕДУ КОТА live", "… шоубіз демка": a trailing version word.
-    const versionWord = re(`\\s+(live|демка|demo)$`).exec(title);
+    const versionWord = groups(re(`\\s+(live|демка|demo)$`).exec(title));
     if (versionWord) {
-        notes.versions.push(/live/i.test(versionWord[1]!) ? "Live" : "Demo");
-        title = title.slice(0, versionWord.index);
+        notes.versions.push(/live/i.test(versionWord[1]) ? "Live" : "Demo");
+        title = title.slice(0, title.length - versionWord[0].length); // the pattern ends at $
     }
     // "Doki Doki Literature Club! OST Your Reality": the source, then the song.
-    const ostMiddle = re(`^(.+?)\\s+${B}(?:ost|soundtrack)${E}\\s+(.+)$`).exec(title);
+    const ostMiddle = groups(re(`^(.+?)\\s+${B}(?:ost|soundtrack)${E}\\s+(.+)$`).exec(title));
     // "イート jon YAKITORY feat Ado eat …": Japanese title, artist, featured singer.
-    const jpFirst = re(
-        "^([\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Han}][^\\s]*)\\s+([\\p{Script=Latin}][^]*?)\\s+feat\\.?\\s+(\\S+)"
-    ).exec(title);
-    if (ostMiddle && !OPENING.test(ostMiddle[1]!)) {
-        notes.album ??= trimEnds(ostMiddle[1]!);
-        title = trimEnds(ostMiddle[2]!);
+    const jpFirst = groups(
+        re(
+            "^([\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Han}][^\\s]*)\\s+([\\p{Script=Latin}][^]*?)\\s+feat\\.?\\s+(\\S+)"
+        ).exec(title)
+    );
+    if (ostMiddle && !OPENING.test(ostMiddle[1])) {
+        notes.album ??= trimEnds(ostMiddle[1]);
+        title = trimEnds(ostMiddle[2]);
         result.needsLookup = true;
     } else if (jpFirst) {
-        title = jpFirst[1]!;
-        artist = trimEnds(jpFirst[2]!);
-        notes.featured.push(jpFirst[3]!);
+        title = jpFirst[1];
+        artist = trimEnds(jpFirst[2]);
+        notes.featured.push(jpFirst[3]);
     }
     if (OPENING.test(title)) {
         // "Jujutsu Kaisen … Ending FULL more than words": the song follows the marker.
@@ -902,11 +918,11 @@ function splitUnseparated(
     }
     if (artist) return { artist, title }; // Japanese title first
 
-    const colon = /^(.+?):\s+(.+)$/.exec(title);
-    const script = SCRIPT_SPLIT.exec(title);
-    if (colon && tagArtist && sameName(colon[1]!, tagArtist)) {
+    const colon = groups(/^(.+?):\s+(.+)$/.exec(title));
+    const script = groups(SCRIPT_SPLIT.exec(title));
+    if (colon && tagArtist && sameName(colon[1], tagArtist)) {
         // "Metallica: Enter Sandman" when the tag confirms the artist.
-        return { artist: trimEnds(colon[1]!), title: trimEnds(colon[2]!) };
+        return { artist: trimEnds(colon[1]), title: trimEnds(colon[2]) };
     }
     if (tagArtist && nameKey(title).startsWith(nameKey(tagArtist)) && title.includes(" ")) {
         // "System Of A Down Banana" with a matching tag.
@@ -917,9 +933,9 @@ function splitUnseparated(
         }
         return { artist: tagArtist, title };
     }
-    if (script && !tagArtist && !OPENING.test(script[1]!) && /\p{L}.*\p{L}/u.test(script[1]!)) {
+    if (script && !tagArtist && !OPENING.test(script[1]) && /\p{L}.*\p{L}/u.test(script[1])) {
         // "Rohata Zhaba Лісовик", "MONO NO AWARE かむかもしかもにどもかも！".
-        return { artist: trimEnds(script[1]!), title: trimEnds(script[2]!) };
+        return { artist: trimEnds(script[1]), title: trimEnds(script[2]) };
     }
     return { artist: tagArtist, title };
 }
@@ -930,8 +946,10 @@ function cleanArtistName(artist: string): [string, string | undefined] {
         .replace(re(`\\s+${B}(?:op|ed)\\d*$`), "") // "Masayoshi Oishi OP"
         .replace(/\s*\([^)]*\)$/, ""); // "しぐれうい (9さい)"
     // "МоторРолла MotoRRolla": the name followed by its transliteration.
-    const translit = re("^(\\p{Script=Cyrillic}\\S*)\\s+(\\p{Script=Latin}\\S*)$").exec(clean);
-    if (translit && Math.abs(translit[1]!.length - translit[2]!.length) <= 2) clean = translit[1]!;
+    const translit = groups(
+        re("^(\\p{Script=Cyrillic}\\S*)\\s+(\\p{Script=Latin}\\S*)$").exec(clean)
+    );
+    if (translit && Math.abs(translit[1].length - translit[2].length) <= 2) clean = translit[1];
     return splitFeaturing(clean);
 }
 
@@ -942,8 +960,8 @@ function cleanTitle(input: string, featured: string[], result: ParsedTrackName):
     title = title.replace(/^"(.+)"$/, "$1").replace(/^'(.+)'$/, "$1");
     title = title.replace(/^"([^"]+)"\s+\([^)]*\)$/, "$1");
     // 【ハク。Cover企画】MONO NO AWARE "かむかもしかもにどもかも！": the quoted part is the song.
-    const quotedSong = /^(.+?)\s+"([^"]+)"$/.exec(title);
-    if (quotedSong && result.isCover) title = quotedSong[2]!;
+    const quotedSong = groups(/^(.+?)\s+"([^"]+)"$/.exec(title));
+    if (quotedSong && result.isCover) title = quotedSong[2];
     // Ado's "歌いました" (I sang it) marks a cover; the word itself is not part of the title.
     if (/歌いました|歌ってみた|utattemita/i.test(title)) {
         result.isCover = true;
@@ -978,14 +996,14 @@ export function parseTrackName(input: TrackNameInput): ParsedTrackName {
             notes.versions
         );
     }
-    const coverSep = /^(.+?)\s+[-–—]\s+(.+)$/.exec(body);
+    const coverSep = groups(/^(.+?)\s+[-–—]\s+(.+)$/.exec(body));
     if (coverNoteLeft && coverSep) {
         // "Overnight (La Monde cover) - Qveen Herby".
         return finish(
             {
                 ...result,
-                title: withFeat(trimEnds(coverSep[1]!), notes.featured),
-                artist: trimEnds(coverSep[2]!),
+                title: withFeat(trimEnds(coverSep[1]), notes.featured),
+                artist: trimEnds(coverSep[2]),
                 isCover: true,
                 album: notes.album,
                 year: notes.year,
@@ -1054,36 +1072,36 @@ function splitSeparated(
     let right = rightIn;
     let album = albumIn;
 
-    const third = /^(.+?)\s+[-–—]\s+(.+)$/.exec(right);
-    if (third && hasCyrillic(third[1]!) && isLatinOnly(third[2]!)) {
+    const third = groups(/^(.+?)\s+[-–—]\s+(.+)$/.exec(right));
+    if (third && hasCyrillic(third[1]) && isLatinOnly(third[2])) {
         // "ZWYNTAR - Ти Не Бог  Not A God": the last part translates the title.
-        right = trimEnds(third[1]!);
-    } else if (third && (OPENING.test(third[2]!) || /^"/.test(third[2]!))) {
+        right = trimEnds(third[1]);
+    } else if (third && (OPENING.test(third[2]) || /^"/.test(third[2]))) {
         // "JAM Project - THE HERO !! - "One Punch Man" Opening Theme": the last part is the source.
-        right = trimEnds(third[1]!);
+        right = trimEnds(third[1]);
     } else if (third) {
         if (re(`${B}(?:soundtrack|ost)${E}`).test(left)) {
             // "Alan Wake Soundtrack 05 - Anomie Belle - How Can I Be Sure".
             album ??= trimEnds(left.replace(re(`${B}(?:soundtrack|ost)${E}.*$`), ""));
-            left = trimEnds(third[1]!);
-            right = trimEnds(third[2]!);
-        } else if (!OPENING.test(left) && (!tagAlbum || sameName(third[1]!, tagAlbum))) {
+            left = trimEnds(third[1]);
+            right = trimEnds(third[2]);
+        } else if (!OPENING.test(left) && (!tagAlbum || sameName(third[1], tagAlbum))) {
             // "Lady Gaga - The Fame - Poker Face".
-            album ??= trimEnds(third[1]!);
-            right = trimEnds(third[2]!);
+            album ??= trimEnds(third[1]);
+            right = trimEnds(third[2]);
         }
     }
 
-    const rightBy = /^(.*?)\s+(?:performed\s+)?by\s+(.+)$/i.exec(right);
-    const onlyBy = /^(?:performed\s+)?by\s+(.+)$/i.exec(right);
+    const rightBy = groups(/^(.*?)\s+(?:performed\s+)?by\s+(.+)$/i.exec(right));
+    const onlyBy = groups(/^(?:performed\s+)?by\s+(.+)$/i.exec(right));
     if (onlyBy) {
         // "The Devils Swing ► Performed by Caleb Hyles".
-        return { artist: trimEnds(onlyBy[1]!), title: left, album };
+        return { artist: trimEnds(onlyBy[1]), title: left, album };
     }
     if (re(`${B}(?:soundtrack|ost)${E}`).test(left) && rightBy) {
         // "Life Is Strange Soundtrack - Lua By Bright Eyes".
         album ??= trimEnds(left.replace(re(`${B}(?:soundtrack|ost)${E}.*$`), ""));
-        return { artist: trimEnds(rightBy[2]!), title: trimEnds(rightBy[1]!), album };
+        return { artist: trimEnds(rightBy[2]), title: trimEnds(rightBy[1]), album };
     }
     if (OPENING.test(left)) {
         album ??= trimEnds(
@@ -1091,8 +1109,8 @@ function splitSeparated(
         );
         if (rightBy)
             return {
-                artist: trimEnds(rightBy[2]!),
-                title: afterOpening(rightBy[1]!) ?? trimEnds(rightBy[1]!),
+                artist: trimEnds(rightBy[2]),
+                title: afterOpening(rightBy[1]) ?? trimEnds(rightBy[1]),
                 album,
             };
         // "Boku no Hero Academia OP 1 - The Day": series on the left, no artist.
@@ -1106,10 +1124,10 @@ function splitSeparated(
         return { artist: tagArtist, title: right, album };
     }
     // "Jiyuu No Tsubasa" - Linked Horizon: the quoted side is the title.
-    const quotedLeft = /^"([^"]+)"$/.exec(left);
+    const quotedLeft = groups(/^"([^"]+)"$/.exec(left));
     if (quotedLeft && !/^".*"$/.test(right)) {
         const artist = /^\p{Ll}/u.test(right) ? "" : right; // a lower-case description is not a name
-        return { artist, title: quotedLeft[1]!, album };
+        return { artist, title: quotedLeft[1], album };
     }
     const rightName = nameKey(right.replace(/\s*\([^)]*\)/g, ""));
     const core = tagArtist ? tagCore(tagArtist) : "";
@@ -1122,10 +1140,10 @@ function splitSeparated(
         // confirmed by the tag.
         return { artist: right, title: left, album };
     }
-    const channel = CHANNEL_SUFFIX.exec(right);
+    const channel = groups(CHANNEL_SUFFIX.exec(right));
     if (channel && !/\s/.test(right) && !tagArtist) {
         // "One Way Or Another - BlondieMusicOfficial".
-        return { artist: channel[1]!, title: left, album };
+        return { artist: channel[1], title: left, album };
     }
     const latinLeft = isLatinOnly(left);
     const cjk = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
@@ -1155,28 +1173,32 @@ function parseCover(
     featured: string[],
     tagArtist: string
 ): ParsedTrackName | undefined {
-    const byInBody = re(
-        `^(.*?)\\s*${B}(?:ukr\\s+|ua\\s+|english\\s+dub\\s+|ukrainian\\s+)?cover\\s+by(?:\\s+@?(.+))?$`
-    ).exec(body);
+    const byInBody = groups(
+        re(
+            `^(.*?)\\s*${B}(?:ukr\\s+|ua\\s+|english\\s+dub\\s+|ukrainian\\s+)?cover\\s+by(?:\\s+@?(.+))?$`
+        ).exec(body)
+    );
     let songPart: string;
     let performerRaw: string | undefined;
     let album: string | undefined;
     if (byInBody) {
-        songPart = trimEnds(byInBody[1]!);
+        songPart = trimEnds(byInBody[1]);
         performerRaw = byInBody[2];
     } else if (bracketPerformer) {
         songPart = body;
         performerRaw = bracketPerformer;
     } else if (COVER_WORD.test(body) && !/歌いました|歌ってみた|utattemita/i.test(body)) {
         // "Tom s Diner Cover AnnenMayKantereit x Giant Rooks": song, "Cover", performer.
-        const middle = re(`^(.+?)\\s+${B}cover${E}\\s+(?!by\\b|ft\\b|feat\\b)(.+)$`).exec(
-            body.replace(UKRAINIAN_TAIL, "")
+        const middle = groups(
+            re(`^(.+?)\\s+${B}cover${E}\\s+(?!by\\b|ft\\b|feat\\b)(.+)$`).exec(
+                body.replace(UKRAINIAN_TAIL, "")
+            )
         );
         if (middle) {
-            const [performer, feat] = splitFeaturing(trimEnds(middle[2]!));
+            const [performer, feat] = splitFeaturing(trimEnds(middle[2]));
             if (feat) featured.push(feat);
             return {
-                title: withFeat(trimEnds(middle[1]!), featured),
+                title: withFeat(trimEnds(middle[1]), featured),
                 artist: performer,
                 isCover: true,
                 needsLookup: true,
@@ -1184,16 +1206,16 @@ function parseCover(
         }
         // "Habits - Vintage 1930's Jazz Tove Lo Cover ft. Haley Reinhart": a featured singer.
         let rest = body.replace(UKRAINIAN_TAIL, "");
-        const ft = re(`${B}cover${E}\\s+(?:ft\\.?|feat\\.?)\\s+(.+)$`).exec(rest);
+        const ft = groups(re(`${B}cover${E}\\s+(?:ft\\.?|feat\\.?)\\s+(.+)$`).exec(rest));
         if (ft) {
-            featured.push(trimEnds(ft[1]!));
-            rest = rest.slice(0, ft.index) + " cover";
+            featured.push(trimEnds(ft[1]));
+            rest = rest.slice(0, rest.length - ft[0].length) + " cover"; // the pattern ends at $
         }
         // "It's Not Like I Like You!! - Static P UKRAINIAN cover УКРАЇНСЬКОЮ": no performer.
         const cleaned = trimEnds(rest.replace(COVER_WORD, " "));
-        const sep = /^(.+?)\s+[-–—]\s+(.+)$/.exec(cleaned);
+        const sep = groups(/^(.+?)\s+[-–—]\s+(.+)$/.exec(cleaned));
         return {
-            title: withFeat(trimEnds(sep ? sep[1]! : cleaned), featured),
+            title: withFeat(trimEnds(sep ? sep[1] : cleaned), featured),
             artist: tagArtist,
             isCover: true,
             needsLookup: true,
@@ -1202,10 +1224,10 @@ function parseCover(
         return undefined;
     }
 
-    const from = /^(.*?)\s+from\s+(?:the\s+(?:series|movie|game)\s+)?(.+)$/i.exec(songPart);
+    const from = groups(/^(.*?)\s+from\s+(?:the\s+(?:series|movie|game)\s+)?(.+)$/i.exec(songPart));
     if (from) {
-        songPart = trimEnds(from[1]!);
-        album = trimEnds(from[2]!.replace(re(`\\s+${B}(?:op|ed|ost|opening|ending)\\s*\\d*$`), ""));
+        songPart = trimEnds(from[1]);
+        album = trimEnds(from[2].replace(re(`\\s+${B}(?:op|ed|ost|opening|ending)\\s*\\d*$`), ""));
     }
     // When the song part already names its source, nothing follows the performer's name.
     const sourceGiven = !!from || OPENING.test(songPart);
@@ -1213,14 +1235,14 @@ function parseCover(
     let performer = "";
     if (performerRaw) {
         let p = trimEnds(performerRaw.replace(UKRAINIAN_TAIL, ""));
-        p = p.split(/\s+[-–—]\s+/)[0]!; // "Oli - PSY": the original artist after a separator
+        p = p.split(/\s+[-–—]\s+/)[0] ?? p; // "Oli - PSY": the original artist after a separator
         p = p.replace(/^@/, "");
         performer = sourceGiven ? trimEnds(p.replace(/\s*&\s*$/, "")) : performerChain(p);
     }
-    const sep = /^(.+?)\s+[-–—]\s+(.+)$/.exec(songPart);
+    const sep = groups(/^(.+?)\s+[-–—]\s+(.+)$/.exec(songPart));
     if (sep) {
-        album ??= trimEnds(sep[1]!.replace(re(`\\s+${B}(?:op|ed)\\d*$`), ""));
-        songPart = trimEnds(sep[2]!);
+        album ??= trimEnds(sep[1].replace(re(`\\s+${B}(?:op|ed)\\d*$`), ""));
+        songPart = trimEnds(sep[2]);
     }
     songPart = afterOpening(songPart) ?? songPart;
     songPart = songPart.replace(/\s+by\s+.+$/i, ""); // "Caramelldansen by Caramella Girls"

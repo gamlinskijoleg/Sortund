@@ -119,9 +119,10 @@ function migrate() {
     db.execSync("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
     const row = db.getFirstSync<{ user_version: number }>("PRAGMA user_version");
     const version = row?.user_version ?? 0;
-    for (let v = version; v < MIGRATIONS.length; v++) {
+    for (const [v, migration] of MIGRATIONS.entries()) {
+        if (v < version) continue;
         db.withTransactionSync(() => {
-            db.execSync(MIGRATIONS[v]!);
+            db.execSync(migration);
             db.execSync(`PRAGMA user_version = ${v + 1}`);
         });
         log.debug(`SQLite: migrated to schema v${v + 1}`);

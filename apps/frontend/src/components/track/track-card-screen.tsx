@@ -176,7 +176,11 @@ export default function TrackCardScreen() {
         if (removed.has(tag.label.toLowerCase()) || !CATEGORY_TITLES[tag.category]) continue;
         grouped.set(tag.category, [...(grouped.get(tag.category) ?? []), tag]);
     }
-    const groups = CATEGORY_ORDER.filter((c) => grouped.has(c));
+    const groups = CATEGORY_ORDER.flatMap((category) => {
+        const title = CATEGORY_TITLES[category];
+        const tags = grouped.get(category);
+        return title && tags ? [{ category, title, tags }] : [];
+    });
     const chips = summaryChips(track);
     const subline = trackSubline(track);
     const edit = () =>
@@ -323,7 +327,7 @@ export default function TrackCardScreen() {
                         </Pressable>
                         {analysisOpen && (
                             <Card style={{ paddingHorizontal: 16, marginTop: 6 }}>
-                                {groups.map((category, i) => (
+                                {groups.map(({ category, title, tags }, i) => (
                                     <View
                                         key={category}
                                         style={[
@@ -341,9 +345,9 @@ export default function TrackCardScreen() {
                                                 marginBottom: 8,
                                             }}
                                         >
-                                            {t(CATEGORY_TITLES[category]!)}
+                                            {t(title)}
                                         </Text>
-                                        {grouped.get(category)!.map((tag) => (
+                                        {tags.map((tag) => (
                                             <View key={tag.label} style={styles.tagRow}>
                                                 <Text
                                                     style={{

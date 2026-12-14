@@ -3,6 +3,8 @@
  * part of the track is uploaded. Pure functions over bytes — I/O lives in fragment-io.ts.
  */
 
+import { ascii, setU32, syncsafe, u16, u24, u32, u8 } from "../utils/bytes";
+
 export const FRAGMENT_SECONDS = 30;
 
 export type Container = "mp3" | "wav" | "flac" | "ogg" | "m4a" | "unknown";
@@ -20,12 +22,8 @@ export function containerOf(filename: string): Container {
 /** Byte offset where MP3 audio frames start (after an ID3v2 tag, if any). */
 export function mp3AudioStart(header: Uint8Array): number {
     if (header.length >= 10 && header[0] === 0x49 && header[1] === 0x44 && header[2] === 0x33) {
-        const size =
-            ((header[6]! & 0x7f) << 21) |
-            ((header[7]! & 0x7f) << 14) |
-            ((header[8]! & 0x7f) << 7) |
-            (header[9]! & 0x7f);
-        const footer = header[3] === 4 && (header[5]! & 0x10) !== 0 ? 10 : 0;
+        const size = syncsafe(header, 6);
+        const footer = header[3] === 4 && (u8(header, 5) & 0x10) !== 0 ? 10 : 0;
         return 10 + size + footer;
     }
     return 0;
@@ -48,27 +46,6 @@ export function compressedRange(
     return { start: audioStart, length: Math.min(audioBytes, length) };
 }
 
-function ascii(b: Uint8Array, o: number, n: number): string {
-    let s = "";
-    for (let i = 0; i < n; i++) s += String.fromCharCode(b[o + i]!);
-    return s;
-}
-
-function u32le(b: Uint8Array, o: number): number {
-    return (b[o]! | (b[o + 1]! << 8) | (b[o + 2]! << 16) | (b[o + 3]! << 24)) >>> 0;
-}
-
-function u16le(b: Uint8Array, o: number): number {
-    return b[o]! | (b[o + 1]! << 8);
-}
-
-function setU32le(b: Uint8Array, o: number, v: number) {
-    b[o] = v & 0xff;
-    b[o + 1] = (v >>> 8) & 0xff;
-    b[o + 2] = (v >>> 16) & 0xff;
-    b[o + 3] = (v >>> 24) & 0xff;
-}
-
 export type WavLayout = {
     headerEnd: number;
     dataSize: number;
@@ -85,10 +62,11 @@ export function parseWavHeader(header: Uint8Array): WavLayout | null {
     let blockAlign = 1;
     while (offset + 8 <= header.length) {
         const id = ascii(header, offset, 4);
-        const size = u32le(header, offset + 4);
+        const size = u32(header, offset + 4, true);
         if (id === "fmt ") {
-            byteRate = u32le(header, offset + 16);
-            blockAlign = u16le(header, offset + 20) || 1;
+            if (offset + 22 > header.length) return null; // fmt chunk cut off by the header read
+            byteRate = u32(header, offset + 16, true);
+            blockAlign = u16(header, offset + 20, true) || 1;
         } else if (id === "data") {
             return byteRate
                 ? { headerEnd: offset + 8, dataSize: size, byteRate, blockAlign }
@@ -104,8 +82,8 @@ export function wavFragment(header: Uint8Array, layout: WavLayout, pcm: Uint8Arr
     const out = new Uint8Array(layout.headerEnd + pcm.length);
     out.set(header.subarray(0, layout.headerEnd), 0);
     out.set(pcm, layout.headerEnd);
-    setU32le(out, 4, out.length - 8);
-    setU32le(out, layout.headerEnd - 4, pcm.length);
+    setU32(out, 4, out.length - 8, true);
+    setU32(out, layout.headerEnd - 4, pcm.length, true);
     return out;
 }
 
@@ -127,10 +105,7 @@ export function flacLayout(
     let streamInfo: Uint8Array | null = null;
     for (;;) {
         if (offset + 4 > header.length) return null;
-        const isLast = (header[offset]! & 0x80) !== 0;
-        const type = header[offset]! & 0x7f;
-        const length =
-            (header[offset + 1]! << 16) | (header[offset + 2]! << 8) | header[offset + 3]!;
+        const { isLast, type, length } = flacBlockHeader(header.subarray(offset, offset + 4));
         if (type === 0) {
             if (offset + 4 + length > header.length) return null;
             streamInfo = header.slice(offset, offset + 4 + length);
@@ -142,10 +117,20 @@ export function flacLayout(
     return streamInfo ? { streamInfo, audioStart: offset } : null;
 }
 
+/** A FLAC metadata block header: last-block flag, block type and body length. */
+export function flacBlockHeader(header: Uint8Array): {
+    isLast: boolean;
+    type: number;
+    length: number;
+} {
+    const first = u8(header, 0);
+    return { isLast: (first & 0x80) !== 0, type: first & 0x7f, length: u24(header, 1) };
+}
+
 function crc8(bytes: Uint8Array, from: number, to: number): number {
     let crc = 0;
-    for (let i = from; i < to; i++) {
-        crc ^= bytes[i]!;
+    for (const byte of bytes.subarray(from, to)) {
+        crc ^= byte;
         for (let bit = 0; bit < 8; bit++)
             crc = crc & 0x80 ? ((crc << 1) ^ 0x07) & 0xff : (crc << 1) & 0xff;
     }
@@ -173,17 +158,19 @@ function flacFrameNumber(
     audio: Uint8Array,
     at: number
 ): { number: number; variable: boolean } | null {
-    if (audio[at] !== 0xff || (audio[at + 1]! & 0xfe) !== 0xf8) return null;
-    const blockCode = audio[at + 2]! >> 4;
-    const rateCode = audio[at + 2]! & 0x0f;
-    if (blockCode === 0 || rateCode === 0x0f || audio[at + 3]! & 0x01) return null;
+    // Sync code, block size/rate byte, channel byte and at least one coded-number byte.
+    if (at + 4 >= audio.length) return null;
+    if (u8(audio, at) !== 0xff || (u8(audio, at + 1) & 0xfe) !== 0xf8) return null;
+    const blockCode = u8(audio, at + 2) >> 4;
+    const rateCode = u8(audio, at + 2) & 0x0f;
+    if (blockCode === 0 || rateCode === 0x0f || u8(audio, at + 3) & 0x01) return null;
     const coded = codedNumber(audio, at + 4);
     if (!coded) return null;
     let end = coded.end;
     if (blockCode === 6 || blockCode === 7) end += blockCode - 5;
     if (rateCode >= 12 && rateCode <= 14) end += rateCode === 12 ? 1 : 2;
     if (end >= audio.length || crc8(audio, at, end) !== audio[end]) return null;
-    return { number: coded.value, variable: (audio[at + 1]! & 0x01) === 1 };
+    return { number: coded.value, variable: (u8(audio, at + 1) & 0x01) === 1 };
 }
 
 /**
@@ -195,12 +182,12 @@ export function flacFragment(streamInfo: Uint8Array, audio: Uint8Array): Uint8Ar
     for (let at = audio.length - 2; at > 0; at--) {
         const frame = flacFrameNumber(audio, at);
         if (!frame) continue;
-        const maxBlockSize = (streamInfo[4 + 2]! << 8) | streamInfo[4 + 3]!;
+        const maxBlockSize = u16(streamInfo, 4 + 2);
         const samples = frame.variable ? frame.number : frame.number * maxBlockSize;
         const info = streamInfo.slice();
         // Total samples: the low 36 bits of bytes 13–17 of the STREAMINFO body.
-        info[4 + 13] = (info[4 + 13]! & 0xf0) | (Math.floor(samples / 2 ** 32) & 0x0f);
-        new DataView(info.buffer).setUint32(4 + 14, samples >>> 0);
+        info[4 + 13] = (u8(info, 4 + 13) & 0xf0) | (Math.floor(samples / 2 ** 32) & 0x0f);
+        setU32(info, 4 + 14, samples >>> 0);
         return concatBytes(FLAC_MAGIC, info, audio.subarray(0, at));
     }
     return concatBytes(FLAC_MAGIC, streamInfo, audio);

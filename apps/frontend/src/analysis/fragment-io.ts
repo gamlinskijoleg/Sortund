@@ -5,6 +5,7 @@ import {
     compressedRange,
     concatBytes,
     containerOf,
+    flacBlockHeader,
     flacFragment,
     mp3AudioStart,
     parseWavHeader,
@@ -71,9 +72,7 @@ export function readFlacLayout(file: File): { streamInfo: Uint8Array; audioStart
         for (;;) {
             const blockHeader = handle.readBytesSync(4);
             if (blockHeader.length < 4) return null;
-            const isLast = (blockHeader[0]! & 0x80) !== 0;
-            const type = blockHeader[0]! & 0x7f;
-            const length = (blockHeader[1]! << 16) | (blockHeader[2]! << 8) | blockHeader[3]!;
+            const { isLast, type, length } = flacBlockHeader(blockHeader);
             if (type === 0) {
                 const body = handle.readBytesSync(length);
                 if (body.length < length) return null;

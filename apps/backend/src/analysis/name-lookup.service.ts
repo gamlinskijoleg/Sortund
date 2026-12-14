@@ -48,17 +48,18 @@ export class NameLookupService {
                 row.source !== null ||
                 Date.now() - row.createdAt.getTime() < EMPTY_ANSWER_TTL_MS);
 
-        const missing = [...new Set(keys.filter((k) => !fresh(cached.get(k))))];
         // The first spelling of each name is the one sent to the catalogues.
         const byKey = new Map<string, NameLookupItem>();
-        items.forEach((item, i) => {
-            if (!byKey.has(keys[i]!)) byKey.set(keys[i]!, item);
-        });
+        for (const item of items) {
+            const key = lookupKey(item);
+            if (!byKey.has(key)) byKey.set(key, item);
+        }
+        const missing = [...byKey].filter(([k]) => !fresh(cached.get(k)));
         for (let i = 0; i < missing.length; i += WORKER_BATCH) {
             const batch = missing.slice(i, i + WORKER_BATCH);
-            const { results } = await this.worker.lookupNames(batch.map((k) => byKey.get(k)!));
+            const { results } = await this.worker.lookupNames(batch.map(([, item]) => item));
             const now = new Date();
-            const rows = batch.map((k, j) =>
+            const rows = batch.map(([k], j) =>
                 this.lookups.create({
                     lookupKey: k,
                     artist: results[j]?.artist?.slice(0, 300) ?? null,

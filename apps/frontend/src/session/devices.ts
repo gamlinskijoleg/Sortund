@@ -45,7 +45,7 @@ export function deviceModelLabel(brand: string | null, modelName: string | null)
     if (model.toLowerCase().includes(maker.toLowerCase())) return model;
     // Google phones are known by the model alone ("Pixel 8"), brand-prefixed names read worse.
     if (maker.toLowerCase() === "google") return model;
-    return `${maker[0]!.toUpperCase()}${maker.slice(1)} ${model}`;
+    return `${maker.charAt(0).toUpperCase()}${maker.slice(1)} ${model}`;
 }
 
 /** Headers sent with every request so the server can name this session in the device list. */

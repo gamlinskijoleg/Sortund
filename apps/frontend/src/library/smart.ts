@@ -70,8 +70,8 @@ export function matchesCondition(track: MusicTrack, c: SmartCondition): boolean 
 
     if (c.field === "year" || c.field === "bpm") {
         const v = numberValue(track, c.field);
-        const a = bound(c.value)!;
-        if (v == null) return false;
+        const a = bound(c.value); // defined: isConditionSet checked it
+        if (v == null || a === undefined) return false;
         switch (c.op) {
             case "is":
                 return v === a;

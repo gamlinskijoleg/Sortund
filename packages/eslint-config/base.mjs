@@ -48,10 +48,12 @@ export function config(tsconfigRootDir) {
                 ],
                 // NestJS modules are empty classes that carry a decorator.
                 "@typescript-eslint/no-extraneous-class": ["error", { allowWithDecorator: true }],
-                // tsconfig has noUncheckedIndexedAccess: byte and regex-group parsers (ID3, fragments, titles)
-                // index after a length check, and `!` there is the explicit, reviewed claim the flag asks for.
-                "@typescript-eslint/no-non-null-assertion": "off",
             },
+        },
+        // In tests a missing value fails the test anyway: `mock.calls[0]![0]` hides nothing.
+        {
+            files: ["**/test/**", "**/*.{test,spec}.ts"],
+            rules: { "@typescript-eslint/no-non-null-assertion": "off" },
         },
         // Plain JS (config files, Expo config plugins, the admin panel script) is outside every
         // tsconfig, so it gets the syntax rules only, as typescript-eslint recommends.

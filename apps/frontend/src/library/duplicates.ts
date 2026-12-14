@@ -15,8 +15,8 @@ export const SIGNATURE_PROBE = 64 * 1024;
 /** 32-bit FNV-1a with a configurable offset basis. */
 function fnv1a(bytes: Uint8Array, seed: number): number {
     let hash = seed >>> 0;
-    for (let i = 0; i < bytes.length; i++) {
-        hash ^= bytes[i]!;
+    for (const byte of bytes) {
+        hash ^= byte;
         hash = Math.imul(hash, 0x01000193) >>> 0;
     }
     return hash >>> 0;
@@ -50,7 +50,7 @@ export function folderOf(uri: string): string {
     const path = pathFromUri(uri);
     const dir = path.slice(0, Math.max(0, path.lastIndexOf("/")));
     const match = /^\/storage\/(?:emulated\/\d+|[^/]+)\/(.*)$/.exec(dir);
-    return match ? match[1]! : dir;
+    return match?.[1] ?? dir;
 }
 
 /**
@@ -89,10 +89,10 @@ export function findDuplicates(tracks: MusicTrack[]): {
     const hidden = new Set<string>();
     const groups: DuplicateGroup[] = [];
     for (const list of bySignature.values()) {
-        if (list.length < 2) continue;
-        const copies = [...list].sort(compareCopies);
-        groups.push({ primary: copies[0]!, copies });
-        for (const copy of copies.slice(1)) hidden.add(copy.assetId);
+        const [primary, ...others] = [...list].sort(compareCopies);
+        if (!primary || others.length === 0) continue;
+        groups.push({ primary, copies: [primary, ...others] });
+        for (const copy of others) hidden.add(copy.assetId);
     }
     groups.sort((x, y) => compareText(x.primary.title, y.primary.title));
 

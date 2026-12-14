@@ -60,24 +60,24 @@ export function rankSimilar(
     minScore = MIN_SIMILARITY
 ): { fingerprint: string; score: number }[] {
     return candidates
-        .filter((fp) => embeddings.has(fp))
-        .map((fp) => ({
-            fingerprint: fp,
-            score: Math.round(cosineSimilarity(target, embeddings.get(fp)!) * 1000) / 1000,
-        }))
+        .flatMap((fp) => {
+            const embedding = embeddings.get(fp);
+            if (!embedding) return [];
+            const score = Math.round(cosineSimilarity(target, embedding) * 1000) / 1000;
+            return [{ fingerprint: fp, score }];
+        })
         .filter((r) => r.score >= minScore)
         .sort((a, b) => b.score - a.score)
         .slice(0, limit);
 }
 
 export function cosineSimilarity(a: number[], b: number[]): number {
-    const n = Math.min(a.length, b.length);
     let dot = 0;
     let na = 0;
     let nb = 0;
-    for (let i = 0; i < n; i++) {
-        const x = a[i]!;
-        const y = b[i]!;
+    for (const [i, x] of a.entries()) {
+        const y = b[i];
+        if (y === undefined) break; // the shorter vector sets the length
         dot += x * y;
         na += x * x;
         nb += y * y;

@@ -58,6 +58,10 @@ describe("cosineSimilarity", () => {
     it("handles zero vectors", () => {
         expect(cosineSimilarity([0, 0], [1, 1])).toBe(0);
     });
+    it("compares vectors of different lengths over the shorter one", () => {
+        expect(cosineSimilarity([1, 0, 5], [1, 0])).toBeCloseTo(1);
+        expect(cosineSimilarity([1, 0], [1, 0, 5])).toBeCloseTo(1);
+    });
 });
 
 describe("rankSimilar", () => {
