@@ -23,6 +23,7 @@ import { FeedbackHost } from "../components/ui/feedback-host";
 import { useUpdateStore } from "../updates/updater";
 import { useUiStore } from "../store/useUiStore";
 import { useAppTheme, useResolvedScheme } from "../theme/app-theme";
+import { cleanupCache } from "@/utils/file-utils";
 import { log } from "@/utils/logger";
 
 setOptions({ duration: 1000, fade: true });
@@ -58,6 +59,7 @@ export default function RootLayout() {
         usePlaylistStore.getState().load();
         // Covers of playlists deleted here or by sync since the last start.
         deleteUnusedCovers(usePlaylistStore.getState().playlists.map((p) => p.coverUri));
+        cleanupCache();
         void useAuthStore.getState().restore();
         // Release builds look for a newer APK on GitHub a few seconds after start.
         const updateTimer = __DEV__

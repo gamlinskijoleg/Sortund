@@ -40,3 +40,20 @@ export function deleteUnusedArtwork(usedUris: (string | undefined)[]) {
         log.warn("Failed to clean up track artwork", error);
     }
 }
+
+const EPHEMERAL_CACHE_DIRS = ["fragments", "tagged", "updates", "playlists"] as const;
+
+/**
+ * Removes temporary cache directories left behind by previous runs (interrupted uploads,
+ * installed APK updates, exported playlists, tagged copies).
+ */
+export function cleanupCache() {
+    for (const name of EPHEMERAL_CACHE_DIRS) {
+        try {
+            const dir = new Directory(Paths.cache, name);
+            if (dir.exists) dir.delete();
+        } catch (error) {
+            log.warn(`Failed to clean cache directory ${name}`, error);
+        }
+    }
+}

@@ -84,21 +84,25 @@ export async function writeTagsToFile(track: MusicTrack): Promise<WriteTagsOutco
         // Not ours to change directly; see below.
     }
 
-    const temp = cacheFile(fileName(track));
-    await temp.write(tagged);
-
     const mediaWrite = getMediaWrite();
     if (mediaWrite) {
         const access = await ensureWriteAccess(track);
         if (access === "denied") return { kind: "denied" };
-        await mediaWrite.writeFromFile(track.assetId, temp.uri);
+        const temp = cacheFile(fileName(track));
         try {
-            temp.delete();
-        } catch {
-            // The cache is cleaned by the system anyway.
+            await temp.write(tagged);
+            await mediaWrite.writeFromFile(track.assetId, temp.uri);
+            return { kind: "written" };
+        } finally {
+            try {
+                temp.delete();
+            } catch {
+                // The cache is cleaned by the system anyway.
+            }
         }
-        return { kind: "written" };
     }
+    const temp = cacheFile(fileName(track));
+    await temp.write(tagged);
     return { kind: "copy", uri: temp.uri };
 }
 

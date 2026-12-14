@@ -122,7 +122,7 @@ describe("writeTagsToFile", () => {
         expect(mockFs.files.has("file:///data/app/cache/tagged/My Song.mp3")).toBe(false);
     });
 
-    it("leaves the file alone when the user refuses", async () => {
+    it("leaves the file alone and skips the cache when the user refuses", async () => {
         mockFs.readOnly.add(URI);
         mockMediaWriteAvailable = true;
         mockMediaWrite.requestWriteAccess.mockResolvedValue(false);
@@ -130,6 +130,16 @@ describe("writeTagsToFile", () => {
         expect(await writeTagsToFile(track())).toEqual({ kind: "denied" });
         expect(mockMediaWrite.writeFromFile).not.toHaveBeenCalled();
         expect(mockFs.files.get(URI)).toBe(AUDIO);
+        expect(mockFs.files.has("file:///data/app/cache/tagged/My Song.mp3")).toBe(false);
+    });
+
+    it("removes the temporary cache file if MediaStore write fails", async () => {
+        mockFs.readOnly.add(URI);
+        mockMediaWriteAvailable = true;
+        mockMediaWrite.writeFromFile.mockRejectedValueOnce(new Error("disk full"));
+
+        await expect(writeTagsToFile(track())).rejects.toThrow("disk full");
+        expect(mockFs.files.has("file:///data/app/cache/tagged/My Song.mp3")).toBe(false);
     });
 
     it("creates a tagged copy in the cache when the file may not be changed", async () => {

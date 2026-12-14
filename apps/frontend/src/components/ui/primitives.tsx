@@ -816,6 +816,7 @@ export function Cover({
                     source={{ uri }}
                     style={StyleSheet.absoluteFill}
                     contentFit="cover"
+                    cachePolicy={uri.startsWith("file://") ? "memory" : "memory-disk"}
                     transition={150}
                 />
             ) : (
