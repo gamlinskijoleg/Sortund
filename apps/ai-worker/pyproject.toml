@@ -5,7 +5,7 @@ description = "AI Worker"
 readme = "README.md"
 requires-python = ">=3.11.9,<3.12"
 dependencies = [
-    "fastapi>=0.166.0",
+    "fastapi>=0.167.0",
     "uvicorn>=0.56.0",
     "python-multipart>=0.0.34",
     "python-dotenv>=1.2.4",
@@ -23,7 +23,7 @@ dependencies = [
     "aiohttp>=3.9",
     "tokenizers>=0.23.3",
     "av>=18.1.1",
-    "scikit-learn>=1.9.0",
+    "scikit-learn>=1.9.1",
 ]
 
 [dependency-groups]
@@ -34,7 +34,7 @@ dev = [
     "pytest-cov>=4.1.0",
     "pytest-mock>=3.17.0",
     "httpx>=0.29.0",
-    "ruff>=0.17.6",
+    "ruff>=0.17.7",
 ]
 
 [tool.black]
