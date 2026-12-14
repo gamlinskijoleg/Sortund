@@ -193,7 +193,7 @@ export default function TrackEditScreen() {
     const dirty =
         !!track &&
         (title !== track.title ||
-            artist !== (track.artist ?? "") ||
+            artist !== track.artist ||
             album !== (track.album ?? "") ||
             year !== String(trackYear(track) ?? "") ||
             genre !== (track.genre ?? "") ||

@@ -308,7 +308,7 @@ export default function AiAnalyzeScreen() {
                 }
             />
 
-            {showUsage && usage && (
+            {showUsage && (
                 <View style={[styles.usage, { backgroundColor: theme.surface }]}>
                     <View style={styles.usageHead}>
                         <Text style={{ color: theme.textMuted, fontSize: 14, flex: 1 }}>

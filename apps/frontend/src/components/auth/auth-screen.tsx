@@ -80,10 +80,17 @@ export default function AuthScreen({ mode }: { mode: "login" | "register" }) {
         setError(null);
         if (isRegister) {
             const invalid = validateCredentials(email, password);
-            if (invalid) return setError(t(AUTH_ERROR_KEYS[invalid]));
-            if (password !== repeat) return setError(t("auth.passwordsMismatch"));
+            if (invalid) {
+                setError(t(AUTH_ERROR_KEYS[invalid]));
+                return;
+            }
+            if (password !== repeat) {
+                setError(t("auth.passwordsMismatch"));
+                return;
+            }
         } else if (!email.trim() || !password) {
-            return setError(t("auth.fillFields"));
+            setError(t("auth.fillFields"));
+            return;
         }
         busyRef.current = true;
         setBusy(true);

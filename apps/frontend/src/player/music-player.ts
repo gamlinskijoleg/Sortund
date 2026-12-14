@@ -93,7 +93,7 @@ function reportPlaybackState(status: AudioStatus) {
         }
     }
     reported = { state, position: status.currentTime, rate: status.playbackRate, at: now };
-    updatePlaybackState(state, status.currentTime, status.playbackRate).catch((error) => {
+    updatePlaybackState(state, status.currentTime, status.playbackRate).catch((error: unknown) => {
         log.warn("Player: failed to update the notification state", error);
     });
 }
@@ -135,7 +135,7 @@ function notificationMetadata(track: MusicTrack, elapsedTime: number): MediaMeta
 }
 
 function sendMetadata(track: MusicTrack, elapsedTime: number) {
-    updateMetadata(notificationMetadata(track, elapsedTime)).catch((error) => {
+    updateMetadata(notificationMetadata(track, elapsedTime)).catch((error: unknown) => {
         log.warn("Player: failed to update the notification metadata", error);
     });
 }
@@ -174,12 +174,12 @@ function onStatus(player: AudioPlayer, status: AudioStatus) {
         player
             .seekTo(0)
             .then(() => player.play())
-            .catch((error) => log.warn("Player: replay failed", error));
+            .catch((error: unknown) => log.warn("Player: replay failed", error));
     } else if (action === "stop") {
         // A finished player ignores play() until it seeks, so rewind now: Play in the app,
         // the notification or on a headset then starts the last track again.
         player.pause();
-        player.seekTo(0).catch((error) => log.warn("Player: rewind failed", error));
+        player.seekTo(0).catch((error: unknown) => log.warn("Player: rewind failed", error));
     }
 }
 
@@ -204,7 +204,9 @@ function onMediaCommand(event: MediaControlEvent) {
             const data: unknown = event.data;
             const position = isRecord(data) ? data.position : undefined;
             if (player && typeof position === "number") {
-                player.seekTo(position).catch((error) => log.warn("Player: seek failed", error));
+                player
+                    .seekTo(position)
+                    .catch((error: unknown) => log.warn("Player: seek failed", error));
             }
             break;
         }

@@ -14,7 +14,7 @@ export function translate(
     key: TranslationKey,
     params?: Record<string, string | number>
 ): string {
-    let text = dictionaries[language][key] ?? en[key] ?? key;
+    let text = dictionaries[language][key];
     if (params) {
         text = applyPlurals(language, text, params);
         for (const [name, value] of Object.entries(params)) {

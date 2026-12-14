@@ -119,6 +119,10 @@ jobs:
             - name: Lint
               run: pnpm lint
 
+            # ESLint does not run Prettier; formatting of every file type is checked here.
+            - name: Check formatting
+              run: pnpm exec prettier --check .
+
             - name: Check Python formatting
               working-directory: apps/ai-worker
               run: uv run black --check .

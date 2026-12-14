@@ -53,7 +53,7 @@ export function buildItem(track: MusicTrack): SyncItem | null {
     const edits: ItemData["edits"] = {};
     for (const field of track.userEdited ?? []) {
         const value = track[field];
-        edits[field] = value !== undefined && value !== null && value !== "" ? value : null;
+        edits[field] = value !== undefined && value !== "" ? value : null;
     }
     const data: ItemData = {
         edits,

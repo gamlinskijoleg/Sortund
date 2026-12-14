@@ -1,5 +1,7 @@
 import type { MusicTrack } from "../../src/data/types";
 import { readId3Text } from "../../src/library/id3";
+import { ensureWriteAccess, shareTaggedCopy, writeTagsToFile } from "../../src/library/tag-writer";
+import { shareAsync } from "expo-sharing";
 
 const mockFs = {
     files: new Map<string, Uint8Array>(),
@@ -62,11 +64,6 @@ let mockMediaWriteAvailable = false;
 jest.mock("../../src/library/media-write", () => ({
     getMediaWrite: () => (mockMediaWriteAvailable ? mockMediaWrite : null),
 }));
-
-// eslint-disable-next-line import/first
-import { ensureWriteAccess, shareTaggedCopy, writeTagsToFile } from "../../src/library/tag-writer";
-// eslint-disable-next-line import/first
-import { shareAsync } from "expo-sharing";
 
 const AUDIO = new Uint8Array([0xff, 0xfb, 0x90, 0x00, 1, 2, 3]);
 const URI = "file:///storage/emulated/0/Music/My%20Song.mp3";

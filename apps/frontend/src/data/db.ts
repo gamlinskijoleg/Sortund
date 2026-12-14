@@ -506,7 +506,10 @@ export function updateTrack(assetId: string, changes: TrackChanges) {
         );
     }
 
-    const entries = Object.entries(next).filter(([k]) => k !== "assetId" && TRACK_COLUMNS.has(k));
+    // `unknown`, not the field types: a change set may carry `undefined`, which Object.entries hides.
+    const entries: [string, unknown][] = Object.entries(next).filter(
+        ([k]) => k !== "assetId" && TRACK_COLUMNS.has(k)
+    );
     if (entries.length === 0) return;
     const sets: string[] = [];
     const values: SQLiteBindValue[] = [];
@@ -514,7 +517,7 @@ export function updateTrack(assetId: string, changes: TrackChanges) {
         sets.push(`${key} = ?`);
         if (value === undefined || value === null) values.push(null);
         else if (JSON_COLUMNS.has(key)) values.push(JSON.stringify(value));
-        else if (BOOL_COLUMNS.has(key)) values.push(value ? 1 : 0);
+        else if (BOOL_COLUMNS.has(key)) values.push(value === true ? 1 : 0);
         else if (key === "rating" && typeof value === "number") values.push(String(value));
         else if (typeof value === "string" || typeof value === "number") values.push(value);
         else values.push(JSON.stringify(value));

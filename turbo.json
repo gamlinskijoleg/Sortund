@@ -16,7 +16,7 @@
         "dev": {
             "cache": false,
             "persistent": true,
-            "env": ["ANDROID_HOME", "PORT", "ADMIN_PORT"]
+            "env": ["ANDROID_HOME", "PORT", "ADMIN_PORT", "DATABASE_URL"]
         },
         "format": {
             "inputs": ["**/*.py", "pyproject.toml"],

@@ -388,7 +388,7 @@ export function rescanLibrary(full: boolean): Promise<void> {
         onFileProgress: (done, total) => setProgress({ done, total }),
     })
         .then(() => undefined)
-        .catch((error) => log.error("Full rescan failed:", error))
+        .catch((error: unknown) => log.error("Full rescan failed:", error))
         .finally(() => {
             setProgress(null);
             refreshLibrary();

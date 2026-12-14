@@ -177,7 +177,7 @@ def train_model(
 ) -> tuple[GenreModel, dict]:
     """Trains a new version on the base train split plus optional user corrections."""
     # sklearn takes ~1 s to import and is needed only for training, not for inference.
-    from sklearn.linear_model import LogisticRegression  # noqa: PLC0415
+    from sklearn.linear_model import LogisticRegression
 
     train_idx, test_idx = split_indices(base.labels)
     labels_arr = np.asarray(base.labels)

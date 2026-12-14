@@ -1,3 +1,5 @@
+import { computeContentHash } from "../../src/data/file-signature";
+
 // Node APIs without @types/node in the app's tsconfig (see test/data/fake-sqlite.ts).
 declare const __dirname: string;
 const { readFileSync } = jest.requireActual<{ readFileSync: (path: string) => Uint8Array }>("fs");
@@ -29,9 +31,6 @@ jest.mock("expo-file-system", () => ({
     }),
 }));
 jest.mock("@/utils/logger", () => ({ log: { warn: jest.fn() } }));
-
-// eslint-disable-next-line import/first
-import { computeContentHash } from "../../src/data/file-signature";
 
 const audio = (seed: number, length = 200_000) =>
     Uint8Array.from({ length }, (_, i) => (i * 31 + seed) % 251);

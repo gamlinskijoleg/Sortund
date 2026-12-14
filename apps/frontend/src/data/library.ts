@@ -133,7 +133,7 @@ export function applyAnalysisResult(
     const keep = <T>(field: EditableField, current: T, next: T | null | undefined): T =>
         edited.has(field) ? current : (next ?? current);
 
-    const tagDetails: TagDetail[] = (result.tags ?? []).map((t) => ({
+    const tagDetails: TagDetail[] = result.tags.map((t) => ({
         label: t.label,
         category: isOneOf(CATEGORIES, t.category) ? t.category : "style",
         confidence: t.confidence,
@@ -156,8 +156,8 @@ export function applyAnalysisResult(
         bpm: result.bpm ?? undefined,
         musicalKey: result.key ?? undefined,
         language: result.language ?? undefined,
-        themes: (result.themes ?? []).map((t) => t.label),
-        instruments: (result.instruments ?? []).map((i) => i.label),
+        themes: result.themes.map((t) => t.label),
+        instruments: result.instruments.map((i) => i.label),
         vocal: result.vocal ?? undefined,
         lyrics: result.lyrics ?? undefined,
         lyricsSource: result.lyrics_source ?? undefined,

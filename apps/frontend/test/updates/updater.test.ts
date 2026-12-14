@@ -1,3 +1,5 @@
+import { useUpdateStore } from "../../src/updates/updater";
+
 const mockInstalled: { code: string | null } = { code: "150" };
 const mockDownload = jest.fn<Promise<{ contentUri: string } | null>, []>();
 const mockStartActivity = jest.fn<Promise<void>, unknown[]>();
@@ -25,9 +27,6 @@ jest.mock("expo-intent-launcher", () => ({
 }));
 jest.mock("react-native", () => ({ Platform: { OS: "android" } }));
 jest.mock("@/utils/logger", () => ({ log: { warn: jest.fn() } }));
-
-// eslint-disable-next-line import/first
-import { useUpdateStore } from "../../src/updates/updater";
 
 function githubAnswer(versionCode: number) {
     return {

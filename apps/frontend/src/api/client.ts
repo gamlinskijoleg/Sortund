@@ -58,24 +58,26 @@ export function setSessionExpiredHandler(handler: () => void) {
     onSessionExpired = handler;
 }
 
+async function readStoredTokens() {
+    try {
+        const [access, refresh] = await Promise.all([
+            SecureStore.getItemAsync(ACCESS_KEY),
+            SecureStore.getItemAsync(REFRESH_KEY),
+        ]);
+        // Tokens saved meanwhile (sign-in during start-up) are newer than the stored ones.
+        if (!tokensLoaded) {
+            accessToken = access;
+            refreshToken = refresh;
+            tokensLoaded = true;
+        }
+    } finally {
+        loadingTokens = null;
+    }
+}
+
 export async function loadTokens(): Promise<boolean> {
     if (!tokensLoaded) {
-        loadingTokens ??= (async () => {
-            try {
-                const [access, refresh] = await Promise.all([
-                    SecureStore.getItemAsync(ACCESS_KEY),
-                    SecureStore.getItemAsync(REFRESH_KEY),
-                ]);
-                // Tokens saved meanwhile (sign-in during start-up) are newer than the stored ones.
-                if (!tokensLoaded) {
-                    accessToken = access;
-                    refreshToken = refresh;
-                    tokensLoaded = true;
-                }
-            } finally {
-                loadingTokens = null;
-            }
-        })();
+        loadingTokens ??= readStoredTokens();
         await loadingTokens;
     }
     return !!refreshToken;

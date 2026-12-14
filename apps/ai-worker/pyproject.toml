@@ -66,6 +66,7 @@ ignore = [
     "RUF002",
     "RUF003",
     "TC",      # FastAPI/pydantic read annotations at runtime; TYPE_CHECKING-only imports break them
+    "S603",    # flags every subprocess call without shell=True; S602/S604/S605/S607 still catch the risky ones
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -85,6 +86,11 @@ ignore = [
     "T201",    # CLI scripts print to the console
     "INP001",  # scripts are run directly, not imported
 ]
+
+[tool.ruff.lint.flake8-tidy-imports]
+# Heavy libraries are imported where they are used (TID253), which also exempts them from PLC0415:
+# sklearn is needed only for training, faster-whisper (CTranslate2) only on the first transcription.
+banned-module-level-imports = ["sklearn", "faster_whisper"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app"]

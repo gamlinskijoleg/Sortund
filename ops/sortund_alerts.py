@@ -108,7 +108,7 @@ def new_error_lines(state: dict) -> list[str]:
     if cursor:
         try:
             # Fixed arguments plus the cursor journalctl itself returned.
-            out = subprocess.run(  # noqa: S603
+            out = subprocess.run(
                 [*base_args, f"--after-cursor={cursor}", *filters],
                 capture_output=True,
                 text=True,
@@ -117,14 +117,14 @@ def new_error_lines(state: dict) -> list[str]:
         except subprocess.CalledProcessError:
             # Cursor was evicted by journal rotation or corrupted: recover automatically.
             state.pop("cursor", None)
-            out = subprocess.run(  # noqa: S603
+            out = subprocess.run(
                 [*base_args, "--since=-10min", *filters],
                 capture_output=True,
                 text=True,
                 check=True,
             ).stdout
     else:
-        out = subprocess.run(  # noqa: S603
+        out = subprocess.run(
             [*base_args, f"--since={state['since']}", *filters],
             capture_output=True,
             text=True,
@@ -148,7 +148,7 @@ def container_problems(state: dict) -> list[str]:
     known = state.setdefault("containers", {})
     docker = tool("docker")
     for name in CONTAINERS:
-        result = subprocess.run(  # noqa: S603 — fixed arguments, container names are constants
+        result = subprocess.run(
             [
                 docker,
                 "inspect",

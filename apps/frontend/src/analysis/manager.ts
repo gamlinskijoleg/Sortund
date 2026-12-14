@@ -138,15 +138,16 @@ export async function analyzeTracks(tracks: MusicTrack[], options: { force?: boo
     reloadTracks(batch);
 
     const notSent = [...batch];
-    let stoppedBy: StopReason | "signedOut" | null = null;
+    // A holder, not a `let`: TypeScript would keep the `null` narrowing past the awaited uploads.
+    const stop: { by: StopReason | "signedOut" | null } = { by: null };
     const uploadUntilStopped = async () => {
-        while (!stoppedBy) {
+        while (!stop.by) {
             const track = notSent.shift();
             if (!track) return;
             const outcome = await uploadOne(track, !!options.force);
             awaitingUpload.delete(track.assetId);
             if (outcome !== "ok" && outcome !== "failed") {
-                stoppedBy ??= outcome;
+                stop.by ??= outcome;
                 restorePreviousStatus([track]);
             }
             reloadTracks([track]);
@@ -157,7 +158,7 @@ export async function analyzeTracks(tracks: MusicTrack[], options: { force?: boo
     for (const t of notSent) awaitingUpload.delete(t.assetId);
     restorePreviousStatus(notSent);
     reloadTracks(notSent);
-    if (stoppedBy !== "signedOut") useAnalysisStore.setState({ stopReason: stoppedBy });
+    if (stop.by !== "signedOut") useAnalysisStore.setState({ stopReason: stop.by });
     void useAnalysisStore.getState().refreshUsage();
     startPolling();
 }

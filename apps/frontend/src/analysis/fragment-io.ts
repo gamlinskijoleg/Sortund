@@ -101,7 +101,7 @@ export type Fragment = { uri: string; filename: string; cleanup: () => void };
 export async function createFragment(track: MusicTrack): Promise<Fragment> {
     const file = new File(track.sourceUri);
     if (!file.exists) throw new FragmentError("missing");
-    const size = file.size ?? 0;
+    const size = file.size;
     const filename =
         track.filename ?? decodeURIComponent(track.sourceUri.split("/").pop() ?? "track.mp3");
     const container = containerOf(filename);

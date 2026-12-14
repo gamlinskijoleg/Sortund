@@ -84,8 +84,11 @@ pnpm check-types && pnpm lint && pnpm test
 
 Formatting and lint rules are shared: ESLint, Jest and Prettier configs live in `packages/*`
 (`@repo/prettier-config` is referenced from the root `package.json`, the Prettier version comes from the
-pnpm catalog), Python uses ruff and Black pinned in `apps/ai-worker/pyproject.toml`. The pre-commit hook
-(`lint-staged.config.mjs`) formats staged files with the same versions as CI.
+pnpm catalog), Python uses ruff and Black pinned in `apps/ai-worker/pyproject.toml`. ESLint
+(`@repo/eslint-config`: typescript-eslint `strictTypeChecked`) runs in each app with its own
+`eslint.config.mjs`, and a root config covers the root files and `packages/*`; it does not format,
+Prettier does (`prettier --check .` in CI). The pre-commit hook (`lint-staged.config.mjs`) runs ESLint,
+Prettier, ruff and Black on staged files with the same versions as CI.
 
 Environment examples: `apps/backend/.env.example`, `apps/ai-worker/.env.example`,
 `apps/frontend/.env.example` (`EXPO_PUBLIC_API_URL` must point to the backend).
@@ -105,12 +108,12 @@ Admin access: list the e-mail in `ADMIN_EMAILS` of the backend, register in the 
 One workflow, `.github/workflows/pipeline.yml`, runs on every push to `main` (and on pull requests,
 where it only runs the checks):
 
-| Job                                  | Runs when                                                    | Result                                                                                                        |
-| ------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `ci`                                 | always                                                       | lint (ESLint, ruff), `black --check`, type-check, tests (Jest, Vitest, pytest), backend e2e, dependency audit |
-| `android-build` -> `android-release` | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | Signed release APK published on the **Releases** page (`android-v1.0.<code>`), size report                    |
-| `backend-build` -> `backend-deploy`  | `apps/backend/**`, `packages/**`, backend deps in lockfile   | Image `sortund-backend:<sha>` -> restarted on the server, health-checked, rolled back on failure              |
-| `worker-build` -> `worker-deploy`    | `apps/ai-worker/**`                                          | Image `ai-worker:<sha>` -> restarted on the server, health-checked, rolled back on failure                    |
+| Job                                  | Runs when                                                    | Result                                                                                                                            |
+| ------------------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `ci`                                 | always                                                       | lint (ESLint, ruff), `prettier --check`, `black --check`, type-check, tests (Jest, Vitest, pytest), backend e2e, dependency audit |
+| `android-build` -> `android-release` | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | Signed release APK published on the **Releases** page (`android-v1.0.<code>`), size report                                        |
+| `backend-build` -> `backend-deploy`  | `apps/backend/**`, `packages/**`, backend deps in lockfile   | Image `sortund-backend:<sha>` -> restarted on the server, health-checked, rolled back on failure                                  |
+| `worker-build` -> `worker-deploy`    | `apps/ai-worker/**`                                          | Image `ai-worker:<sha>` -> restarted on the server, health-checked, rolled back on failure                                        |
 
 `.github/scripts/detect-changes.py` decides what changed; for `pnpm-lock.yaml` it compares the
 per-app `importers` blocks, so a backend-only dependency change does not ship a new APK. Builds run in

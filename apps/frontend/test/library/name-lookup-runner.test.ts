@@ -1,5 +1,6 @@
 import type { PendingNameLookup } from "../../src/data/db";
 import type { MusicTrack } from "../../src/data/types";
+import { runNameLookups } from "../../src/library/name-lookup-runner";
 
 let mockSignedIn = true;
 let mockPending: PendingNameLookup[] = [];
@@ -9,7 +10,7 @@ const mockUpdate = jest.fn((assetId: string, changes: Partial<MusicTrack>) => {
     if ("nameLookup" in changes) mockPending = mockPending.filter((p) => p.assetId !== assetId);
 });
 const mockNames = jest.fn<Promise<unknown>, [unknown[]]>();
-const mockRefresh = jest.fn<void, [string[]]>();
+const mockRefresh = jest.fn<undefined, [string[]]>();
 
 jest.mock("../../src/api/client", () => ({ hasSession: () => mockSignedIn }));
 jest.mock("../../src/api/endpoints", () => ({
@@ -25,9 +26,6 @@ jest.mock("../../src/store/useLibraryStore", () => ({
     useLibraryStore: { getState: () => ({ allTracks: [...mockTracks.values()] }) },
 }));
 jest.mock("@/utils/logger", () => ({ log: { warn: jest.fn() } }));
-
-// eslint-disable-next-line import/first
-import { runNameLookups } from "../../src/library/name-lookup-runner";
 
 function waiting(assetId: string, query: string, track: Partial<MusicTrack> = {}) {
     mockTracks.set(assetId, {

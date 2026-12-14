@@ -28,7 +28,7 @@ export function UpdateSheet() {
                     </Text>
                 )}
 
-                {hasUpdate && release && (
+                {hasUpdate && (
                     <>
                         <Text style={{ color: theme.textMuted, fontSize: 14 }}>
                             {t("update.meta", {

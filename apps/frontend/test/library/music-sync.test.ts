@@ -1,5 +1,5 @@
-/* eslint-disable @typescript-eslint/require-await -- mocks emulate async native APIs */
 import type { MusicTrack } from "../../src/data/types";
+import { startLibrarySync, syncMusicLibrary } from "../../src/data/music";
 
 // ── expo-media-library mock: albums hold assets; inspection/queries can be made to fail ───────────
 
@@ -27,17 +27,17 @@ jest.mock("expo-media-library", () => {
         constructor(id: string) {
             this.id = id;
         }
-        async getUri() {
+        getUri() {
             mockMedia.nativeCalls += 1;
-            return mockAssetById(this.id).uri;
+            return Promise.try(() => mockAssetById(this.id).uri);
         }
-        async getFilename() {
+        getFilename() {
             mockMedia.nativeCalls += 1;
-            return mockAssetById(this.id).filename;
+            return Promise.try(() => mockAssetById(this.id).filename);
         }
-        async getModificationTime() {
+        getModificationTime() {
             mockMedia.nativeCalls += 1;
-            return mockAssetById(this.id).modificationTime;
+            return Promise.try(() => mockAssetById(this.id).modificationTime);
         }
     }
     class Query {
@@ -61,37 +61,39 @@ jest.mock("expo-media-library", () => {
             if (this.max !== 1 && album.failListing) throw new Error("transient failure");
             return album.assets.slice(0, this.max);
         }
-        async exe() {
+        exe() {
             mockMedia.nativeCalls += 1;
-            return this.rows().map((a) => new Asset(a.id));
+            return Promise.try(() => this.rows().map((a) => new Asset(a.id)));
         }
-        async exeForMetadata() {
+        exeForMetadata() {
             mockMedia.nativeCalls += 1;
-            return this.rows().map((a) => ({
-                id: a.id,
-                filename: a.filename,
-                modificationTime: a.modificationTime,
-            }));
+            return Promise.try(() =>
+                this.rows().map((a) => ({
+                    id: a.id,
+                    filename: a.filename,
+                    modificationTime: a.modificationTime,
+                }))
+            );
         }
     }
     return {
-        Album: { getAll: jest.fn(async () => mockMedia.albums) },
+        Album: { getAll: jest.fn(() => Promise.resolve(mockMedia.albums)) },
         Asset,
         Query,
         AssetField: { MEDIA_TYPE: "mediaType" },
         MediaType: { AUDIO: "audio" },
-        requestPermissionsAsync: jest.fn(async () => ({ granted: true })),
+        requestPermissionsAsync: jest.fn(() => Promise.resolve({ granted: true })),
     };
 });
 
 jest.mock("react-native-audio-metadata", () => ({
-    getMetadata: jest.fn(async () => ({ title: "T", artist: "A", duration: 100 })),
-    getArtwork: jest.fn(async () => null),
+    getMetadata: jest.fn(() => Promise.resolve({ title: "T", artist: "A", duration: 100 })),
+    getArtwork: jest.fn(() => Promise.resolve(null)),
 }));
 
 const mockDb = {
-    deleteTracksByIdAsync: jest.fn(async (_ids: string[]) => undefined),
-    upsertScannedTracksAsync: jest.fn(async (_tracks: MusicTrack[]) => undefined),
+    deleteTracksByIdAsync: jest.fn((_ids: string[]) => Promise.resolve()),
+    upsertScannedTracksAsync: jest.fn((_tracks: MusicTrack[]) => Promise.resolve()),
     getCachedTracks: jest.fn((): MusicTrack[] => []),
 };
 jest.mock("../../src/data/db", () => ({
@@ -112,9 +114,6 @@ jest.mock("@/utils/file-utils", () => ({
 jest.mock("@/utils/logger", () => ({
     log: { debug: jest.fn(), warn: jest.fn(), error: jest.fn(), info: jest.fn() },
 }));
-
-// eslint-disable-next-line import/first
-import { startLibrarySync, syncMusicLibrary } from "../../src/data/music";
 
 const mockAudioMetadata = jest.requireMock<{
     getMetadata: jest.Mock<Promise<Record<string, unknown>>, [string]>;

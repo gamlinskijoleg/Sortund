@@ -41,9 +41,7 @@ IMPORTERS = {
 
 def git(*args: str) -> str:
     exe = shutil.which("git") or "git"
-    return subprocess.run(  # noqa: S603 - git with arguments built in this file
-        [exe, *args], check=True, capture_output=True, text=True
-    ).stdout
+    return subprocess.run([exe, *args], check=True, capture_output=True, text=True).stdout
 
 
 def lockfile_at(sha: str) -> str:

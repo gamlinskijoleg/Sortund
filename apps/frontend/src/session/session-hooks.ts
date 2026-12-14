@@ -18,7 +18,7 @@ export function registerSessionHooks() {
         void registerForPushNotifications({ askPermission: false });
         startPolling();
         void useAnalysisStore.getState().refreshUsage();
-        syncNow().catch((error) => log.warn("Initial sync failed", error));
+        syncNow().catch((error: unknown) => log.warn("Initial sync failed", error));
         void runNameLookups();
     });
     onSignedOut(() => {
@@ -30,6 +30,6 @@ export function registerSessionHooks() {
         // Messy file names found by the scan are checked online in the background.
         void runNameLookups();
         if (!hasSession() || !hasPendingSyncData()) return;
-        syncNow().catch((error) => log.warn("Sync after library scan failed", error));
+        syncNow().catch((error: unknown) => log.warn("Sync after library scan failed", error));
     });
 }

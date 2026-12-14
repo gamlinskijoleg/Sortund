@@ -5,6 +5,7 @@
  */
 import type { SyncItem, SyncPlaylist } from "../../src/api/endpoints";
 import type { MusicTrack, Playlist } from "../../src/data/types";
+import { hasPendingSyncData, resetSyncState, syncNow, useLastSyncStore } from "../../src/sync/sync";
 
 type Device = { tracks: MusicTrack[]; playlists: Playlist[]; kv: Map<string, string> };
 const newDevice = (): Device => ({ tracks: [], playlists: [], kv: new Map() });
@@ -90,9 +91,6 @@ jest.mock("../../src/data/music", () => ({ refreshLibrary: jest.fn() }));
 jest.mock("../../src/store/usePlaylistStore", () => ({
     usePlaylistStore: { getState: () => ({ load: jest.fn() }) },
 }));
-
-// eslint-disable-next-line import/first
-import { hasPendingSyncData, resetSyncState, syncNow, useLastSyncStore } from "../../src/sync/sync";
 
 let clock = 0;
 let A: Device;

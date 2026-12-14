@@ -64,7 +64,7 @@ def permissions(apk: Path) -> list[str]:
     tool = aapt2()
     if tool is None:
         return ["(aapt2 not found)"]
-    out = subprocess.run(  # noqa: S603 - fixed argument list, the APK path comes from the workflow
+    out = subprocess.run(
         [tool, "dump", "permissions", str(apk)], capture_output=True, text=True, timeout=TIMEOUT_S, check=False
     ).stdout
     found = re.findall(r"uses-permission(?:-sdk-23)?: name='([^']+)'(?: maxSdkVersion='(\d+)')?", out)

@@ -218,7 +218,10 @@ export class AnalysisService {
             finishedAt: null,
             notified: false,
         });
-        return this.toDto({ ...entity, status: JobStatus.Queued, error: null, finishedAt: null });
+        entity.status = JobStatus.Queued;
+        entity.error = null;
+        entity.finishedAt = null;
+        return this.toDto(entity);
     }
 
     // ── Reading ──────────────────────────────────────────────────────────────

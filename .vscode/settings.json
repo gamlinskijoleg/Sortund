@@ -13,5 +13,7 @@
             "name": "Backend",
             "rootPath": "apps/backend"
         }
-    ]
+    ],
+    "eslint.workingDirectories": [{ "mode": "auto" }],
+    "eslint.run": "onSave"
 }

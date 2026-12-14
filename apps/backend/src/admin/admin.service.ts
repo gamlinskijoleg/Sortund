@@ -51,7 +51,7 @@ export class AdminService {
             .andWhere("j.finished_at >= :start", { start })
             .groupBy("j.user_id")
             .getRawMany<{ userId: string; count: number }>();
-        return new Map(rows.map((r) => [r.userId, Number(r.count)]));
+        return new Map(rows.map((r) => [r.userId, r.count]));
     }
 
     async updateUser(
@@ -94,7 +94,7 @@ export class AdminService {
             [JobStatus.Done]: 0,
             [JobStatus.Failed]: 0,
         };
-        for (const row of rows) counts[row.status] = Number(row.count);
+        for (const row of rows) counts[row.status] = row.count;
         return counts;
     }
 

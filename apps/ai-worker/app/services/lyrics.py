@@ -192,7 +192,7 @@ def _get_whisper() -> WhisperModel | None:
     if _whisper.model is None and not _whisper.failed and settings.ENABLE_WHISPER:
         try:
             # faster-whisper pulls in CTranslate2; loaded on first use, not at worker start-up.
-            from faster_whisper import WhisperModel  # noqa: PLC0415
+            from faster_whisper import WhisperModel
 
             _whisper.model = WhisperModel(settings.WHISPER_MODEL, device="cpu", compute_type="int8")
             logger.info("Whisper model %r loaded.", settings.WHISPER_MODEL)

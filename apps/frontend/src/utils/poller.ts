@@ -69,7 +69,10 @@ export function createPoller(options: PollerOptions): Poller {
             schedule(options.firstDelayMs);
             return;
         }
-        if (outcome === "done") return stop();
+        if (outcome === "done") {
+            stop();
+            return;
+        }
         schedule(
             failures === 0
                 ? options.intervalMs

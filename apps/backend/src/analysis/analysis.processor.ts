@@ -152,7 +152,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
             for (const id of claimed) {
                 this.inFlight++;
                 void this.process(id)
-                    .catch((error) =>
+                    .catch((error: unknown) =>
                         this.logger.error(`Unexpected error in job ${id}: ${String(error)}`)
                     )
                     .finally(() => this.inFlight--);
@@ -318,12 +318,12 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
                  RETURNING status`,
                 [userId, ACTIVE_STATUSES]
             );
-            const finished = returnedRows(rows, z.object({ status: z.string() }));
+            const finished = returnedRows(rows, z.object({ status: z.enum(JobStatus) }));
             if (finished.length === 0) return;
 
             const user = await this.usersService.findById(userId);
             if (!user?.pushToken) return;
-            const done = finished.filter((j) => j.status === String(JobStatus.Done)).length;
+            const done = finished.filter((j) => j.status === JobStatus.Done).length;
             const failed = finished.length - done;
             await this.push.send(
                 user.pushToken,

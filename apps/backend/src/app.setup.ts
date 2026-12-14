@@ -42,8 +42,10 @@ export async function configureAndListen(
     // so blocked requests never reach routing, static files or authentication.
     const adminServer = createServer(app.getHttpAdapter().getInstance());
     app.use((req: Request, res: Response, next: NextFunction) => {
-        if (req.socket.localPort === boundPort(adminServer) || isPublicPath(req.path))
-            return next();
+        if (req.socket.localPort === boundPort(adminServer) || isPublicPath(req.path)) {
+            next();
+            return;
+        }
         res.status(404).json({ statusCode: 404, message: "Not Found" });
     });
 

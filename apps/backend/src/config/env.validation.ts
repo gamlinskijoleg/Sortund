@@ -47,11 +47,11 @@ export const envSchema = z
     })
     .refine((env) => env.JWT_SECRET !== env.JWT_REFRESH_SECRET, {
         path: ["JWT_REFRESH_SECRET"],
-        message: "JWT_REFRESH_SECRET must differ from JWT_SECRET",
+        error: "JWT_REFRESH_SECRET must differ from JWT_SECRET",
     })
     .refine((env) => env.PORT !== env.ADMIN_PORT, {
         path: ["ADMIN_PORT"],
-        message: "ADMIN_PORT must differ from PORT",
+        error: "ADMIN_PORT must differ from PORT",
     });
 
 /** `ConfigModule` validator: every problem at once, one per line. */

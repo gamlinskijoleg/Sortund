@@ -1,5 +1,7 @@
 import type { AnalysisResult } from "../../src/api/endpoints";
 import type { MusicTrack } from "../../src/data/types";
+import { getTrack, initDatabase, upsertScannedTracksAsync, updateTrack } from "../../src/data/db";
+import { applyAnalysisResult, saveTrackEdits, toggleFavourite } from "../../src/data/library";
 
 jest.mock("expo-sqlite", () => jest.requireActual<object>("./fake-sqlite"));
 jest.mock("@/utils/logger", () => ({
@@ -8,11 +10,6 @@ jest.mock("@/utils/logger", () => ({
 jest.mock("../../src/data/music", () => ({ refreshLibrary: jest.fn(), refreshTracks: jest.fn() }));
 jest.mock("../../src/api/client", () => ({ hasSession: () => true }));
 jest.mock("../../src/api/endpoints", () => ({ correctionsApi: { create: jest.fn() } }));
-
-// eslint-disable-next-line import/first
-import { getTrack, initDatabase, upsertScannedTracksAsync, updateTrack } from "../../src/data/db";
-// eslint-disable-next-line import/first
-import { applyAnalysisResult, saveTrackEdits, toggleFavourite } from "../../src/data/library";
 
 const { rawDb } = jest.requireMock<typeof import("./fake-sqlite")>("expo-sqlite");
 const { correctionsApi } = jest.requireMock<{

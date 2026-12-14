@@ -57,7 +57,7 @@ def tool(name: str) -> str:
 
 
 def run(cmd: list[str], cwd: Path) -> str:
-    return subprocess.run(  # noqa: S603 - fixed argument lists defined in this file
+    return subprocess.run(
         [tool(cmd[0]), *cmd[1:]], cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT_S, check=False
     ).stdout
 
@@ -115,7 +115,7 @@ def python_findings() -> list[Finding] | None:
     with tempfile.TemporaryDirectory() as tmp:
         requirements = Path(tmp) / "requirements.txt"
         export = ["uv", "export", "--no-dev", "--no-hashes", "--frozen", "--quiet", "-o", str(requirements)]
-        subprocess.run([tool(export[0]), *export[1:]], cwd=WORKER, check=True, timeout=TIMEOUT_S)  # noqa: S603 - same
+        subprocess.run([tool(export[0]), *export[1:]], cwd=WORKER, check=True, timeout=TIMEOUT_S)
         audit = ["uvx", PIP_AUDIT, "-r", str(requirements), "--no-deps", "--disable-pip", "--format", "json"]
         report = load_json(audit, WORKER)
     if report is None:

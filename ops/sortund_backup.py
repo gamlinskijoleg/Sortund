@@ -42,7 +42,7 @@ def dump(target: Path) -> Path:
     try:
         with partial.open("wb") as out:
             partial.chmod(0o600)
-            result = subprocess.run(  # noqa: S603 - fixed argument list, no user input
+            result = subprocess.run(
                 [tool("docker"), "exec", CONTAINER, "sh", "-c", DUMP_CMD],
                 stdout=out,
                 stderr=subprocess.PIPE,
@@ -62,7 +62,7 @@ def dump(target: Path) -> Path:
 def verify(path: Path) -> int:
     """Returns the number of tables with data in the dump."""
     with path.open("rb") as source:
-        result = subprocess.run(  # noqa: S603 - fixed argument list, no user input
+        result = subprocess.run(
             [tool("docker"), "exec", "-i", CONTAINER, "pg_restore", "--list"],
             stdin=source,
             capture_output=True,

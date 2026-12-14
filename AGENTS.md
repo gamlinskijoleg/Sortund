@@ -27,7 +27,9 @@ pnpm check-types && pnpm lint && pnpm test      # whole monorepo (Turborepo)
 cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
 ```
 
-- Lint is blocking: ESLint runs with `--max-warnings 0`, ruff (`apps/ai-worker/pyproject.toml`) selects
+- Lint is blocking: ESLint (`@repo/eslint-config`, typescript-eslint `strictTypeChecked`) runs with
+  `--max-warnings 0` in every app and, through the root `eslint.config.mjs`, on root files and `packages/*`;
+  ruff (`apps/ai-worker/pyproject.toml`) selects
   `ALL` rules minus a short, commented ignore list. Fix the code instead of adding `noqa` /
   `eslint-disable`; when a suppression is unavoidable, say why on the same line.
 - No `as` type assertions in TypeScript (`as const` is fine) - ESLint rejects them. Data of unknown
@@ -38,11 +40,12 @@ cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
   TypeScript compiled by SWC so Nest's decorator metadata exists; NestJS 12 packages are ESM-only,
   which Vitest loads natively). Backend mocks are `vi.fn()`; e2e tests: `pnpm --filter backend test:e2e`.
 - The husky pre-push hook runs all tests; lint-staged (`lint-staged.config.mjs`) fixes staged files:
-  Prettier, and for Python ruff + Black from the worker's locked environment (`uv run`), each Python
+  ESLint (from the file's app, with that app's config) and Prettier, and for Python ruff + Black from the worker's locked environment (`uv run`), each Python
   project (`apps/ai-worker`, `ops`) with its own `pyproject.toml`.
 - Formatter versions are pinned in one place: Prettier settings in `packages/prettier-config`
   (`"prettier": "@repo/prettier-config"` in the root `package.json`), the Prettier version in the
   pnpm `catalog:`, Black `==` in `apps/ai-worker/pyproject.toml`. Do not add other `.prettierrc` files.
+  ESLint does not run Prettier (no eslint-plugin-prettier); CI checks formatting with `prettier --check .`.
 - Commit messages: Conventional Commits (`feat(frontend): ...`, `fix(backend): ...`, `ci: ...`).
 - **Never** add `Co-Authored-By` or any AI attribution to commits, PRs or files.
 - The owner commits straight to `main`. A push to `main` **deploys** (see section 6) - do not push unless asked.
@@ -115,7 +118,7 @@ Single workflow `.github/workflows/pipeline.yml` (push to `main`; PRs run only `
 
 | Push to `main` touching                                      | Jobs                                 | Result                                                                                       |
 | ------------------------------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------- |
-| anything                                                     | `ci`                                 | lint (ESLint, ruff), `black --check`, type-check, tests, backend e2e, dependency audit       |
+| anything                                                     | `ci`                                 | lint (ESLint, ruff), `prettier --check`, `black --check`, type-check, tests, e2e, dep audit  |
 | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | `android-build` -> `android-release` | Signed APK -> GitHub Releases `android-vX.Y.Z` (in-app updater picks it up), APK size report |
 | `apps/backend/**`, `packages/**`, backend deps in lockfile   | `backend-build` -> `backend-deploy`  | Image `:<sha>` -> `sortund-backend` on the server, health-checked                            |
 | `apps/ai-worker/**`                                          | `worker-build` -> `worker-deploy`    | Image `:<sha>` -> `ai-worker` on the server, health-checked                                  |

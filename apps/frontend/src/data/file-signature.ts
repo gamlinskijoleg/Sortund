@@ -13,7 +13,7 @@ export function computeContentHash(uri: string, filename: string): string | unde
     try {
         const file = new File(uri);
         if (!file.exists) return undefined;
-        const size = file.size ?? 0;
+        const size = file.size;
         if (size <= 0) return undefined;
 
         const container = containerOf(filename);

@@ -87,7 +87,7 @@ export class CorrectionsService {
                 .where("a.fingerprint IN (:...fingerprints)", { fingerprints })
                 .getRawMany<{
                     a_fingerprint: string;
-                    a_result: Record<string, unknown>;
+                    a_result: Record<string, unknown> | null;
                     has_features: boolean;
                 }>();
             for (const row of rows) {
@@ -105,7 +105,15 @@ export class CorrectionsService {
         const labels = new Set(active?.metrics?.labels ?? []);
 
         const items = entities.map((c, i) => ({
-            ...c,
+            id: c.id,
+            userId: c.userId,
+            fingerprint: c.fingerprint,
+            field: c.field,
+            oldValue: c.oldValue,
+            newValue: c.newValue,
+            status: c.status,
+            usedInVersion: c.usedInVersion,
+            createdAt: c.createdAt,
             email: rawString(raw[i], "email"),
             track: titles.get(c.fingerprint) ?? null,
             usableForTraining:

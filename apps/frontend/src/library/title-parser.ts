@@ -971,14 +971,7 @@ export function parseTrackName(input: TrackNameInput): ParsedTrackName {
     );
 
     // Covers.
-    const cover = parseCover(
-        body,
-        brackets.coverPerformer,
-        raw,
-        notes.featured,
-        notes.versions,
-        tagArtist
-    );
+    const cover = parseCover(body, brackets.coverPerformer, notes.featured, tagArtist);
     if (cover) {
         return finish(
             { ...cover, album: cover.album ?? notes.album, year: notes.year },
@@ -1159,9 +1152,7 @@ function splitSeparated(
 function parseCover(
     body: string,
     bracketPerformer: string | undefined,
-    raw: string,
     featured: string[],
-    versions: string[],
     tagArtist: string
 ): ParsedTrackName | undefined {
     const byInBody = re(
@@ -1234,8 +1225,6 @@ function parseCover(
     songPart = afterOpening(songPart) ?? songPart;
     songPart = songPart.replace(/\s+by\s+.+$/i, ""); // "Caramelldansen by Caramella Girls"
     const title = stripTrailingJunk(trimEnds(songPart)) || trimEnds(songPart);
-    void versions;
-    void raw;
     return {
         title: withFeat(title, featured),
         artist: performer || "",

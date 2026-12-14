@@ -4,15 +4,16 @@
     "scripts": {
         "build": "turbo run build",
         "dev": "turbo run dev",
-        "lint": "turbo run lint",
+        "lint": "turbo run lint && eslint --max-warnings 0",
         "test": "turbo run test",
         "format": "prettier --write . && turbo run format",
         "check-types": "turbo run check-types",
         "prepare": "husky || true"
     },
     "devDependencies": {
+        "@repo/eslint-config": "workspace:*",
         "@repo/prettier-config": "workspace:*",
-        "@types/jest": "^30.0.0",
+        "eslint": "catalog:",
         "husky": "^9.1.7",
         "lint-staged": "^17.7.0",
         "prettier": "catalog:",

@@ -1,4 +1,5 @@
 import type { Playlist } from "../../src/data/types";
+import { usePlaylistStore } from "../../src/store/usePlaylistStore";
 
 // In-memory stand-in for the SQLite layer.
 let mockRows: Playlist[] = [];
@@ -16,9 +17,6 @@ jest.mock("../../src/data/db", () => ({
     },
 }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "new-id" }));
-
-// eslint-disable-next-line import/first
-import { usePlaylistStore } from "../../src/store/usePlaylistStore";
 
 const playlist = (extra: Partial<Playlist> = {}): Playlist => ({
     id: "p1",
