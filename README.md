@@ -20,7 +20,11 @@ Mobile app (Expo) --HTTPS--> Backend (NestJS + PostgreSQL) --HTTP--> AI worker (
   registry and the admin web panel (`/admin`). OpenAPI docs at `/api/docs`. The app API and the admin
   part listen on separate ports (`PORT` 3000 and `ADMIN_PORT` 3001); the admin panel, admin API and
   Swagger answer only on the admin port. Logins are rate-limited per IP and per account (temporary lock
-  after 5 wrong passwords, growing up to 60 min).
+  after 5 wrong passwords, growing up to 60 min; the trade-off: anyone who knows an e-mail can lock that
+  account for up to an hour). Sync is "last write wins" per track and playlist; an incremental download
+  (`since`) returns what reached the server after that time, including edits made offline earlier. When
+  a different account signs in on a phone that holds another account's favourites, tags, edits and
+  playlists, the app asks whether to add them to the new account or start clean.
 - **AI worker** (`apps/ai-worker`) - recognises the track (Shazam fingerprint -> MusicBrainz / TheAudioDB /
   YouTube Music; the app's cleaned artist/title when not recognised), runs the AST AudioSet tagger, DSP
   (BPM, key), the **own genre classifier** (logistic regression on AST + DSP features, trained on GTZAN),
@@ -161,7 +165,8 @@ the whole workspace. The worker image is `python:3.11-slim` and runs on its syst
 (AAC) is decoded with PyAV, which bundles the FFmpeg libraries.
 
 Server layout (`olegserver`): containers `sortund-backend`, `sortund-postgres` and `ai-worker` share the
-`sortund-net` Docker network; only the backend is public, through Tailscale Funnel
+`sortund-net` Docker network (memory limits: backend 1 GB, worker 8 GB, so a leak cannot take the
+whole server down); only the backend is public, through Tailscale Funnel
 (`https://olegserver.tailc406cc.ts.net`). Runtime secrets are kept on the server in
 `~/sortund/{backend,postgres,worker}.env` (chmod 600) and are not stored in GitHub.
 
