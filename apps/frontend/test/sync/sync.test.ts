@@ -1,7 +1,7 @@
 /**
  * Sync between two devices through a fake server that follows apps/backend/src/sync/sync.service.ts:
- * last write wins per key / playlist id, stored times are clamped to the server clock, and the
- * download returns rows whose (client) modification time is later than `since`.
+ * last write wins per key / playlist id and stored times are clamped to the server clock. The app
+ * always downloads the full state (`since` = 0), so the fake ignores `since`.
  */
 import type { SyncItem, SyncPlaylist } from "../../src/api/endpoints";
 import type { MusicTrack, Playlist } from "../../src/data/types";
@@ -74,10 +74,9 @@ jest.mock("../../src/api/endpoints", () => {
                     updatedAt: Math.min(p.updatedAt, now),
                 });
         }
-        const after = since > 0 ? since : -1;
         const response = {
-            items: [...s.items.values()].filter((i) => i.updatedAt > after),
-            playlists: [...s.playlists.values()].filter((p) => p.updatedAt > after),
+            items: [...s.items.values()],
+            playlists: [...s.playlists.values()],
             serverTime: now,
             accepted: { items: winners.length, playlists: 0 },
         };

@@ -280,10 +280,8 @@ export function syncNow(): Promise<void> {
 
 async function runSync(): Promise<void> {
     const startedAt = Date.now();
-    // The server selects downloads by the time of the edit on the device, not by when the edit
-    // reached it, so an incremental download (`since`) misses edits uploaded late (made offline,
-    // or before that device's next sync). Every sync therefore downloads the full state and then
-    // uploads exactly what is newer here, which also covers tracks whose key changed by analysis.
+    // Every sync downloads the full state: comparing it with the local data is how this device
+    // knows what is newer here and must be uploaded, including tracks whose key changed by analysis.
     const remote = await syncApi.download();
     const unmatched = applyRemote(remote);
     const { items, playlists } = localChanges(remote);

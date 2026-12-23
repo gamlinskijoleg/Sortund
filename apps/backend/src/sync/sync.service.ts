@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { DataSource, In, MoreThan, Repository } from "typeorm";
+import { DataSource, In, MoreThanOrEqual, Repository } from "typeorm";
 import { LibraryItem } from "./entities/library-item.entity";
 import { SyncedPlaylist } from "./entities/synced-playlist.entity";
 
@@ -24,6 +24,12 @@ export interface SyncResult {
     accepted: { items: number; playlists: number };
 }
 
+/**
+ * How far before `since` an incremental download starts: a change written in a transaction that
+ * committed after the previous download had read the table carries an earlier server time.
+ */
+export const SYNC_OVERLAP_MS = 60_000;
+
 /** True when the incoming change should replace the stored one ("last write wins"). */
 export function incomingWins(
     incomingUpdatedAt: number,
@@ -43,8 +49,9 @@ export class SyncService {
     ) {}
 
     /**
-     * Merges the client's changes into the server copy and returns everything changed after
-     * ``since`` (or the full state when ``since`` is 0), so the client can apply newer remote data.
+     * Merges the client's changes into the server copy and returns everything that reached the
+     * server since ``since`` (or the full state when ``since`` is 0), so the client can apply newer
+     * remote data.
      */
     async sync(
         userId: string,
@@ -70,6 +77,7 @@ export class SyncService {
                         key: i.key,
                         data: i.data,
                         updatedAt: Math.min(i.updatedAt, now),
+                        serverUpdatedAt: now,
                     }));
                 if (winners.length) await itemRepo.save(winners, { chunk: 500 });
                 acceptedItems = winners.length;
@@ -93,16 +101,21 @@ export class SyncService {
                         data: p.data,
                         deleted: p.deleted ?? false,
                         updatedAt: Math.min(p.updatedAt, now),
+                        serverUpdatedAt: now,
                     }));
                 if (winners.length) await playlistRepo.save(winners, { chunk: 200 });
                 acceptedPlaylists = winners.length;
             }
         });
 
-        const since = input.since > 0 ? input.since : -1;
+        // Selected by when changes reached the server, not by when they were made on a device.
+        const where =
+            input.since > 0
+                ? { userId, serverUpdatedAt: MoreThanOrEqual(input.since - SYNC_OVERLAP_MS) }
+                : { userId };
         const [items, playlists] = await Promise.all([
-            this.items.find({ where: { userId, updatedAt: MoreThan(since) } }),
-            this.playlists.find({ where: { userId, updatedAt: MoreThan(since) } }),
+            this.items.find({ where }),
+            this.playlists.find({ where }),
         ]);
 
         return {

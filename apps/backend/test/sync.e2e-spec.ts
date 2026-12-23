@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { SyncService } from "../src/sync/sync.service";
+import { SYNC_OVERLAP_MS, SyncService } from "../src/sync/sync.service";
 import { startBackend, type Backend } from "./support/backend";
 
 /** Two-way sync of user data ("last write wins") against PostgreSQL. */
@@ -44,12 +44,22 @@ describe("sync (PostgreSQL)", () => {
         expect(result.items[0]!.updatedAt).toBeLessThanOrEqual(result.serverTime);
     });
 
-    it("returns only what changed after `since`", async () => {
+    it("returns what reached the server after `since`, also an edit made earlier offline", async () => {
+        const user = await backend.newUser();
+        const lastDownload = await upload(user.id, []);
+
+        // Another device uploads an edit it made long before this device's last download.
+        await upload(user.id, [item(lastDownload.serverTime - 3_600_000)]);
+
+        expect((await upload(user.id, [], lastDownload.serverTime)).items).toHaveLength(1);
+    });
+
+    it("does not return changes that reached the server before `since`", async () => {
         const user = await backend.newUser();
         await upload(user.id, [item(1000)]);
+        const later = Date.now() + SYNC_OVERLAP_MS + 1000;
 
-        expect((await upload(user.id, [], 1000)).items).toEqual([]);
-        expect((await upload(user.id, [], 999)).items).toHaveLength(1);
+        expect((await upload(user.id, [], later)).items).toEqual([]);
     });
 
     it("keeps every user's data apart", async () => {

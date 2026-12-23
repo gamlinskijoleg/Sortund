@@ -5,6 +5,7 @@ import { AddNameLookups1765000000000 } from "./migrations/1765000000000-AddNameL
 import { AddJobNameHints1765000000001 } from "./migrations/1765000000001-AddJobNameHints";
 import { AddSessionDevices1766000000000 } from "./migrations/1766000000000-AddSessionDevices";
 import { DropDuplicateUsersEmailIndex1767000000000 } from "./migrations/1767000000000-DropDuplicateUsersEmailIndex";
+import { AddSyncServerTime1768000000000 } from "./migrations/1768000000000-AddSyncServerTime";
 
 /**
  * Every migration, oldest first. Listed as classes instead of a file glob so that TypeORM does not
@@ -19,4 +20,5 @@ export const MIGRATIONS = [
     AddJobNameHints1765000000001,
     AddSessionDevices1766000000000,
     DropDuplicateUsersEmailIndex1767000000000,
+    AddSyncServerTime1768000000000,
 ];

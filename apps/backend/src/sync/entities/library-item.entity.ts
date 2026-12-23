@@ -22,4 +22,12 @@ export class LibraryItem {
         transformer: { to: (v: number) => v, from: Number },
     })
     updatedAt!: number;
+
+    /** When this version reached the server (ms since epoch); incremental downloads select by it. */
+    @Column({
+        name: "server_updated_at",
+        type: "bigint",
+        transformer: { to: (v: number) => v, from: Number },
+    })
+    serverUpdatedAt!: number;
 }
