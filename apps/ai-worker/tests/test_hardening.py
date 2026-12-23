@@ -8,7 +8,7 @@ import soundfile as sf
 
 from app.ml.features import ast_input_from_waveform, load_audio
 from app.ml.models import ModelNotReadyError, _models, audioset_probabilities, zero_shot_single_label
-from app.services import musicbrainz, theaudiodb
+from app.services import musicbrainz
 from app.services.shazam import shazam_client
 
 
@@ -53,7 +53,6 @@ def test_shazam_retries_bounded():
     assert retry.attempts <= 3
 
 
-def test_catalogue_requests_have_bounded_timeouts():
-    for timeout in (theaudiodb.TIMEOUT, musicbrainz.TIMEOUT):
-        assert timeout.total is not None
-        assert timeout.total <= 15
+def test_musicbrainz_requests_have_a_bounded_timeout():
+    assert musicbrainz.TIMEOUT.total is not None
+    assert musicbrainz.TIMEOUT.total <= 15

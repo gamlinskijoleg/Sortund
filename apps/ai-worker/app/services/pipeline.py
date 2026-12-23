@@ -32,7 +32,6 @@ from app.services.musicbrainz import (
     fetch_release_year_from_musicbrainz_by_isrc,
 )
 from app.services.shazam import recognize_via_shazam_local
-from app.services.theaudiodb import fetch_release_year_from_theaudiodb
 from app.services.youtube import fetch_and_validate_youtube_metadata
 
 logger = logging.getLogger("sortund-ai-pipeline")
@@ -107,20 +106,16 @@ async def get_base_metadata(
 
 
 async def resolve_year(artist: str, title: str, isrc: str | None, filename: str) -> tuple[int | None, str | None]:
-    """Year of first release: MusicBrainz by ISRC, then MusicBrainz + TheAudioDB by name, then file name."""
+    """Year of first release: MusicBrainz by ISRC, then MusicBrainz by name, then the file name."""
     if isrc:
         year = await fetch_release_year_from_musicbrainz_by_isrc(isrc)
         if year:
             return year, "MusicBrainz (ISRC)"
 
     if is_known_artist(artist):
-        adb_year, mb_year = await asyncio.gather(
-            fetch_release_year_from_theaudiodb(artist, title),
-            fetch_release_year_from_musicbrainz(artist, title),
-        )
-        candidates = [(y, s) for y, s in [(mb_year, "MusicBrainz"), (adb_year, "TheAudioDB")] if y]
-        if candidates:
-            return min(candidates, key=lambda c: c[0])
+        year = await fetch_release_year_from_musicbrainz(artist, title)
+        if year:
+            return year, "MusicBrainz"
 
     year = extract_year_from_filename(filename)
     return (year, "File name") if year else (None, None)

@@ -52,12 +52,10 @@ async def test_resolve_year_prefers_isrc(mocker):
 
 
 @pytest.mark.asyncio
-async def test_resolve_year_takes_earliest_then_filename(mocker):
-    mocker.patch("app.services.pipeline.fetch_release_year_from_theaudiodb", new_callable=AsyncMock, return_value=2005)
+async def test_resolve_year_searches_musicbrainz_then_filename(mocker):
     mocker.patch("app.services.pipeline.fetch_release_year_from_musicbrainz", new_callable=AsyncMock, return_value=2001)
     assert await resolve_year("A", "T", None, "x.mp3") == (2001, "MusicBrainz")
 
-    mocker.patch("app.services.pipeline.fetch_release_year_from_theaudiodb", new_callable=AsyncMock, return_value=None)
     mocker.patch("app.services.pipeline.fetch_release_year_from_musicbrainz", new_callable=AsyncMock, return_value=None)
     assert await resolve_year("A", "T", None, "Song (1987).mp3") == (1987, "File name")
 

@@ -25,7 +25,7 @@ Mobile app (Expo) --HTTPS--> Backend (NestJS + PostgreSQL) --HTTP--> AI worker (
   (`since`) returns what reached the server after that time, including edits made offline earlier. When
   a different account signs in on a phone that holds another account's favourites, tags, edits and
   playlists, the app asks whether to add them to the new account or start clean.
-- **AI worker** (`apps/ai-worker`) - recognises the track (Shazam fingerprint -> MusicBrainz / TheAudioDB /
+- **AI worker** (`apps/ai-worker`) - recognises the track (Shazam fingerprint -> MusicBrainz /
   YouTube Music; the app's cleaned artist/title when not recognised), runs the AST AudioSet tagger, DSP
   (BPM, key), the **own genre classifier** (logistic regression on AST + DSP features, trained on GTZAN),
   a zero-shot NLI text model, LRCLIB lyrics (time-synced when available) with a Whisper fallback and
