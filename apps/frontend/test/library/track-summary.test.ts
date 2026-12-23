@@ -21,7 +21,9 @@ describe("summaryChips", () => {
             "125 BPM",
             "G# minor",
         ]);
-        expect(chips.find((c) => c.text === "rock")?.translate).toBe(false);
+        // Genres go through the value dictionary like the filters (unknown ones stay as they are).
+        expect(chips.find((c) => c.text === "rock")?.translate).toBe(true);
+        expect(chips.find((c) => c.text === "125 BPM")?.translate).toBe(false);
         expect(chips.find((c) => c.text === "struggle")?.translate).toBe(true);
     });
 

@@ -175,9 +175,16 @@ export const analysisApi = {
             method: "POST",
             body: { fingerprint, candidates, limit },
         }),
-    /** Online check of messy file names (≤ 100 per call; answers are cached on the server). */
+    /**
+     * Online check of messy file names (≤ 100 per call; answers are cached on the server). New
+     * names wait for the music catalogues, which the server allows up to 120 s per 50 names.
+     */
     names: (items: { query: string; isCover?: boolean; artist?: string; title?: string }[]) =>
-        api("/analysis/names", nameResultsSchema, { method: "POST", body: { items } }),
+        api("/analysis/names", nameResultsSchema, {
+            method: "POST",
+            body: { items },
+            timeoutMs: 120_000,
+        }),
 };
 
 export const correctionsApi = {

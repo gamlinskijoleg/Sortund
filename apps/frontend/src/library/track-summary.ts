@@ -8,7 +8,13 @@ export const SUMMARY_MIN_CONFIDENCE = 0.4;
 export type SummaryChip = { key: string; text: string; translate: boolean };
 
 const CATEGORY_ORDER: TagCategory[] = ["genre", "mood", "vocal", "language", "theme"];
-const TRANSLATED: ReadonlySet<TagCategory> = new Set(["mood", "vocal", "language", "theme"]);
+const TRANSLATED: ReadonlySet<TagCategory> = new Set([
+    "genre",
+    "mood",
+    "vocal",
+    "language",
+    "theme",
+]);
 
 /**
  * One row of short facts under the track title: genre, mood, vocal, language and themes from
@@ -36,7 +42,7 @@ export function summaryChips(
             .filter((tag) => tag.category === category)
             .sort((a, b) => b.confidence - a.confidence);
         if (tags.length === 0) {
-            if (category === "genre") push(track.genre, false);
+            if (category === "genre") push(track.genre, true);
             if (category === "mood") push(track.mood, true);
             continue;
         }

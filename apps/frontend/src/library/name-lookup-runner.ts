@@ -6,7 +6,8 @@ import { useLibraryStore } from "../store/useLibraryStore";
 import { log } from "@/utils/logger";
 import { applyNameLookup, nameKey, type ParsedTrackName } from "./title-parser";
 
-const BATCH = 100;
+/** The server asks the music catalogues for 50 names at a time; one batch is one such round. */
+const BATCH = 50;
 let running = false;
 
 /**

@@ -78,8 +78,8 @@ describe("runNameLookups", () => {
         expect(mockRefresh).not.toHaveBeenCalled();
     });
 
-    it("asks in batches of 100 until nothing waits", async () => {
-        for (let i = 0; i < 150; i++) waiting(String(i), `Name number ${i}`);
+    it("asks in batches of 50 (one catalogue round on the server) until nothing waits", async () => {
+        for (let i = 0; i < 120; i++) waiting(String(i), `Name number ${i}`);
         mockNames.mockImplementation((items: unknown[]) =>
             Promise.resolve({
                 results: items.map(() => ({ artist: null, title: null, source: null })),
@@ -88,7 +88,9 @@ describe("runNameLookups", () => {
 
         await runNameLookups();
 
-        expect(mockNames.mock.calls.map(([items]: [unknown[]]) => items.length)).toEqual([100, 50]);
+        expect(mockNames.mock.calls.map(([items]: [unknown[]]) => items.length)).toEqual([
+            50, 50, 20,
+        ]);
         expect(mockPending).toEqual([]);
     });
 
