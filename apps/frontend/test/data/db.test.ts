@@ -176,6 +176,65 @@ describe("lyrics", () => {
     });
 });
 
+describe("transactions", () => {
+    it("lets playlist writes run inside a caller's transaction (sync applies many at once)", () => {
+        const { db } = load();
+        const playlist = { name: "P", isSmart: false, trackIds: [], createdAt: 1, updatedAt: 1 };
+
+        db.runInTransaction(() => {
+            db.savePlaylist({ id: "a", ...playlist });
+            db.savePlaylist({ id: "b", ...playlist }, { deleted: true });
+            db.markPlaylistDeleted("a");
+        });
+
+        expect(db.getPlaylists(true).map((p) => [p.id, p.deleted])).toEqual([
+            ["a", true],
+            ["b", true],
+        ]);
+    });
+
+    it("rolls back everything when a write inside the caller's transaction fails", () => {
+        const { db } = load();
+        const playlist = { name: "P", isSmart: false, trackIds: [], createdAt: 1, updatedAt: 1 };
+
+        expect(() =>
+            db.runInTransaction(() => {
+                db.savePlaylist({ id: "a", ...playlist });
+                throw new Error("boom");
+            })
+        ).toThrow("boom");
+        expect(db.getPlaylists(true)).toEqual([]);
+    });
+});
+
+describe("clearAccountData", () => {
+    it("forgets favourites, own tags, edit marks and playlists but keeps the edited values", async () => {
+        const { db } = load();
+        await db.upsertScannedTracksAsync([scanned({ assetId: "1" })]);
+        db.updateTrack("1", {
+            title: "Mine",
+            userEdited: ["title"],
+            userTags: ["road"],
+            removedTags: ["sad"],
+            isFavourite: true,
+            userUpdatedAt: 50,
+        });
+        const playlist = { name: "P", isSmart: false, createdAt: 1, updatedAt: 1 };
+        db.savePlaylist({ id: "p", ...playlist, trackIds: ["1"] });
+        db.savePlaylist({ id: "gone", ...playlist, trackIds: [] }, { deleted: true });
+
+        db.clearAccountData();
+
+        const track = db.getTrack("1");
+        expect(track).toMatchObject({ title: "Mine", isFavourite: false });
+        expect(track?.userEdited ?? []).toEqual([]);
+        expect(track?.userTags ?? []).toEqual([]);
+        expect(track?.removedTags ?? []).toEqual([]);
+        expect(track?.userUpdatedAt ?? 0).toBe(0);
+        expect(db.getPlaylists(true)).toEqual([]);
+    });
+});
+
 describe("playlist covers", () => {
     const base = { name: "P", isSmart: false, trackIds: [], createdAt: 1, updatedAt: 1 };
 

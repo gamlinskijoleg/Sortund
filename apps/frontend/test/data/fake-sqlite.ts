@@ -10,7 +10,12 @@ type NodeStatement = {
     get: (...params: unknown[]) => unknown;
     all: (...params: unknown[]) => unknown[];
 };
-type NodeDatabase = { exec: (sql: string) => void; prepare: (sql: string) => NodeStatement };
+type NodeDatabase = {
+    exec: (sql: string) => void;
+    prepare: (sql: string) => NodeStatement;
+    /** True while a transaction is open (BEGIN without COMMIT / ROLLBACK yet). */
+    readonly isTransaction: boolean;
+};
 
 const { DatabaseSync } = jest.requireActual<{ DatabaseSync: new (path: string) => NodeDatabase }>(
     "node:sqlite"
@@ -61,6 +66,7 @@ export function openDatabaseSync(_name: string) {
         runSync: (sql: string, ...params: Params) => run(db, sql, params),
         runAsync: (sql: string, ...params: Params) => Promise.resolve(run(db, sql, params)),
         withTransactionSync: (fn: () => void) => transaction(fn),
+        isInTransactionSync: () => db.isTransaction,
         withTransactionAsync: async (fn: () => Promise<void>) => {
             db.exec("BEGIN");
             try {

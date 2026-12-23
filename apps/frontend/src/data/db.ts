@@ -129,11 +129,20 @@ function migrate() {
     }
 }
 
+/**
+ * Runs `fn` in a transaction, or as part of the one already open: SQLite transactions do not nest,
+ * and sync saves playlists (each in its own transaction) inside its own batch.
+ */
+function transaction(db: ReturnType<typeof database>, fn: () => void) {
+    if (db.isInTransactionSync()) fn();
+    else db.withTransactionSync(fn);
+}
+
 /** Runs a synchronous batch of database writes atomically inside a single transaction. */
 export function runInTransaction<T>(fn: () => T): T {
     const db = database();
     let result!: T;
-    db.withTransactionSync(() => {
+    transaction(db, () => {
         result = fn();
     });
     return result;
@@ -409,7 +418,7 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
     const now = Date.now();
     // Use a synchronous transaction so it can never interleave with sync queries on the same
     // connection (expo-sqlite's withTransactionAsync is non-exclusive).
-    db.withTransactionSync(() => {
+    transaction(db, () => {
         const statement = db.prepareSync(`
             INSERT INTO tracks (assetId, sourceUri, filename, title, artist, album, artwork, duration,
                                 color, modificationTime, addedAt, analysisStatus, isAnalyzed, contentHash,
@@ -463,7 +472,7 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
 export async function deleteTracksByIdAsync(assetIds: string[]) {
     if (assetIds.length === 0) return;
     const db = database();
-    db.withTransactionSync(() => {
+    transaction(db, () => {
         for (const ids of chunks(assetIds)) {
             const list = placeholders(ids.length);
             db.runSync(`DELETE FROM tracks WHERE assetId IN (${list})`, ...ids);
@@ -585,7 +594,7 @@ export function getPlaylists(includeDeleted = false): Playlist[] {
 
 export function savePlaylist(p: Playlist, options: { deleted?: boolean } = {}) {
     const db = database();
-    db.withTransactionSync(() => {
+    transaction(db, () => {
         db.runSync(
             // An upsert, not INSERT OR REPLACE: the local-only coverUri must survive saves and sync.
             `INSERT INTO playlists (id, name, isSmart, rules, sortBy, sortDir, limitCount, createdAt, updatedAt, deleted)
@@ -620,13 +629,30 @@ export function savePlaylist(p: Playlist, options: { deleted?: boolean } = {}) {
 /** Soft delete so the deletion can be synchronised to other devices. */
 export function markPlaylistDeleted(id: string) {
     const db = database();
-    db.withTransactionSync(() => {
+    transaction(db, () => {
         db.runSync(
             "UPDATE playlists SET deleted = 1, coverUri = NULL, updatedAt = ? WHERE id = ?",
             Date.now(),
             id
         );
         db.runSync("DELETE FROM playlist_tracks WHERE playlistId = ?", id);
+    });
+}
+
+/**
+ * Forgets what the previous account kept on this device: favourites, own and removed tags,
+ * which fields were edited by hand, and the playlists (without tombstones, so the next account's
+ * server copy is not told to delete them). Edited values stay, as they describe the files.
+ */
+export function clearAccountData() {
+    const db = database();
+    transaction(db, () => {
+        db.runSync(
+            `UPDATE tracks SET isFavourite = 0, userTags = NULL, removedTags = NULL,
+                               userEdited = NULL, userUpdatedAt = 0`
+        );
+        db.runSync("DELETE FROM playlist_tracks");
+        db.runSync("DELETE FROM playlists");
     });
 }
 
@@ -691,7 +717,7 @@ export function getListenAggregates(since: number): ListenAggregate[] {
 export function resetAnalysisStatus(assetIds: string[], status: AnalysisStatus) {
     if (assetIds.length === 0) return;
     const db = database();
-    db.withTransactionSync(() => {
+    transaction(db, () => {
         for (const chunk of chunks(assetIds)) {
             db.runSync(
                 `UPDATE tracks SET analysisStatus = ?, analysisJobId = NULL, analysisError = NULL
