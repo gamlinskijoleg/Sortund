@@ -1,7 +1,7 @@
 """Trains a genre-model version on the base dataset and stores it in the model directory.
 
 Usage (from apps/ai-worker):
-    uv run python -m scripts.train_genre_model --version v1
+    uv run python -m scripts.train_genre_model --version v2 --tune
 """
 
 from __future__ import annotations
@@ -25,10 +25,10 @@ def main() -> None:
 
     if args.tune:
         # Validation split carved out of the training part only — the test split stays untouched.
-        train_idx, _ = split_indices(base.labels)
+        train_idx, _ = split_indices(base)
         train_part = LabeledFeatures(base.features[train_idx], [base.labels[i] for i in train_idx])
         best = (-1.0, regularization)
-        for c in [0.01, 0.03, 0.1, 0.3, 1.0, 3.0]:
+        for c in [0.003, 0.01, 0.03, 0.1, 0.3, 1.0]:
             _, m = train_model("tune", train_part, regularization=c)
             print(f"C={c}: val accuracy={m['accuracy']} macro_f1={m['macro_f1']}")
             if m["macro_f1"] > best[0]:

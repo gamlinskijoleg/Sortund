@@ -22,7 +22,9 @@ from shazamio import Shazam
 from app.services.lyrics import detect_text_language, fetch_lyrics_lrclib
 
 AUDIO_SUFFIXES = {".mp3", ".m4a", ".flac", ".ogg", ".wav", ".opus"}
-PARALLEL = 4
+# The unofficial Shazam endpoint throttles bursts: one request at a time, a pause between them.
+PAUSE_SECONDS = 4.0
+THROTTLED_PAUSE_SECONDS = 120.0
 SEGMENT_SECONDS = 30.0
 
 
@@ -40,7 +42,7 @@ async def label(shazam: Shazam, path: Path) -> dict:
     row: dict = {"file": path.name}
     try:
         wav = await asyncio.to_thread(middle_segment_wav, path)
-        track = (await shazam.recognize(wav)).get("track") or {}
+        track = (await asyncio.wait_for(shazam.recognize(wav), 60)).get("track") or {}
     except Exception as e:  # noqa: BLE001 - one unreadable file must not stop the run
         row["error"] = f"shazam: {e}"
         return row
@@ -71,20 +73,20 @@ def files_to_label(source: Path, output: Path) -> list[Path]:
 
 async def main(files: list[Path], output: Path) -> None:
     shazam = Shazam()
-    queue: asyncio.Queue[Path] = asyncio.Queue()
-    for path in files:
-        queue.put_nowait(path)
     with output.open("a", encoding="utf-8") as out:
-
-        async def worker() -> None:
-            while not queue.empty():
-                path = queue.get_nowait()
+        for i, path in enumerate(files, 1):
+            row = await label(shazam, path)
+            if "error" in row:
+                # Throttled (or the network is down): wait, then try this file once more.
+                await asyncio.sleep(THROTTLED_PAUSE_SECONDS)
                 row = await label(shazam, path)
-                out.write(json.dumps(row, ensure_ascii=False) + "\n")
-                out.flush()
-                print(f"{path.name} -> {row.get('artist')} - {row.get('title')} [{row.get('genre')}]", flush=True)
-
-        await asyncio.gather(*(worker() for _ in range(PARALLEL)))
+            out.write(json.dumps(row, ensure_ascii=False) + "\n")
+            out.flush()
+            print(
+                f"{i}/{len(files)} {path.name} -> {row.get('artist')} - {row.get('title')} [{row.get('genre')}]",
+                flush=True,
+            )
+            await asyncio.sleep(PAUSE_SECONDS)
 
 
 if __name__ == "__main__":

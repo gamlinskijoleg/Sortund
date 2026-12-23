@@ -16,8 +16,7 @@ from pydantic import ValidationError
 
 from app.core.logger import setup_logging
 from app.core.settings import settings
-from app.ml.features import FEATURE_SIZE
-from app.ml.genre_model import LabeledFeatures, registry
+from app.ml.genre_model import FEATURE_SIZE, LabeledFeatures, registry
 from app.ml.models import ModelNotReadyError, load_onnx_models, models_ready
 from app.schemas.analysis import (
     AnalyzeForm,

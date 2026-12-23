@@ -9,8 +9,7 @@ import numpy as np
 import pytest
 
 from app.main import MAX_UPLOAD_BYTES, app, cleanup_temp_file, lifespan
-from app.ml.features import FEATURE_SIZE
-from app.ml.genre_model import BASE_DATASET_FILE, GenreModelRegistry
+from app.ml.genre_model import BASE_DATASET_FILE, FEATURE_SIZE, GenreModelRegistry
 from app.schemas.analysis import AnalyzeResult, FingerprintResult, Recognition
 from app.services.pipeline import GenreModelMissingError
 

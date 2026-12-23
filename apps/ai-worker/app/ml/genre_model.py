@@ -22,7 +22,10 @@ from pathlib import Path
 import numpy as np
 
 from app.core.settings import settings
-from app.ml.features import FEATURE_SIZE
+from app.ml.effnet import EMBEDDING_SIZE
+
+# The model classifies Discogs-EffNet track embeddings.
+FEATURE_SIZE = EMBEDDING_SIZE
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
@@ -46,6 +49,8 @@ class LabeledFeatures:
 
     features: np.ndarray
     labels: Sequence[str]
+    splits: Sequence[str] | None = None
+    """"train" / "test" per sample (the base dataset's fixed, artist-disjoint split)."""
 
 
 @dataclass
@@ -120,10 +125,13 @@ def _validate_version(version: str) -> str:
     return version
 
 
-def split_indices(labels: Sequence[str]) -> tuple[np.ndarray, np.ndarray]:
-    """Deterministic stratified split of the base dataset into train and test indices."""
+def split_indices(data: LabeledFeatures) -> tuple[np.ndarray, np.ndarray]:
+    """Train and test indices: the dataset's own split, else a deterministic stratified one."""
+    if data.splits is not None:
+        splits = np.asarray(data.splits)
+        return np.where(splits == "train")[0], np.where(splits == "test")[0]
     rng = np.random.default_rng(SPLIT_SEED)
-    labels_arr = np.asarray(labels)
+    labels_arr = np.asarray(data.labels)
     train, test = [], []
     for label in sorted(set(labels_arr.tolist())):
         idx = np.where(labels_arr == label)[0]
@@ -179,7 +187,7 @@ def train_model(
     # sklearn takes ~1 s to import and is needed only for training, not for inference.
     from sklearn.linear_model import LogisticRegression
 
-    train_idx, test_idx = split_indices(base.labels)
+    train_idx, test_idx = split_indices(base)
     labels_arr = np.asarray(base.labels)
     label_set = sorted(set(labels_arr.tolist()))
 
@@ -245,7 +253,11 @@ class GenreModelRegistry:
     def base_dataset(self) -> LabeledFeatures:
         if self._base is None:
             with np.load(self.directory / BASE_DATASET_FILE, allow_pickle=False) as npz:
-                self._base = LabeledFeatures(npz["features"].astype(np.float32), [str(x) for x in npz["labels"]])
+                self._base = LabeledFeatures(
+                    npz["features"].astype(np.float32),
+                    [str(x) for x in npz["labels"]],
+                    [str(x) for x in npz["splits"]] if "splits" in npz.files else None,
+                )
         return self._base
 
     def embedding_stats(self) -> tuple[np.ndarray, np.ndarray]:

@@ -13,52 +13,8 @@ from pathlib import Path
 
 import numpy as np
 
+from app.core.genres import GENRES, genre_of_style
 from app.ml.effnet import Effnet, EffnetOutput, Head
-
-# The app's genres: Discogs parent genres, with metal split from rock (what people file it under).
-GENRES: tuple[str, ...] = (
-    "rock",
-    "metal",
-    "pop",
-    "electronic",
-    "hiphop",
-    "r&b",
-    "jazz",
-    "blues",
-    "classical",
-    "country",
-    "folk",
-    "reggae",
-    "latin",
-    "soundtrack",
-)
-
-_DISCOGS_PARENTS = {
-    "Rock": "rock",
-    "Pop": "pop",
-    "Electronic": "electronic",
-    "Hip Hop": "hiphop",
-    "Funk / Soul": "r&b",
-    "Jazz": "jazz",
-    "Blues": "blues",
-    "Classical": "classical",
-    "Folk, World, & Country": "folk",
-    "Reggae": "reggae",
-    "Latin": "latin",
-    "Stage & Screen": "soundtrack",
-}
-_COUNTRY_STYLES = {"Country", "Bluegrass", "Honky Tonk", "Cajun"}
-
-
-def genre_of_style(style: str) -> str | None:
-    """'Rock---Heavy Metal' -> 'metal'; None for parents outside the app's genres (Non-Music...)."""
-    parent, _, sub = style.partition("---")
-    if parent == "Rock" and ("Metal" in sub or sub in {"Grindcore", "Thrash", "Deathcore", "Metalcore"}):
-        return "metal"
-    if parent == "Folk, World, & Country" and sub in _COUNTRY_STYLES:
-        return "country"
-    return _DISCOGS_PARENTS.get(parent)
-
 
 # MTG Jamendo instrument classes -> the instrument names the app already translates.
 _INSTRUMENTS = {

@@ -151,13 +151,21 @@ def _dataset(n=40, d=8):
 
 
 def test_split_is_deterministic_and_stratified():
-    _, labels = _dataset()
-    train1, test1 = split_indices(labels)
-    train2, test2 = split_indices(labels)
+    x, labels = _dataset()
+    train1, test1 = split_indices(LabeledFeatures(x, labels))
+    train2, test2 = split_indices(LabeledFeatures(x, labels))
     assert (train1 == train2).all()
     assert (test1 == test2).all()
     assert sum(labels[i] == "a" for i in test1) == sum(labels[i] == "b" for i in test1) == 8
     assert not set(train1) & set(test1)
+
+
+def test_split_follows_the_datasets_own_split():
+    x, labels = _dataset()
+    splits = ["test" if i % 4 == 0 else "train" for i in range(len(labels))]
+    train, test = split_indices(LabeledFeatures(x, labels, splits))
+    assert list(test) == [i for i in range(len(labels)) if i % 4 == 0]
+    assert len(train) + len(test) == len(labels)
 
 
 def test_train_evaluate_and_serialise():
