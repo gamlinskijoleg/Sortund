@@ -12,6 +12,8 @@ import { TrackAnalysis } from "./entities/track-analysis.entity";
 import { UsersService } from "../users/users.service";
 import { ModelsService } from "../models/models.service";
 import { isRecord } from "../common/types/narrowing";
+import { returnedRows } from "../common/types/sql";
+import { z } from "zod";
 
 export const SUPPORTED_EXTENSIONS = [".mp3", ".m4a", ".wav", ".ogg", ".flac"];
 export const MAX_FRAGMENT_BYTES = 12 * 1024 * 1024;
@@ -211,9 +213,11 @@ export class AnalysisService {
         }
         if (userId) await this.assertWithinLimit(entity.userId, this.jobs);
 
+        // A retry starts with fresh attempts, or a job that timed out before would fail on its first stall.
         await this.jobs.update(entity.id, {
             status: JobStatus.Queued,
             error: null,
+            attempts: 0,
             startedAt: null,
             finishedAt: null,
             notified: false,
@@ -280,8 +284,13 @@ export class AnalysisService {
 
     // ── Similar tracks ───────────────────────────────────────────────────────
 
-    async similar(fingerprint: string, candidates: string[], limit: number) {
-        const unique = [...new Set(candidates.filter((c) => c && c !== fingerprint))];
+    /** The user's own analysed tracks ranked by similarity to `fingerprint`, one of them. */
+    async similar(userId: string, fingerprint: string, candidates: string[], limit: number) {
+        // Only tracks this user analysed: the shared cache must not tell who analysed what.
+        const owned = await this.ownedFingerprints(userId, [fingerprint, ...candidates]);
+        if (!owned.has(fingerprint))
+            throw new NotFoundException("The track has not been analysed yet");
+        const unique = [...new Set(candidates.filter((c) => c !== fingerprint && owned.has(c)))];
         if (unique.length === 0) return [];
         const rows = await this.analyses
             .createQueryBuilder("a")
@@ -302,5 +311,17 @@ export class AnalysisService {
         if (!target) throw new NotFoundException("The track has not been analysed yet");
 
         return rankSimilar(target, embeddings, unique, limit);
+    }
+
+    private async ownedFingerprints(userId: string, fingerprints: string[]): Promise<Set<string>> {
+        const rows: unknown = await this.jobs
+            .createQueryBuilder("j")
+            .select("DISTINCT j.fingerprint", "fingerprint")
+            .where("j.user_id = :userId", { userId })
+            .andWhere("j.fingerprint IN (:...fingerprints)", { fingerprints })
+            .getRawMany();
+        return new Set(
+            returnedRows(rows, z.object({ fingerprint: z.string() })).map((r) => r.fingerprint)
+        );
     }
 }

@@ -44,7 +44,7 @@ export class CorrectionsController {
     @Post()
     @ApiOperation({ summary: "Report a manual genre / mood fix (used to retrain the model)" })
     async create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateCorrectionDto) {
-        const saved = await this.correctionsService.create(user.id, dto);
-        return { id: saved.id, status: saved.status };
+        const { id, status } = await this.correctionsService.create(user.id, dto);
+        return { id, status };
     }
 }

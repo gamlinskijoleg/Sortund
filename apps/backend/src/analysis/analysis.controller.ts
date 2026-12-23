@@ -209,8 +209,13 @@ export class AnalysisController {
     @Post("similar")
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: "Rank the user's tracks by audio similarity to the given track" })
-    similar(@Body() dto: SimilarDto) {
-        return this.analysisService.similar(dto.fingerprint, dto.candidates, dto.limit ?? 20);
+    similar(@CurrentUser() user: AuthenticatedUser, @Body() dto: SimilarDto) {
+        return this.analysisService.similar(
+            user.id,
+            dto.fingerprint,
+            dto.candidates,
+            dto.limit ?? 20
+        );
     }
 
     @Post("names")

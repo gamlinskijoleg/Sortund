@@ -60,7 +60,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
     ) {
         this.concurrency = config.get<number>("ANALYSIS_CONCURRENCY", 2);
         this.pollIntervalMs = config.get<number>("ANALYSIS_POLL_INTERVAL_MS", 1000);
-        this.enabled = String(config.get("ANALYSIS_PROCESSOR_ENABLED", true)) !== "false";
+        this.enabled = config.get<boolean>("ANALYSIS_PROCESSOR_ENABLED", true);
     }
 
     async onModuleInit(): Promise<void> {

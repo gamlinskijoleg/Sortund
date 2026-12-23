@@ -7,6 +7,8 @@ import { User, UserRole } from "../users/entities/user.entity";
 import { AnalysisJob, JobStatus } from "../analysis/entities/analysis-job.entity";
 import { monthBounds } from "../analysis/analysis.service";
 import { rawString } from "../common/types/narrowing";
+import { returnedRows } from "../common/types/sql";
+import { z } from "zod";
 
 @Injectable()
 export class AdminService {
@@ -42,7 +44,7 @@ export class AdminService {
     private async usageByUser(userIds: string[]): Promise<Map<string, number>> {
         if (userIds.length === 0) return new Map();
         const { start } = monthBounds();
-        const rows = await this.jobs
+        const rows: unknown = await this.jobs
             .createQueryBuilder("j")
             .select("j.user_id", "userId")
             .addSelect("COUNT(*)::int", "count")
@@ -50,8 +52,9 @@ export class AdminService {
             .andWhere("j.counts_toward_limit = true")
             .andWhere("j.finished_at >= :start", { start })
             .groupBy("j.user_id")
-            .getRawMany<{ userId: string; count: number }>();
-        return new Map(rows.map((r) => [r.userId, r.count]));
+            .getRawMany();
+        const counts = returnedRows(rows, z.object({ userId: z.string(), count: z.number() }));
+        return new Map(counts.map((r) => [r.userId, r.count]));
     }
 
     async updateUser(
@@ -82,19 +85,24 @@ export class AdminService {
     // ── Queue monitoring ─────────────────────────────────────────────────────
 
     async queueCounts() {
-        const rows = await this.jobs
+        const rows: unknown = await this.jobs
             .createQueryBuilder("j")
             .select("j.status", "status")
             .addSelect("COUNT(*)::int", "count")
             .groupBy("j.status")
-            .getRawMany<{ status: JobStatus; count: number }>();
+            .getRawMany();
         const counts: Record<JobStatus, number> = {
             [JobStatus.Queued]: 0,
             [JobStatus.Processing]: 0,
             [JobStatus.Done]: 0,
             [JobStatus.Failed]: 0,
         };
-        for (const row of rows) counts[row.status] = row.count;
+        for (const row of returnedRows(
+            rows,
+            z.object({ status: z.enum(JobStatus), count: z.number() })
+        )) {
+            counts[row.status] = row.count;
+        }
         return counts;
     }
 
@@ -137,6 +145,7 @@ export class AdminService {
             .set({
                 status: JobStatus.Queued,
                 error: null,
+                attempts: 0,
                 startedAt: null,
                 finishedAt: null,
                 notified: false,
@@ -153,11 +162,10 @@ export class AdminService {
         const since = new Date(Date.now() - days * 86_400_000);
         since.setUTCHours(0, 0, 0, 0);
 
+        const count = z.number();
         const [usersTotal, perDay, newUsers, totals, topGenres, queue] = await Promise.all([
             this.usersService.count(),
-            this.dataSource.query<
-                { day: string; total: number; from_cache: number; active_users: number }[]
-            >(
+            this.rows(
                 `SELECT to_char(date_trunc('day', finished_at), 'YYYY-MM-DD') AS day,
                         COUNT(*)::int AS total,
                         COUNT(*) FILTER (WHERE from_cache)::int AS from_cache,
@@ -165,35 +173,38 @@ export class AdminService {
                  FROM analysis_jobs
                  WHERE status = 'done' AND finished_at >= $1
                  GROUP BY 1 ORDER BY 1`,
-                [since]
+                [since],
+                z.object({ day: z.string(), total: count, from_cache: count, active_users: count })
             ),
-            this.dataSource.query<{ day: string; count: number }[]>(
+            this.rows(
                 `SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day, COUNT(*)::int AS count
                  FROM users WHERE created_at >= $1 GROUP BY 1 ORDER BY 1`,
-                [since]
+                [since],
+                z.object({ day: z.string(), count })
             ),
-            this.dataSource.query<
-                { total: number; from_cache: number; avg_ms: number; avg_cache_ms: number }[]
-            >(
+            this.rows(
                 `SELECT COUNT(*)::int AS total,
                         COUNT(*) FILTER (WHERE from_cache)::int AS from_cache,
                         COALESCE(AVG(duration_ms) FILTER (WHERE NOT from_cache), 0)::int AS avg_ms,
                         COALESCE(AVG(duration_ms) FILTER (WHERE from_cache), 0)::int AS avg_cache_ms
                  FROM analysis_jobs WHERE status = 'done' AND finished_at >= $1`,
-                [since]
+                [since],
+                z.object({ total: count, from_cache: count, avg_ms: count, avg_cache_ms: count })
             ),
-            this.dataSource.query<{ genre: string; count: number }[]>(
+            this.rows(
                 `SELECT a.genre, COUNT(*)::int AS count
                  FROM analysis_jobs j JOIN track_analyses a ON a.id = j.analysis_id
                  WHERE j.status = 'done' AND a.genre IS NOT NULL
-                 GROUP BY a.genre ORDER BY count DESC LIMIT 10`
+                 GROUP BY a.genre ORDER BY count DESC LIMIT 10`,
+                [],
+                z.object({ genre: z.string(), count })
             ),
             this.queueCounts(),
         ]);
 
-        const days_: string[] = [];
+        const dayList: string[] = [];
         for (let d = new Date(since); d <= new Date(); d = new Date(d.getTime() + 86_400_000)) {
-            days_.push(d.toISOString().slice(0, 10));
+            dayList.push(d.toISOString().slice(0, 10));
         }
         const perDayMap = new Map(perDay.map((r) => [r.day, r]));
         const newUsersMap = new Map(newUsers.map((r) => [r.day, r.count]));
@@ -201,7 +212,7 @@ export class AdminService {
 
         return {
             usersTotal,
-            days: days_.map((day) => ({
+            days: dayList.map((day) => ({
                 day,
                 analyses: perDayMap.get(day)?.total ?? 0,
                 fromCache: perDayMap.get(day)?.from_cache ?? 0,
@@ -217,5 +228,11 @@ export class AdminService {
             topGenres,
             queue,
         };
+    }
+
+    /** Rows of a raw SQL query, each checked against `row`. */
+    private async rows<S extends z.ZodType>(sql: string, params: unknown[], row: S) {
+        const result: unknown = await this.dataSource.query(sql, params);
+        return returnedRows(result, row);
     }
 }

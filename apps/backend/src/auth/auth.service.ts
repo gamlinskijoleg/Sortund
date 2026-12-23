@@ -103,6 +103,8 @@ export class AuthService {
         if (user.failedLoginCount > 0 || user.lockedUntil) {
             await this.usersService.resetFailedLogins(user.id);
         }
+        // Checked after the password, so a wrong guess cannot tell whether an account is blocked.
+        if (user.isBlocked) throw new ForbiddenException("Account is blocked");
         return user;
     }
 

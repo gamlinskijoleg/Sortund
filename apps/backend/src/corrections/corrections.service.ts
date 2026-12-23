@@ -6,6 +6,14 @@ import { User } from "../users/entities/user.entity";
 import { TrackAnalysis } from "../analysis/entities/track-analysis.entity";
 import { ModelsService } from "../models/models.service";
 import { rawString } from "../common/types/narrowing";
+import { returnedRows } from "../common/types/sql";
+import { z } from "zod";
+
+const analysisRow = z.object({
+    a_fingerprint: z.string(),
+    a_result: z.record(z.string(), z.unknown()).nullable(),
+    has_features: z.boolean(),
+});
 
 export interface CorrectionListQuery {
     status?: CorrectionStatus;
@@ -32,9 +40,10 @@ export class CorrectionsService {
             oldValue?: string | null;
             newValue: string;
         }
-    ): Promise<Correction> {
+    ): Promise<{ id: string; status: CorrectionStatus | "withdrawn" }> {
         const newValue = dto.newValue.trim();
-        // Re-submitting the same fix for the same track replaces the previous pending one.
+        // Re-submitting a fix for the same track replaces the previous pending one; its old value
+        // stays the one the user first corrected (the analysis result).
         const existing = await this.corrections.findOne({
             where: {
                 userId,
@@ -44,8 +53,13 @@ export class CorrectionsService {
             },
         });
         if (existing) {
+            // Changed back to the original value: there is nothing left to correct.
+            if (existing.oldValue?.toLowerCase() === newValue.toLowerCase()) {
+                await this.corrections.delete(existing.id);
+                return { id: existing.id, status: "withdrawn" };
+            }
             existing.newValue = newValue;
-            existing.oldValue = dto.oldValue ?? existing.oldValue;
+            existing.oldValue ??= dto.oldValue ?? null;
             return this.corrections.save(existing);
         }
         return this.corrections.save(
@@ -80,23 +94,19 @@ export class CorrectionsService {
         const withFeatures = new Set<string>();
         const titles = new Map<string, string>();
         if (fingerprints.length) {
-            const rows = await this.analyses
+            const rows: unknown = await this.analyses
                 .createQueryBuilder("a")
                 .select(["a.fingerprint", "a.result"])
                 .addSelect("a.features IS NOT NULL", "has_features")
                 .where("a.fingerprint IN (:...fingerprints)", { fingerprints })
-                .getRawMany<{
-                    a_fingerprint: string;
-                    a_result: Record<string, unknown> | null;
-                    has_features: boolean;
-                }>();
-            for (const row of rows) {
+                .getRawMany();
+            for (const row of returnedRows(rows, analysisRow)) {
                 if (row.has_features) withFeatures.add(row.a_fingerprint);
                 const r = row.a_result;
                 if (r && !titles.has(row.a_fingerprint)) {
                     const artist = typeof r.artist === "string" ? r.artist : "?";
                     const title = typeof r.title === "string" ? r.title : "?";
-                    titles.set(row.a_fingerprint, `${artist} — ${title}`);
+                    titles.set(row.a_fingerprint, `${artist} - ${title}`);
                 }
             }
         }

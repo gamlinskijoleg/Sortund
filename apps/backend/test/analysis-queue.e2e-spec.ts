@@ -229,6 +229,20 @@ describe("analysis queue (PostgreSQL)", () => {
             await expect(service.retry(ids[0]!, user.id)).rejects.toThrow(GoneException);
         });
 
+        it("gives a retried job fresh attempts", async () => {
+            backend.worker.analyze.mockRejectedValue(new WorkerError("boom", 500));
+            const user = await backend.newUser();
+            const job = await enqueue(user.id, "t");
+            await processor.process(job.id);
+            await dataSource
+                .getRepository(AnalysisJob)
+                .update(job.id, { attempts: MAX_JOB_ATTEMPTS });
+
+            await service.retry(job.id, user.id);
+
+            expect((await stored(job.id)).attempts).toBe(0);
+        });
+
         it("does not show or retry another user's jobs", async () => {
             const [owner, stranger] = [await backend.newUser(), await backend.newUser()];
             const job = await enqueue(owner.id, "t");
@@ -297,6 +311,35 @@ describe("analysis queue (PostgreSQL)", () => {
             } finally {
                 sendSpy.mockRestore();
             }
+        });
+
+        it("ranks only tracks the asking user analysed", async () => {
+            const analyse = async (userId: string, fingerprint: string) => {
+                backend.worker.fingerprint.mockResolvedValueOnce({
+                    fingerprint,
+                    recognition: null,
+                });
+                backend.worker.analyze.mockResolvedValueOnce(analysisResult(fingerprint));
+                const job = await enqueue(userId, fingerprint);
+                await processor.process(job.id);
+            };
+            const [owner, stranger] = [await backend.newUser(), await backend.newUser()];
+            const recording = (name: string) => `test:similar:${Date.now()}:${name}`;
+            const [mine, other, theirs] = [
+                recording("mine"),
+                recording("other"),
+                recording("theirs"),
+            ];
+            await analyse(owner.id, mine);
+            await analyse(owner.id, other);
+            await analyse(stranger.id, theirs);
+
+            expect(await service.similar(owner.id, mine, [other, theirs], 10)).toEqual([
+                { fingerprint: other, score: 1 },
+            ]);
+            await expect(service.similar(stranger.id, mine, [theirs], 10)).rejects.toThrow(
+                "not been analysed"
+            );
         });
 
         it("accepts >100 KB JSON bodies on /analysis/similar and ignores non-UUID ids on /analysis/jobs", async () => {

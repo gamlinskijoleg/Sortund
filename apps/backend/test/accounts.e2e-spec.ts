@@ -88,6 +88,26 @@ describe("accounts (PostgreSQL)", () => {
         });
     });
 
+    describe("blocked accounts", () => {
+        it("refuses to sign in a blocked account with the right password and opens no session", async () => {
+            const user = await backend.newUser();
+            await users.update(user.id, { isBlocked: true });
+            const sessions = () => dataSource.getRepository(Session).countBy({ userId: user.id });
+
+            await expect(auth.validateUser(user.email, "TestPass123")).rejects.toMatchObject({
+                status: 403,
+            });
+            expect(await sessions()).toBe(0);
+        });
+
+        it("answers a wrong password for a blocked account like any wrong password", async () => {
+            const user = await backend.newUser();
+            await users.update(user.id, { isBlocked: true });
+
+            expect(await auth.validateUser(user.email, "Wrong123")).toBeNull();
+        });
+    });
+
     describe("password guessing", () => {
         it(`locks the account after ${FREE_ATTEMPTS} wrong passwords, even for the right one`, async () => {
             const user = await backend.newUser();
