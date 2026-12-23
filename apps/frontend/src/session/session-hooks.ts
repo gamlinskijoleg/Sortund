@@ -3,7 +3,8 @@ import { hasSession } from "../api/client";
 import { onLibraryScanned } from "../data/music";
 import { runNameLookups } from "../library/name-lookup-runner";
 import { registerForPushNotifications } from "../notifications/push";
-import { onSignedIn, onSignedOut } from "../store/useAuthStore";
+import { onSignedIn, onSignedOut, useAuthStore } from "../store/useAuthStore";
+import { syncAfterSignIn } from "../sync/library-owner";
 import { hasPendingSyncData, resetSyncState, syncNow } from "../sync/sync";
 import { log } from "@/utils/logger";
 
@@ -18,7 +19,8 @@ export function registerSessionHooks() {
         void registerForPushNotifications({ askPermission: false });
         startPolling();
         void useAnalysisStore.getState().refreshUsage();
-        syncNow().catch((error: unknown) => log.warn("Initial sync failed", error));
+        const user = useAuthStore.getState().user;
+        if (user) syncAfterSignIn(user.id);
         void runNameLookups();
     });
     onSignedOut(() => {

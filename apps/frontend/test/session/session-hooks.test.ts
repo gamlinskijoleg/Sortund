@@ -32,8 +32,10 @@ jest.mock("../../src/store/useAuthStore", () => {
         __hooks: hooks,
         onSignedIn: (h: () => void) => hooks.in.push(h),
         onSignedOut: (h: () => void) => hooks.out.push(h),
+        useAuthStore: { getState: () => ({ user: { id: "user-1" } }) },
     };
 });
+jest.mock("../../src/sync/library-owner", () => ({ syncAfterSignIn: jest.fn() }));
 
 const { __hooks } = jest.requireMock<{
     __hooks: { in: (() => void)[]; out: (() => void)[] };
@@ -48,6 +50,7 @@ const sync = jest.requireMock<{
     hasPendingSyncData: jest.Mock;
 }>("../../src/sync/sync");
 const client = jest.requireMock<{ hasSession: jest.Mock }>("../../src/api/client");
+const owner = jest.requireMock<{ syncAfterSignIn: jest.Mock }>("../../src/sync/library-owner");
 const { __scanned } = jest.requireMock<{ __scanned: (() => void)[] }>("../../src/data/music");
 const push = jest.requireMock<{
     registerForPushNotifications: jest.Mock;
@@ -64,12 +67,12 @@ describe("registerSessionHooks", () => {
         expect(__hooks.out).toHaveLength(1);
     });
 
-    it("starts push, polling and sync on sign-in", () => {
+    it("starts push, polling and the first sync of the signed-in account", () => {
         __hooks.in.forEach((h) => h());
         // No permission prompt right after sign-in (it is asked when an analysis starts).
         expect(push.registerForPushNotifications).toHaveBeenCalledWith({ askPermission: false });
         expect(manager.startPolling).toHaveBeenCalled();
-        expect(sync.syncNow).toHaveBeenCalled();
+        expect(owner.syncAfterSignIn).toHaveBeenCalledWith("user-1");
     });
 
     it("stops polling and resets the sync state on sign-out", () => {
