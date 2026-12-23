@@ -441,7 +441,7 @@ jobs:
               run: |
                   install -m 700 -d ~/.ssh
                   install -m 600 /dev/stdin ~/.ssh/id_deploy <<<"$SSH_PRIVATE_KEY"
-                  printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking accept-new\n' \
+                  printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking accept-new\n  ConnectTimeout 20\n  ConnectionAttempts 3\n' \
                       "${SERVER#*@}" "${SERVER%@*}" > ~/.ssh/config
 
             # Runtime secrets live on the server (chmod 600): ~/sortund/postgres.env and
@@ -465,7 +465,7 @@ jobs:
                   ssh server "bash -s -- sortund-backend $REPO:$GITHUB_SHA \
                     'http://127.0.0.1:3000/ http://127.0.0.1:3001/admin/' 120 \
                     -e NO_COLOR=1 -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 \
-                    --env-file ~/sortund/backend.env" < ops/deploy-container.sh
+                    --memory 1g --env-file ~/sortund/backend.env" < ops/deploy-container.sh
 
             # Internet: only the app API (Funnel). Tailnet only: https://<host>:8443/admin/
             - name: Publish the ports
@@ -531,7 +531,7 @@ jobs:
               run: |
                   install -m 700 -d ~/.ssh
                   install -m 600 /dev/stdin ~/.ssh/id_deploy <<<"$SSH_PRIVATE_KEY"
-                  printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking accept-new\n' \
+                  printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking accept-new\n  ConnectTimeout 20\n  ConnectionAttempts 3\n' \
                       "${SERVER#*@}" "${SERVER%@*}" > ~/.ssh/config
 
             # Runtime secrets: ~/sortund/worker.env (WORKER_TOKEN shared with the backend, HF_TOKEN,
@@ -541,7 +541,7 @@ jobs:
               run: |
                   ssh server "mkdir -p ~/sortund/models && bash -s -- ai-worker $REPO:$GITHUB_SHA \
                     http://127.0.0.1:8000/health 600 \
-                    -p 127.0.0.1:8000:8000 --env-file ~/sortund/worker.env \
+                    -p 127.0.0.1:8000:8000 --memory 8g --env-file ~/sortund/worker.env \
                     -v sortund-worker-cache:/home/user/.cache \
                     -v ~/sortund/models:/home/user/app/app/ml/model:ro" < ops/deploy-container.sh
 
