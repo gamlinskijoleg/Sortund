@@ -10,20 +10,7 @@ logger = logging.getLogger("sortund-ai-pipeline")
 API_URL = "https://www.theaudiodb.com/api/v1/json/2"
 
 
-class TheAudioDBClient:
-    session: aiohttp.ClientSession | None = None
-
-    @classmethod
-    def get_session(cls) -> aiohttp.ClientSession:
-        if cls.session is None or cls.session.closed:
-            cls.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10))
-        return cls.session
-
-    @classmethod
-    async def close(cls) -> None:
-        if cls.session:
-            await cls.session.close()
-            cls.session = None
+TIMEOUT = aiohttp.ClientTimeout(total=10)
 
 
 async def _get_list(session: aiohttp.ClientSession, endpoint: str, params: dict[str, str], key: str) -> list[dict]:
@@ -42,13 +29,13 @@ async def fetch_release_year_from_theaudiodb(artist: str, title: str) -> int | N
         return None
 
     clean_title = search_title(title)
-    session = TheAudioDBClient.get_session()
     try:
-        tracks = await _get_list(session, "searchtrack.php", {"s": artist, "t": clean_title}, "track")
-        id_album = next((track["idAlbum"] for track in tracks if track.get("idAlbum")), None)
-        if not id_album:
-            return None
-        albums = await _get_list(session, "album.php", {"m": str(id_album)}, "album")
+        async with aiohttp.ClientSession(timeout=TIMEOUT) as session:
+            tracks = await _get_list(session, "searchtrack.php", {"s": artist, "t": clean_title}, "track")
+            id_album = next((track["idAlbum"] for track in tracks if track.get("idAlbum")), None)
+            if not id_album:
+                return None
+            albums = await _get_list(session, "album.php", {"m": str(id_album)}, "album")
     except (aiohttp.ClientError, TimeoutError, ValueError) as e:
         logger.warning("TheAudioDB lookup failed: %s", e)
         return None

@@ -16,7 +16,6 @@ dependencies = [
     "ytmusicapi>=1.12.4",
     "soundfile",
     "huggingface_hub",
-    "musicbrainzngs>=0.7.1",
     "pydantic-settings>=2.16.4",
     "faster-whisper>=1.2.1",
     "langdetect>=1.0.9",

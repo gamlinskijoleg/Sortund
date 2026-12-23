@@ -41,7 +41,6 @@ from app.services.pipeline import (
     fingerprint_track,
 )
 from app.services.shazam import close_shazam
-from app.services.theaudiodb import TheAudioDBClient
 
 setup_logging()
 logger = logging.getLogger("sortund-ai-pipeline")
@@ -56,7 +55,6 @@ _DECODE_ERRORS = (av.FFmpegError, sf.LibsndfileError, librosa.ParameterError)
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     load_onnx_models()
     yield
-    await TheAudioDBClient.close()
     await close_shazam()
 
 

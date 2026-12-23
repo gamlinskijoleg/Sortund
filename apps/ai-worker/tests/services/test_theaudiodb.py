@@ -29,6 +29,12 @@ def mock_session():
         def set_responses(self, responses):
             self.responses = responses
 
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):
+            pass
+
         def get(self, url, params=None):
             self.urls_called.append(url)
             self.params_sent.append(params)
@@ -39,7 +45,7 @@ def mock_session():
 
 @pytest.mark.asyncio
 async def test_fetch_release_year_from_theaudiodb_success(mocker, mock_session):
-    mocker.patch("app.services.theaudiodb.TheAudioDBClient.get_session", return_value=mock_session)
+    mocker.patch("app.services.theaudiodb.aiohttp.ClientSession", return_value=mock_session)
 
     # Need two responses: one for track search, one for album search
     mock_session.set_responses(
@@ -68,7 +74,7 @@ async def test_fetch_release_year_from_theaudiodb_unknown_artist():
 
 @pytest.mark.asyncio
 async def test_fetch_release_year_from_theaudiodb_no_track(mocker, mock_session):
-    mocker.patch("app.services.theaudiodb.TheAudioDBClient.get_session", return_value=mock_session)
+    mocker.patch("app.services.theaudiodb.aiohttp.ClientSession", return_value=mock_session)
     mock_session.set_responses(
         [
             MockResponse(
@@ -84,7 +90,7 @@ async def test_fetch_release_year_from_theaudiodb_no_track(mocker, mock_session)
 
 @pytest.mark.asyncio
 async def test_names_are_sent_as_query_params_not_spliced_into_url(mocker, mock_session):
-    mocker.patch("app.services.theaudiodb.TheAudioDBClient.get_session", return_value=mock_session)
+    mocker.patch("app.services.theaudiodb.aiohttp.ClientSession", return_value=mock_session)
     mock_session.set_responses(
         [
             MockResponse(200, {"track": [{"idAlbum": 7}]}),

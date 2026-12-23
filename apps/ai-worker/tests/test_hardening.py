@@ -8,8 +8,8 @@ import soundfile as sf
 
 from app.ml.features import ast_input_from_waveform, load_audio
 from app.ml.models import ModelNotReadyError, _models, audioset_probabilities, zero_shot_single_label
+from app.services import musicbrainz, theaudiodb
 from app.services.shazam import shazam_client
-from app.services.theaudiodb import TheAudioDBClient
 
 
 def test_audioset_probabilities_raises_when_model_not_loaded(monkeypatch):
@@ -53,12 +53,7 @@ def test_shazam_retries_bounded():
     assert retry.attempts <= 3
 
 
-@pytest.mark.asyncio
-async def test_theaudiodb_session_has_bounded_timeout():
-    await TheAudioDBClient.close()
-    session = TheAudioDBClient.get_session()
-    try:
-        assert session.timeout.total is not None
-        assert session.timeout.total <= 15
-    finally:
-        await TheAudioDBClient.close()
+def test_catalogue_requests_have_bounded_timeouts():
+    for timeout in (theaudiodb.TIMEOUT, musicbrainz.TIMEOUT):
+        assert timeout.total is not None
+        assert timeout.total <= 15

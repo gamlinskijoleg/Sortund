@@ -203,14 +203,11 @@ def test_genre_model_rejects_bad_version_name(client, tmp_registry):
 @pytest.mark.asyncio
 async def test_lifespan_loads_models_and_closes_clients(mocker):
     mock_load = mocker.patch("app.main.load_onnx_models")
-    mock_close_adb = mocker.patch("app.main.TheAudioDBClient.close", new_callable=AsyncMock)
     mock_close_shazam = mocker.patch("app.main.close_shazam", new_callable=AsyncMock)
 
     async with lifespan(app):
         mock_load.assert_called_once()
-        mock_close_adb.assert_not_called()
         mock_close_shazam.assert_not_called()
-    mock_close_adb.assert_called_once()
     mock_close_shazam.assert_called_once()
 
 
