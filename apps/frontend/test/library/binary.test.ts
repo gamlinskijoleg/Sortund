@@ -1,12 +1,14 @@
 import { parseId3, readId3Text, writeId3 } from "../../src/library/id3";
 import {
     compressedRange,
+    middleRange,
     concatBytes,
     containerOf,
     flacLayout,
     mp3AudioStart,
     parseWavHeader,
     wavDataLength,
+    wavMiddleOffset,
     wavFragment,
 } from "../../src/analysis/fragment";
 
@@ -99,6 +101,23 @@ describe("fragment cutting", () => {
             length: 100_000,
         });
         expect(compressedRange(5000, 0, 20_000)).toEqual({ start: 0, length: 5000 });
+    });
+
+    it("takes 30 s from the middle of the audio, or all of a short file", () => {
+        // 300 s of audio after a 1000-byte tag: 30 s = 100 000 bytes, centred in the audio part.
+        expect(middleRange(1_000_000 + 1000, 1000, 300_000)).toEqual({
+            start: 1000 + 450_000,
+            length: 100_000,
+        });
+        expect(middleRange(5000, 100, 20_000)).toEqual({ start: 100, length: 4900 });
+    });
+
+    it("starts a WAV fragment from the middle on a sample boundary", () => {
+        const layout = { headerEnd: 44, dataSize: 16000 * 61 + 2, byteRate: 16000, blockAlign: 4 };
+        const offset = wavMiddleOffset(layout, wavDataLength(layout));
+        expect(offset % 4).toBe(0);
+        expect(Math.abs(offset - (16000 * 31 + 2) / 2)).toBeLessThan(4);
+        expect(wavMiddleOffset(layout, layout.dataSize)).toBe(0);
     });
 
     function wav(seconds: number): Uint8Array {

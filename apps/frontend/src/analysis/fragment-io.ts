@@ -7,10 +7,12 @@ import {
     containerOf,
     flacBlockHeader,
     flacFragment,
+    middleRange,
     mp3AudioStart,
     parseWavHeader,
     wavDataLength,
     wavFragment,
+    wavMiddleOffset,
 } from "./fragment";
 
 const HEADER_PROBE = 64 * 1024;
@@ -109,7 +111,7 @@ export async function createFragment(track: MusicTrack): Promise<Fragment> {
     switch (container) {
         case "mp3": {
             const start = mp3AudioStart(readRange(file, 0, 10));
-            const range = compressedRange(size, start, track.duration);
+            const range = middleRange(size, start, track.duration);
             bytes = await readRangeAsync(file, range.start, range.length);
             break;
         }
@@ -120,7 +122,11 @@ export async function createFragment(track: MusicTrack): Promise<Fragment> {
             const maxPcm = Math.max(0, MAX_UPLOAD_BYTES - layout.headerEnd);
             const rawLen = Math.min(wavDataLength(layout), maxPcm);
             const pcmLen = rawLen - (rawLen % layout.blockAlign);
-            const pcm = await readRangeAsync(file, layout.headerEnd, pcmLen);
+            const pcm = await readRangeAsync(
+                file,
+                layout.headerEnd + wavMiddleOffset(layout, pcmLen),
+                pcmLen
+            );
             bytes = wavFragment(header, layout, pcm);
             break;
         }

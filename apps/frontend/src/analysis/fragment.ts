@@ -1,6 +1,6 @@
 /**
  * Cuts a ≤ 30-second fragment out of an audio file without decoding it, so only a small
- * part of the track is uploaded. Pure functions over bytes — I/O lives in fragment-io.ts.
+ * part of the track is uploaded (from the middle where the container allows it). Pure functions over bytes — I/O lives in fragment-io.ts.
  */
 
 import { ascii, setU32, syncsafe, u16, u24, u32, u8 } from "../utils/bytes";
@@ -46,6 +46,21 @@ export function compressedRange(
     return { start: audioStart, length: Math.min(audioBytes, length) };
 }
 
+/**
+ * Byte range of `seconds` from the middle of the compressed audio: the analysis needs a verse or a
+ * chorus, and an intro is often quiet or without vocals. MP3 decoders find the next frame by itself.
+ */
+export function middleRange(
+    fileSize: number,
+    audioStart: number,
+    durationMs: number,
+    seconds = FRAGMENT_SECONDS
+): { start: number; length: number } {
+    const { length } = compressedRange(fileSize, audioStart, durationMs, seconds);
+    const audioBytes = Math.max(0, fileSize - audioStart);
+    return { start: audioStart + Math.floor((audioBytes - length) / 2), length };
+}
+
 export type WavLayout = {
     headerEnd: number;
     dataSize: number;
@@ -85,6 +100,12 @@ export function wavFragment(header: Uint8Array, layout: WavLayout, pcm: Uint8Arr
     setU32(out, 4, out.length - 8, true);
     setU32(out, layout.headerEnd - 4, pcm.length, true);
     return out;
+}
+
+/** Offset into the data chunk of `length` PCM bytes from the middle, on a sample frame boundary. */
+export function wavMiddleOffset(layout: WavLayout, length: number): number {
+    const offset = Math.floor(Math.max(0, layout.dataSize - length) / 2);
+    return offset - (offset % layout.blockAlign);
 }
 
 export function wavDataLength(layout: WavLayout, seconds = FRAGMENT_SECONDS): number {
