@@ -55,19 +55,30 @@ def patches(mel: np.ndarray) -> np.ndarray:
 
 @dataclass
 class EffnetOutput:
-    """Track-level outputs: style activations (400) and the embedding (1280), averaged over patches."""
+    """Outputs per patch (about one per second) and their track-level means."""
 
-    styles: np.ndarray
-    embedding: np.ndarray
+    patch_styles: np.ndarray
+    patch_embeddings: np.ndarray
+
+    @property
+    def styles(self) -> np.ndarray:
+        """Activations of the 400 Discogs styles."""
+        return self.patch_styles.mean(axis=0)
+
+    @property
+    def embedding(self) -> np.ndarray:
+        return self.patch_embeddings.mean(axis=0)
+
+
+def _session(path: Path) -> ort.InferenceSession:
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 2
+    return ort.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
 
 
 class Effnet:
     def __init__(self, model_dir: Path) -> None:
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 2
-        self.session = ort.InferenceSession(
-            str(model_dir / MODEL_FILE), sess_options=options, providers=["CPUExecutionProvider"]
-        )
+        self.session = _session(model_dir / MODEL_FILE)
         metadata = json.loads((model_dir / METADATA_FILE).read_text(encoding="utf-8"))
         self.styles: list[str] = metadata["classes"]
 
@@ -76,4 +87,19 @@ class Effnet:
         activations, embeddings = self.session.run(
             ["activations", "embeddings"], {"melspectrogram": patches(mel_spectrogram(y))}
         )
-        return EffnetOutput(styles=activations.mean(axis=0), embedding=embeddings.mean(axis=0))
+        return EffnetOutput(patch_styles=activations, patch_embeddings=embeddings)
+
+
+class Head:
+    """A classifier trained by MTG on Discogs-EffNet patch embeddings (voice, mood, instruments...)."""
+
+    def __init__(self, model_dir: Path, name: str) -> None:
+        self.session = _session(model_dir / f"{name}.onnx")
+        metadata = json.loads((model_dir / f"{name}.json").read_text(encoding="utf-8"))
+        self.classes: list[str] = metadata["classes"]
+        self.input = self.session.get_inputs()[0].name
+
+    def predict(self, output: EffnetOutput) -> dict[str, float]:
+        """Class probabilities averaged over the patches."""
+        probs = self.session.run(None, {self.input: output.patch_embeddings})[0].mean(axis=0)
+        return {label: float(p) for label, p in zip(self.classes, probs, strict=True)}
