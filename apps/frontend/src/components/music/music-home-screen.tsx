@@ -11,7 +11,6 @@ import {
 } from "react-native";
 import { AppScreen } from "../app-screen";
 import { useMusicLibrary } from "../../data/music";
-import type { SortDir, SortKey } from "../../data/types";
 import { useT } from "../../i18n";
 import {
     activeFilterCount,
@@ -24,6 +23,7 @@ import {
 } from "../../library/filters";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useLibraryStore } from "../../store/useLibraryStore";
+import { useSettingsStore } from "../../store/useSettingsStore";
 import { useDebouncedValue } from "../../hooks/use-debounced-value";
 import { useAppTheme } from "../../theme/app-theme";
 import { TRACK_ROW_HEIGHT, TrackListItem } from "../shared/track-list-item";
@@ -51,8 +51,9 @@ export default function MusicHomeScreen() {
     const [query, setQuery] = useState("");
     const [debouncedQuery] = useDebouncedValue(query, 200);
     const [filters, setFilters] = useState<LibraryFilters>(emptyFilters);
-    const [sortKey, setSortKey] = useState<SortKey>("title");
-    const [sortDir, setSortDir] = useState<SortDir>("asc");
+    const sortKey = useSettingsStore((s) => s.sortKey);
+    const sortDir = useSettingsStore((s) => s.sortDir);
+    const setSort = useSettingsStore((s) => s.setSort);
     const [filtersOpen, setFiltersOpen] = useState(false);
 
     const facets = useMemo(() => collectFacets(tracks), [tracks]);
@@ -62,7 +63,7 @@ export default function MusicHomeScreen() {
         [searched, filters, sortKey, sortDir]
     );
     const filterCount = activeFilterCount(filters);
-    const sortChanged = sortKey !== "title" || sortDir !== "asc";
+    const sortChanged = sortKey !== "addedAt" || sortDir !== "desc";
 
     const header = (
         <View style={{ paddingHorizontal: 16, gap: 14, paddingBottom: 8 }}>
@@ -180,8 +181,7 @@ export default function MusicHomeScreen() {
                 onClose={() => setFiltersOpen(false)}
                 onApply={(f, key, dir) => {
                     setFilters(f);
-                    setSortKey(key);
-                    setSortDir(dir);
+                    setSort(key, dir);
                     setFiltersOpen(false);
                 }}
                 countFor={(f) => applyFilters(searched, f).length}
