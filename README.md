@@ -56,17 +56,18 @@ halves. Accuracy is measured on a golden set of ~1000 real files
 
 ## AI models
 
-Measured on the owner's library of ~1000 real files (labels from the catalogues or by hand), not only on
-public datasets:
+Measured on a hand-labelled benchmark of 500 tracks of the owner's library (see [Benchmark](#benchmark));
+figures are from its test half, which no setting was tuned on:
 
-| Result                             | Source                                                                                                                                  | Measured                                                                     |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Year                               | the earlier of Apple Music's (Shazam) and Deezer's date for the ISRC; else Deezer's best match by name; else the file name              | 83 % exact, 92 % within a year (64 tracks against MusicBrainz first release) |
-| Genre                              | 0.7 x the catalogue's genre (Apple Music, else Deezer) + 0.3 x the own model; the own model alone when the catalogue has no sound genre | see below                                                                    |
-| Styles, vocals, moods, instruments | Discogs-EffNet and its MTG heads (Essentia, CC BY-NC-SA 4.0) on 30 s from the middle of the track                                       | vocals / instrumental 94 % (100 tracks)                                      |
-| Lyrics, language                   | LRCLIB, `langdetect`                                                                                                                    |                                                                              |
-| Themes                             | `bge-m3-zeroshot-v2.0` (MIT, int8) on the lyrics without repeated lines, at most two themes scoring 0.5 or more                         | top theme right in 44 % (46 hand-labelled songs, English and Ukrainian)      |
-| BPM, key                           | DSP (`librosa`)                                                                                                                         |                                                                              |
+| Result                     | Source                                                                                                                                  | Measured (test half)                                         |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Year                       | the earlier of Apple Music's (Shazam) and Deezer's date for the ISRC; else Deezer by name; else the file name                           | 80 % exact, 88 % within a year                               |
+| Genre                      | 0.7 x the catalogue's genre (Apple Music, else Deezer) + 0.3 x the own model; the own model alone when the catalogue has no sound genre | 85 % right (main or an equally fitting second genre)         |
+| Vocals                     | Discogs-EffNet's MTG voice head; the gender is MTG's head averaged with the own gender model, both over the patches that hold a voice   | vocal or instrumental 95 %; label 75 %, gender right on 91 % |
+| Styles, moods, instruments | Discogs-EffNet and its MTG heads (Essentia, CC BY-NC-SA 4.0) on 30 s from the middle of the track                                       | not measured yet                                             |
+| Lyrics, language           | LRCLIB, searched under the catalogue's and the app's names, with and without version notes; `langdetect`                                | lyrics for 91 % of sung tracks, language 88 %                |
+| Themes                     | `bge-m3-zeroshot-v2.0` (MIT, int8) on the lyrics without repeated lines, at most two themes scoring 0.5 or more                         | top theme right in 46 %                                      |
+| BPM, key                   | DSP (`librosa`)                                                                                                                         | not measured                                                 |
 
 ONNX files live in `app/ml/model/` (not in git; on the server `~/sortund/models`, mounted read-only):
 `themes_nli/` is built by `uv run python -m scripts.prepare_theme_model`; Discogs-EffNet and its heads are
@@ -90,6 +91,9 @@ Retraining: users' genre fixes are reviewed in the admin panel; approved ones ar
 set and a new version is evaluated on the same test split. A version can be activated only if its accuracy
 and macro-F1 are not worse than the active one, and only one with the worker's feature size.
 
+The own gender model (`app/ml/gender_model.npz`, logistic regression on the voiced patches' embedding) is
+trained on the benchmark's dev half only: `uv run python -m scripts.train_gender_model`.
+
 ```bash
 # label a library and compute its embeddings, rebuild the base dataset, train the next free vN
 cd apps/ai-worker
@@ -99,6 +103,24 @@ uv run python -m scripts.extract_gtzan_features data/genres data/library/gtzan_e
 uv run python -m scripts.build_base_dataset data/library <GTZAN fault-filtered split dir>
 uv run python -m scripts.train_genre_model --version v3 --tune
 ```
+
+## Benchmark
+
+`apps/ai-worker/data/benchmark` (not in git: it names the owner's files) holds 500 tracks labelled by
+hand: artist, title, year, genre, vocals, language and lyric themes, with the method in its `README.md`.
+Tracks split into a dev half for tuning and a test half for reporting, by a hash of the file name.
+`scripts/benchmark.py` runs the current pipeline on them as the app sends them (30 s from the middle,
+Shazam's answers cached in `recognition.jsonl`, so a rerun needs no Shazam and takes about 30 minutes per
+half); `scripts/score_benchmark.py` compares runs:
+
+```bash
+cd apps/ai-worker
+uv run python -m scripts.benchmark --name my-change --split dev
+uv run python -m scripts.score_benchmark base-dev my-change --split dev
+```
+
+Against the version before December 2026 (AST, Whisper, MusicBrainz) on the test half: year exact 12 % ->
+80 %, genre 45 % -> 85 %, vocal label 40 % -> 75 %, lyrics 73 % -> 91 %, top theme 22 % -> 46 %.
 
 ## Development
 
