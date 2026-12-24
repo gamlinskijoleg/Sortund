@@ -20,10 +20,10 @@ def test_audio_tags_raise_when_the_models_are_not_loaded(monkeypatch):
         audio_tags.analyse(np.ones(16000, dtype=np.float32))
 
 
-def test_zero_shot_scores_each_label_against_its_own_contradiction(monkeypatch):
-    # Rows: [contradiction, neutral, entailment]. Each label is a softmax over its own
-    # contradiction and entailment: sigmoid(6 - -5) for "sad", sigmoid(-4 - 3) for "dark".
-    fake_session = SimpleNamespace(run=lambda _out, _feed: [np.array([[-5.0, 0.0, 6.0], [3.0, 0.0, -4.0]])])
+def test_zero_shot_scores_each_label_by_its_own_entailment(monkeypatch):
+    # Rows: [entailment, not entailment]. Each label is a softmax over its own pair:
+    # sigmoid(6 - -5) for "sad", sigmoid(-4 - 3) for "dark".
+    fake_session = SimpleNamespace(run=lambda _out, _feed: [np.array([[6.0, -5.0], [-4.0, 3.0]])])
     fake_tok = SimpleNamespace(
         encode_batch=lambda pairs: [SimpleNamespace(ids=[1, 2], attention_mask=[1, 1]) for _ in pairs]
     )

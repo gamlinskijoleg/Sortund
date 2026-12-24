@@ -1,4 +1,4 @@
-"""ONNX model sessions: an NLI model for zero-shot text tagging; Discogs-EffNet for the audio (``audio_tags``)."""
+"""ONNX model sessions: an NLI model for the themes of lyrics; Discogs-EffNet for the audio (``audio_tags``)."""
 
 import logging
 from dataclasses import dataclass
@@ -17,11 +17,14 @@ logger = logging.getLogger("sortund-ai-pipeline")
 
 LOCAL_MODEL_DIR = Path(__file__).resolve().parent / "model"
 HF_MODEL_REPO = "gamlinskijoleg/sortund-models"
-TEXT_MODEL_FILE = Path("text_zero_shot") / "model.onnx"
+# bge-m3-zeroshot-v2.0 quantised to int8 (scripts/prepare_theme_model.py).
+TEXT_MODEL_FILE = Path("themes_nli") / "model.onnx"
 TOKENIZER_FILE = "tokenizer.json"
 TOKENIZER_PAD = "<pad>"
 # Longest premise + hypothesis pair in tokens; the premise (lyrics) is cut, the hypothesis is kept.
-MAX_TOKENS = 256
+# 256 tokens found no more themes on the labelled lyrics than 192, at 1.3x the time.
+MAX_TOKENS = 192
+TEXT_THREADS = 4
 
 
 @dataclass
@@ -32,12 +35,11 @@ class _LoadedModels:
 
 _models = _LoadedModels()
 
-# MNLI (Natural Language Inference) models output 3 raw scores ("logits") for every text pair:
-#   0 = contradiction (the hypothesis disagrees with the premise),
-#   1 = neutral       (not enough information — ignored by zero-shot classification),
-#   2 = entailment    (the hypothesis logically follows from the premise).
-_CONTRADICTION = 0
-_ENTAILMENT = 2
+# The zero-shot NLI model outputs 2 raw scores ("logits") for every text pair:
+#   0 = entailment     (the hypothesis follows from the premise),
+#   1 = not entailment.
+_ENTAILMENT = 0
+_NOT_ENTAILMENT = 1
 
 
 class ModelNotReadyError(RuntimeError):
@@ -92,8 +94,8 @@ def load_onnx_models() -> None:
         return
 
     opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 2
-    opts.inter_op_num_threads = 2
+    opts.intra_op_num_threads = TEXT_THREADS
+    opts.inter_op_num_threads = 1
     opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
 
     text_path = model_dir / TEXT_MODEL_FILE
@@ -103,7 +105,7 @@ def load_onnx_models() -> None:
             session = ort.InferenceSession(str(text_path), sess_options=opts, providers=["CPUExecutionProvider"])
             _models.text_tokenizer = tokenizer
             _models.text_session = session
-            logger.info("Text zero-shot ONNX successfully loaded.")
+            logger.info("Theme NLI model successfully loaded.")
         except Exception:
             logger.exception("Error initializing text model")
 
@@ -119,11 +121,11 @@ def _nli_logits(
     hypotheses: dict[str, str],
     template: str,
 ) -> tuple[list[str], np.ndarray] | None:
-    """Runs one ONNX batch for ``(premise, hypothesis)`` pairs and returns raw ``(N, 3)`` logits.
+    """Runs one ONNX batch for ``(premise, hypothesis)`` pairs and returns raw ``(N, 2)`` logits.
 
     Each row in the batch tests one candidate label against the same text, e.g.:
       premise    = "I miss you every night..."
-      hypothesis = "This music is sad and melancholic."
+      hypothesis = "This song is about loneliness."
     ``input_ids`` holds token IDs; ``attention_mask`` is 1 for real tokens and 0 for ``<pad>``.
     """
     session, tokenizer = _models.text_session, _models.text_tokenizer
@@ -153,14 +155,13 @@ def zero_shot(
 ) -> dict[str, float]:
     """Multi-label zero-shot classification (e.g. themes: a song can be about love AND war).
 
-    Scores each label independently via a 2-class softmax over ``[contradiction, entailment]``
-    (dropping the neutral logit, matching Hugging Face's zero-shot-classification pipeline).
+    Scores each label independently: the softmax probability of entailment over the pair's two logits.
     """
     result = _nli_logits(premise, hypotheses, template)
     if result is None:
         return {}
     labels, logits = result
-    pair = logits[:, [_CONTRADICTION, _ENTAILMENT]]
+    pair = logits[:, [_NOT_ENTAILMENT, _ENTAILMENT]]
     # Subtract the row max before exp() for numerical stability (prevents overflow).
     pair -= pair.max(axis=1, keepdims=True)
     probs = np.exp(pair)

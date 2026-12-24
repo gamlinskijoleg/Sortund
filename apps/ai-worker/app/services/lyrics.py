@@ -55,6 +55,18 @@ def _strip_lrc(text: str) -> str:
     return "\n".join(line.strip() for line in _LRC_TIMESTAMP_RE.sub("", text).splitlines() if line.strip())
 
 
+def distinct_lines(text: str) -> str:
+    """The lyrics without repeated lines, so a chorus does not fill a text model's token budget."""
+    seen: set[str] = set()
+    lines = []
+    for line in text.splitlines():
+        key = line.strip().casefold()
+        if key and key not in seen:
+            seen.add(key)
+            lines.append(line.strip())
+    return "\n".join(lines)
+
+
 def _norm(value: str) -> str:
     """Case- and punctuation-insensitive form used to compare artist names."""
     return re.sub(r"[\W_]+", "", (value or "").casefold())

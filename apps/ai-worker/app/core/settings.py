@@ -32,7 +32,8 @@ class Settings(BaseSettings):
     TAG_THRESHOLD: float = 0.35
     INSTRUMENT_THRESHOLD: float = 0.25
     STYLE_THRESHOLD: float = 0.2
-    THEME_THRESHOLD: float = 0.2
+    # Best precision at a useful recall on hand-labelled library lyrics (bge-m3-zeroshot-v2.0).
+    THEME_THRESHOLD: float = 0.5
 
 
 settings = Settings()

@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.services import lyrics
-from app.services.lyrics import _lrclib_search, _strip_lrc, detect_text_language, get_lyrics
+from app.services.lyrics import _lrclib_search, _strip_lrc, detect_text_language, distinct_lines, get_lyrics
 
 
 def test_strip_lrc_timestamps():
@@ -189,3 +189,9 @@ async def test_lrclib_other_errors_are_not_retried(mocker):
     session = FakeLrclibSession([FakeLrclibResponse(500)])
     assert await _lrclib_search(session, {"q": "x"}) is None
     sleep.assert_not_awaited()
+
+
+def test_distinct_lines_keeps_the_first_of_each_line():
+    text = "Thunder\n\n  thunder \nI was caught\nThunder\nIn the middle of a railroad track"
+    assert distinct_lines(text) == "Thunder\nI was caught\nIn the middle of a railroad track"
+    assert distinct_lines("") == ""

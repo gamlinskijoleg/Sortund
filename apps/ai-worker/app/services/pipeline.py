@@ -20,7 +20,7 @@ from app.ml.tagging import Detections, build_tags, ranked
 from app.schemas.analysis import AnalyzeResult, FingerprintResult, LabelScore, Recognition
 from app.services.deezer import fetch_release, fetch_year_by_isrc
 from app.services.fingerprint import fingerprint_for
-from app.services.lyrics import get_lyrics
+from app.services.lyrics import distinct_lines, get_lyrics
 from app.services.shazam import recognize_via_shazam_local
 from app.services.youtube import fetch_and_validate_youtube_metadata
 
@@ -29,6 +29,8 @@ logger = logging.getLogger("sortund-ai-pipeline")
 GENRE_MIN_CONFIDENCE = 0.2
 # Moods are independent yes / no heads: one counts when the head says yes.
 MOOD_MIN_CONFIDENCE = 0.5
+# On hand-labelled library lyrics a third theme was right less often than wrong.
+MAX_THEMES = 2
 
 
 class GenreModelMissingError(Exception):
@@ -188,12 +190,11 @@ async def execute_analysis_pipeline(
     lyrics = await get_lyrics(meta.artist, meta.title, has_vocals=audio.has_vocals)
 
     themes = []
-    # The zero-shot text model (BART-large-MNLI) is English-only.
-    if lyrics.text and lyrics.language == "en":
+    if lyrics.text:
         theme_scores = await asyncio.to_thread(
-            zero_shot, lyrics.text[:1200], THEME_HYPOTHESES, "This song is about {}."
+            zero_shot, distinct_lines(lyrics.text), THEME_HYPOTHESES, "This song is about {}."
         )
-        themes = ranked(theme_scores, threshold=settings.THEME_THRESHOLD, limit=3)
+        themes = ranked(theme_scores, threshold=settings.THEME_THRESHOLD, limit=MAX_THEMES)
     moods = ranked(audio.moods, threshold=MOOD_MIN_CONFIDENCE, limit=3)
 
     if audio.has_vocals:

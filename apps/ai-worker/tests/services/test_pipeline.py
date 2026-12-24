@@ -239,7 +239,7 @@ async def test_without_a_hint_the_file_name_is_the_title(mocker):
 
 
 @pytest.mark.asyncio
-async def test_pipeline_skips_english_nli_for_ukrainian_lyrics(registry, audio, mocker):
+async def test_ukrainian_lyrics_get_themes_too(registry, audio, mocker):
     mocker.patch(
         "app.services.pipeline.fetch_and_validate_youtube_metadata",
         new_callable=AsyncMock,
@@ -248,9 +248,11 @@ async def test_pipeline_skips_english_nli_for_ukrainian_lyrics(registry, audio, 
     mocker.patch(
         "app.services.pipeline.get_lyrics",
         new_callable=AsyncMock,
-        return_value=LyricsResult("Коли настане день закінчиться війна", "lrclib", "uk", 0.99),
+        return_value=LyricsResult("Коли настане день\nзакінчиться війна\nКоли настане день", "lrclib", "uk", 0.99),
     )
-    zs_multi = mocker.patch("app.services.pipeline.zero_shot", return_value={"war": 0.9})
+    zero_shot = mocker.patch(
+        "app.services.pipeline.zero_shot", return_value={"war": 0.9, "love": 0.6, "homeland": 0.55, "party": 0.1}
+    )
 
     recognition = Recognition(artist="Океан Ельзи", title="Обійми", shazam_key="99")
     result = await execute_analysis_pipeline(
@@ -258,5 +260,5 @@ async def test_pipeline_skips_english_nli_for_ukrainian_lyrics(registry, audio, 
     )
 
     assert result.language == "uk"
-    assert result.themes == []
-    assert zs_multi.call_count == 0
+    assert [t.label for t in result.themes] == ["war", "love"]  # at most two, each above the threshold
+    assert zero_shot.call_args.args[0] == "Коли настане день\nзакінчиться війна"  # the chorus once
