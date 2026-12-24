@@ -8,8 +8,9 @@
   `README.md`), new model version; the backend refuses to swap versions of different `feature_size`.
 - Genre-model versions `app/ml/genre_models/vN.*` are made by training and immutable: use the next free
   `vN`. A version is activated only if accuracy and macro-F1 are not worse than the active one (REQ 75).
-- Thresholds in `app/core/settings.py` are calibrated on the labelled library (`data/library`): re-check
-  there after changing a model.
+- Measure every model or threshold change with `scripts/benchmark.py` (README, Benchmark): tune on the
+  dev half, report on the test half. Anything trained on benchmark labels (`scripts/train_gender_model.py`)
+  uses the dev half only, or the test half stops being a fair check.
 - LRCLIB (HTTP 429) and Deezer (error code 4) rate-limit, and a batch analysis hits the limits: wait
   them out instead of treating the answer as "not found".
 - Results are cached per (fingerprint, model version): a format change leaves old cache rows without the
