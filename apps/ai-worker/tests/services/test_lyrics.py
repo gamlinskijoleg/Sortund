@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.services import lyrics
-from app.services.lyrics import _strip_lrc, detect_text_language, get_lyrics
+from app.services.lyrics import _lrclib_search, _strip_lrc, detect_text_language, get_lyrics
 
 
 def test_strip_lrc_timestamps():
@@ -125,3 +125,67 @@ def test_pick_lrclib_rejects_unrelated_same_script_title():
     # Cross-script transliteration (Latin vs Japanese) still allowed
     jp = [{"artistName": "Ado", "trackName": "シャルル", "plainLyrics": "ok"}]
     assert lyrics.pick_lrclib(jp, "Ado", require_artist=True, title="Charles").text == "ok"
+
+
+class FakeLrclibResponse:
+    def __init__(self, status, body=None, retry_after=None):
+        self.status = status
+        self.body = body
+        self.headers = {"Retry-After": retry_after} if retry_after is not None else {}
+
+    async def json(self):
+        return self.body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        pass
+
+
+class FakeLrclibSession:
+    def __init__(self, responses):
+        self.responses = responses
+        self.calls = 0
+
+    def get(self, url, params=None):
+        self.calls += 1
+        return self.responses.pop(0)
+
+
+@pytest.mark.asyncio
+async def test_lrclib_rate_limit_is_waited_out(mocker):
+    sleep = mocker.patch("app.services.lyrics.asyncio.sleep")
+    session = FakeLrclibSession([FakeLrclibResponse(429, retry_after="1"), FakeLrclibResponse(200, [{"id": 1}])])
+    assert await _lrclib_search(session, {"q": "x"}) == [{"id": 1}]
+    sleep.assert_awaited_once_with(1.0)
+
+
+@pytest.mark.asyncio
+async def test_lrclib_retry_wait_is_capped_and_survives_a_bad_header(mocker):
+    sleep = mocker.patch("app.services.lyrics.asyncio.sleep")
+    session = FakeLrclibSession(
+        [
+            FakeLrclibResponse(429, retry_after="120"),
+            FakeLrclibResponse(429, retry_after="soon"),
+            FakeLrclibResponse(200, []),
+        ]
+    )
+    assert await _lrclib_search(session, {"q": "x"}) == []
+    assert [c.args[0] for c in sleep.await_args_list] == [5.0, 1.0]
+
+
+@pytest.mark.asyncio
+async def test_lrclib_gives_up_after_repeated_rate_limits(mocker):
+    mocker.patch("app.services.lyrics.asyncio.sleep")
+    session = FakeLrclibSession([FakeLrclibResponse(429, retry_after="1") for _ in range(10)])
+    assert await _lrclib_search(session, {"q": "x"}) is None
+    assert session.calls == 4
+
+
+@pytest.mark.asyncio
+async def test_lrclib_other_errors_are_not_retried(mocker):
+    sleep = mocker.patch("app.services.lyrics.asyncio.sleep")
+    session = FakeLrclibSession([FakeLrclibResponse(500)])
+    assert await _lrclib_search(session, {"q": "x"}) is None
+    sleep.assert_not_awaited()

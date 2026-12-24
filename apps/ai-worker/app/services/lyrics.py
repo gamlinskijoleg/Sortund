@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass
@@ -25,6 +26,10 @@ LrclibResults = list[dict]
 # Shorter texts give unreliable language detection.
 MIN_TEXT_FOR_LANGUAGE = 20
 _LRC_TIMESTAMP_RE = re.compile(r"\[\d+:\d+(?:\.\d+)?\]")
+# LRCLIB answers 429 with Retry-After (1 s) once one address sends ~20 quick requests, as a batch
+# analysis does; without a retry those tracks silently lose their lyrics.
+LRCLIB_ATTEMPTS = 4
+MAX_RETRY_WAIT_S = 5.0
 
 # Deterministic langdetect results.
 DetectorFactory.seed = 0
@@ -124,12 +129,25 @@ def pick_lrclib(
     return None
 
 
+def _retry_wait(retry_after: str | None) -> float:
+    try:
+        return min(max(float(retry_after or 1), 0.0), MAX_RETRY_WAIT_S)
+    except ValueError:
+        return 1.0
+
+
 async def _lrclib_search(session: aiohttp.ClientSession, params: dict[str, str]) -> LrclibResults | None:
-    async with session.get(f"{settings.LRCLIB_URL}/search", params=params) as response:
-        if response.status != HTTPStatus.OK:
-            return None
-        data = await response.json()
-    return data if isinstance(data, list) else None
+    for _ in range(LRCLIB_ATTEMPTS):
+        async with session.get(f"{settings.LRCLIB_URL}/search", params=params) as response:
+            if response.status == HTTPStatus.OK:
+                data = await response.json()
+                return data if isinstance(data, list) else None
+            if response.status != HTTPStatus.TOO_MANY_REQUESTS:
+                return None
+            wait = _retry_wait(response.headers.get("Retry-After"))
+        await asyncio.sleep(wait)
+    logger.warning("LRCLIB kept answering 429 Too Many Requests")
+    return None
 
 
 async def fetch_lyrics_lrclib(artist: str, title: str) -> LrclibLyrics | None:
