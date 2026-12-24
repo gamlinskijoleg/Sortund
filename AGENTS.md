@@ -7,7 +7,7 @@ human documentation (architecture, analysis flow, deployment); read the section 
 | ---------------- | --------------------------------------------------------- | -------------------------- |
 | `apps/frontend`  | Expo / React Native app (TypeScript, SQLite, expo-router) | `apps/frontend/AGENTS.md`  |
 | `apps/backend`   | NestJS + PostgreSQL, admin panel in `public/admin`        | `apps/backend/AGENTS.md`   |
-| `apps/ai-worker` | FastAPI + ONNX taggers, own genre model, Whisper          | `apps/ai-worker/AGENTS.md` |
+| `apps/ai-worker` | FastAPI + ONNX models, own genre model, catalogue lookups | `apps/ai-worker/AGENTS.md` |
 | `.github`        | CI/CD pipeline, versioning, Dependabot                    | `.github/AGENTS.md`        |
 | `ops`            | server scripts: deploy, alerts, backups                   | `ops/AGENTS.md`            |
 | `packages/*`     | shared ESLint, Jest and Prettier config                   |                            |

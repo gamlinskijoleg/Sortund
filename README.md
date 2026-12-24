@@ -7,8 +7,8 @@ and organises it by genre, mood, language, themes, tempo and key.
 
 ```
 Mobile app (Expo) --HTTPS--> Backend (NestJS + PostgreSQL) --HTTP--> AI worker (FastAPI)
-  SQLite library              auth, queue, limits, cache,              fingerprint, Shazam, MusicBrainz,
-  player, playlists           sync, admin panel, Swagger               AST + own genre model, Whisper
+  SQLite library              auth, queue, limits, cache,              Shazam, Deezer, LRCLIB,
+  player, playlists           sync, admin panel, Swagger               Discogs-EffNet + own genre model
 ```
 
 - **Mobile app** (`apps/frontend`) - scans the device's _Music_ folder into local SQLite (works offline),
@@ -25,11 +25,13 @@ Mobile app (Expo) --HTTPS--> Backend (NestJS + PostgreSQL) --HTTP--> AI worker (
   (`since`) returns what reached the server after that time, including edits made offline earlier. When
   a different account signs in on a phone that holds another account's favourites, tags, edits and
   playlists, the app asks whether to add them to the new account or start clean.
-- **AI worker** (`apps/ai-worker`) - recognises the track (Shazam fingerprint -> MusicBrainz /
-  YouTube Music; the app's cleaned artist/title when not recognised), runs the AST AudioSet tagger, DSP
-  (BPM, key), the **own genre classifier** (logistic regression on AST + DSP features, trained on GTZAN),
-  a zero-shot NLI text model, LRCLIB lyrics (time-synced when available) with a Whisper fallback and
-  language detection. It also answers the online name check (`/v1/lookup-names`: YouTube Music, Deezer).
+- **AI worker** (`apps/ai-worker`) - recognises the track (Shazam fingerprint; the app's cleaned
+  artist/title when not recognised), takes the release year and the catalogue's genre from Apple Music
+  (through Shazam) and Deezer, runs Discogs-EffNet on the fragment (styles, vocals, moods, instruments
+  and the embedding of the **own genre classifier**), finds LRCLIB lyrics (time-synced when available),
+  their language and, with a multilingual zero-shot NLI model, their themes. DSP gives BPM and key. It
+  also answers the online name check (`/v1/lookup-names`: YouTube Music, Deezer). Models and measured
+  accuracy: [AI models](#ai-models).
 
 ## Track names
 
@@ -52,27 +54,50 @@ halves. Accuracy is measured on a golden set of ~1000 real files
 4. The app polls job statuses (_queued / processing / done / error_); when the user's queue is empty the
    backend sends an Expo push notification.
 
-## Genre model
+## AI models
 
-|                      |                                                                               |
-| -------------------- | ----------------------------------------------------------------------------- |
-| Features             | 527 AudioSet probabilities (AST, averaged over 3 x 10 s) + 67 DSP descriptors |
-| Classifier           | multinomial logistic regression, C = 0.01 (chosen by validation)              |
-| Data                 | GTZAN, 999 tracks, 10 genres; fixed stratified 80/20 split                    |
-| v1 on the test split | **accuracy 0.88, macro-F1 0.88** (`app/ml/genre_models/v1.json`)              |
+Measured on the owner's library of ~1000 real files (labels from the catalogues or by hand), not only on
+public datasets:
 
-GTZAN repeats some artists, so a random split is known to overestimate accuracy on unseen music.
+| Result                             | Source                                                                                                                                  | Measured                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Year                               | the earlier of Apple Music's (Shazam) and Deezer's date for the ISRC; else Deezer's best match by name; else the file name              | 83 % exact, 92 % within a year (64 tracks against MusicBrainz first release) |
+| Genre                              | 0.7 x the catalogue's genre (Apple Music, else Deezer) + 0.3 x the own model; the own model alone when the catalogue has no sound genre | see below                                                                    |
+| Styles, vocals, moods, instruments | Discogs-EffNet and its MTG heads (Essentia, CC BY-NC-SA 4.0) on 30 s from the middle of the track                                       | vocals / instrumental 94 % (100 tracks)                                      |
+| Lyrics, language                   | LRCLIB, `langdetect`                                                                                                                    |                                                                              |
+| Themes                             | `bge-m3-zeroshot-v2.0` (MIT, int8) on the lyrics without repeated lines, at most two themes scoring 0.5 or more                         | top theme right in 44 % (46 hand-labelled songs, English and Ukrainian)      |
+| BPM, key                           | DSP (`librosa`)                                                                                                                         |                                                                              |
+
+ONNX files live in `app/ml/model/` (not in git; on the server `~/sortund/models`, mounted read-only):
+`themes_nli/` is built by `uv run python -m scripts.prepare_theme_model`; Discogs-EffNet and its heads are
+downloaded from essentia.upf.edu into `~/.cache/essentia` (a volume) on the first start unless
+`app/ml/model/essentia/` holds them.
+
+### Genre model
+
+|                      |                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| Features             | Discogs-EffNet embedding (1280 values, averaged over the fragment's 3 s patches)                       |
+| Classifier           | multinomial logistic regression, C = 0.1 (chosen by validation)                                        |
+| Data                 | GTZAN with the fault-filtered split (Kereliuk, Sturm, Larsen 2015) + the labelled library, 1450 tracks |
+| Test split           | no artist in both parts: GTZAN's filtered test list, library artists by hash                           |
+| v2 on the test split | **accuracy 0.69, macro-F1 0.60** (GTZAN part 0.79; library part 0.44 against Deezer's genres)          |
+
+The catalogue's genre outweighs the model, because on the library the catalogues agree with each other far
+more often (Apple Music and Deezer: 82 % of 34 tracks) than any audio model agrees with them.
 
 Retraining: users' genre fixes are reviewed in the admin panel; approved ones are added to the training
 set and a new version is evaluated on the same test split. A version can be activated only if its accuracy
-and macro-F1 are not worse than the active one.
+and macro-F1 are not worse than the active one, and only one with the worker's feature size.
 
 ```bash
-# rebuild the feature dataset (needs data/genres/<genre>/*.wav) and train a new version
-# (pick the next free vN: an existing version is never overwritten)
+# label a library and compute its embeddings, rebuild the base dataset, train the next free vN
 cd apps/ai-worker
-uv run python -m scripts.build_genre_dataset --source data/genres
-uv run python -m scripts.train_genre_model --version v2 --tune
+uv run python -m scripts.label_library_deezer <music dir> data/library/deezer.jsonl
+uv run python -m scripts.extract_library_features <music dir> data/library/features.npz
+uv run python -m scripts.extract_gtzan_features data/genres data/library/gtzan_effnet.npz
+uv run python -m scripts.build_base_dataset data/library <GTZAN fault-filtered split dir>
+uv run python -m scripts.train_genre_model --version v3 --tune
 ```
 
 ## Development

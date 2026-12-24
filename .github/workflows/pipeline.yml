@@ -535,7 +535,7 @@ jobs:
                       "${SERVER#*@}" "${SERVER%@*}" > ~/.ssh/config
 
             # Runtime secrets: ~/sortund/worker.env (WORKER_TOKEN shared with the backend, HF_TOKEN,
-            # WHISPER_MODEL, ...). ONNX models are kept in ~/sortund/models, so a start does not depend
+            # ...). ONNX models are kept in ~/sortund/models, so a start does not depend
             # on the private Hugging Face repository. Loading the models takes minutes, hence the timeout.
             - name: Deploy the AI worker
               run: |

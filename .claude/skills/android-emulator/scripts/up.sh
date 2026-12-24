@@ -26,7 +26,7 @@ if [ $FULL = 1 ]; then
     docker start sortund-pg-local >/dev/null
     for i in $(seq 1 30); do docker exec sortund-pg-local pg_isready -U postgres >/dev/null 2>&1 && break; sleep 2; done
     curl -s -o /dev/null http://127.0.0.1:8000/health ||
-        (cd "$ROOT/apps/ai-worker" && ENABLE_WHISPER=false nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 >"$OUT/worker.log" 2>&1 &) >/dev/null 2>&1 </dev/null
+        (cd "$ROOT/apps/ai-worker" && nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 >"$OUT/worker.log" 2>&1 &) >/dev/null 2>&1 </dev/null
     curl -s -o /dev/null http://127.0.0.1:3000/ ||
         (cd "$ROOT/apps/backend" && nohup pnpm exec nest start >"$OUT/backend.log" 2>&1 &) >/dev/null 2>&1 </dev/null
 fi
