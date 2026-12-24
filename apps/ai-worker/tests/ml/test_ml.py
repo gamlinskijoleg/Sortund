@@ -109,6 +109,25 @@ def test_train_evaluate_and_serialise():
     assert base64.b64encode(model.to_bytes())
 
 
+def test_metrics_say_what_the_version_was_tested_on():
+    x, labels = _dataset()
+    splits = ["test" if i % 4 == 0 else "train" for i in range(len(labels))]
+    sources = ["gtzan" if i % 2 == 0 else "library" for i in range(len(labels))]
+    _, metrics = train_model("vt", LabeledFeatures(x, labels, splits, sources), regularization=1.0)
+    dataset = metrics["dataset"]
+    assert dataset["split"] == "fixed"
+    assert dataset["sources"] == ["gtzan", "library"]
+    parts = dataset["test_parts"]
+    assert parts["gtzan"]["test_samples"] + parts["library"]["test_samples"] == metrics["test_samples"]
+    assert parts["library"]["test_samples"] == 0  # every 4th sample is even, so all test samples are GTZAN
+
+
+def test_metrics_without_sources_only_name_the_split():
+    x, labels = _dataset()
+    _, metrics = train_model("vt", LabeledFeatures(x, labels), regularization=1.0)
+    assert metrics["dataset"] == {"split": "random"}
+
+
 def test_corrections_with_unknown_labels_are_ignored():
     x, labels = _dataset()
     _, metrics = train_model(

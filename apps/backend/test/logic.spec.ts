@@ -25,6 +25,7 @@ describe("compareMetrics (model activation rule)", () => {
         const legacy = metrics(0.9, 0.9); // v1: AST features, no feature_size recorded
         expect(compareMetrics(effnet, legacy)).toEqual({
             canActivate: false,
+            incompatible: true,
             accuracyDelta: null,
             macroF1Delta: null,
         });
@@ -46,7 +47,8 @@ describe("compareMetrics (model activation rule)", () => {
     });
 
     it("refuses when any metric is worse", () => {
-        expect(compareMetrics(metrics(0.79, 0.9), metrics(0.8, 0.8)).canActivate).toBe(false);
+        const worse = compareMetrics(metrics(0.79, 0.9), metrics(0.8, 0.8));
+        expect(worse).toMatchObject({ canActivate: false, incompatible: false });
         expect(compareMetrics(metrics(0.9, 0.79), metrics(0.8, 0.8)).canActivate).toBe(false);
     });
 

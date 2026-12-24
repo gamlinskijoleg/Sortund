@@ -479,6 +479,31 @@
         return `<table class="confusion"><tr><th>істина \\ прогноз</th>${head}</tr>${rows}</table>`;
     }
 
+    const SOURCES = { gtzan: "GTZAN", library: "бібліотека власника" };
+    const REFERENCES = { gtzan_fault_filtered: "на GTZAN з поділом fault-filtered" };
+
+    /** What a version was trained and tested on; metrics of versions on different tests are not comparable. */
+    function datasetInfo(dataset) {
+        if (!dataset) return "";
+        const sources = (dataset.sources || []).map((s) => SOURCES[s] || s).join(" + ");
+        const split =
+            dataset.split === "fixed"
+                ? "фіксований тест без спільних виконавців у навчанні й тесті"
+                : "випадковий поділ 80/20 (той самий виконавець буває і в навчанні, і в тесті, тож точність завищена)";
+        const parts = Object.entries(dataset.test_parts || {})
+            .map(
+                ([s, p]) =>
+                    `${esc(SOURCES[s] || s)}: <b>${fmtPct(p.accuracy)}</b> (${p.test_samples})`
+            )
+            .join(", ");
+        const refs = Object.entries(dataset.reference || {})
+            .map(([k, r]) => `${esc(REFERENCES[k] || k)}: <b>${fmtPct(r.accuracy)}</b>`)
+            .join(", ");
+        return `<div class="muted" style="margin-top:6px">Дані: ${esc(sources || "невідомо")}; ${esc(split)}.</div>
+            ${parts ? `<div class="metric-row"><span>Точність за частинами тесту: ${parts}</span></div>` : ""}
+            ${refs ? `<div class="metric-row"><span>Довідково ${refs}</span></div>` : ""}`;
+    }
+
     function f1Bars(metrics) {
         return Object.entries(metrics.f1_per_genre)
             .map(
@@ -510,7 +535,9 @@
                     ${
                         v.isActive
                             ? ""
-                            : `<button data-a="activate" ${c && !c.canActivate ? 'disabled title="Метрики гірші за активну версію"' : ""} class="${c && c.canActivate ? "primary" : ""}">Активувати</button>`
+                            : c && c.incompatible
+                              ? '<span class="badge">архів</span><span class="muted">несумісна з поточним воркером: навчена на інших ознаках</span>'
+                              : `<button data-a="activate" ${c && !c.canActivate ? 'disabled title="Метрики гірші за активну версію"' : ""} class="${c && c.canActivate ? "primary" : ""}">Активувати</button>`
                     }
                 </div>
                 ${
@@ -520,6 +547,7 @@
                         <span>Macro-F1: <b>${m.macro_f1.toFixed(3)}</b>${c ? delta(c.macroF1Delta) : ""}</span>
                         <span class="muted">тестових прикладів: ${m.test_samples ?? "—"}, навчальних: ${m.train_samples ?? "—"}</span>
                     </div>
+                    ${datasetInfo(m.dataset)}
                     <details><summary>F1 за жанрами та матриця помилок</summary>
                         <div class="grid2" style="margin-top:12px"><div>${f1Bars(m)}</div><div style="overflow-x:auto">${confusionTable(m)}</div></div>
                     </details>`

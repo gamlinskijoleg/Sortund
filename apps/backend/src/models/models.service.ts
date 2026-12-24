@@ -22,6 +22,8 @@ const SEED_RETRY_MS = 60_000;
 
 export interface ModelComparison {
     canActivate: boolean;
+    /** Trained on other features than the active version: it cannot run on this worker at all. */
+    incompatible: boolean;
     accuracyDelta: number | null;
     macroF1Delta: number | null;
 }
@@ -35,16 +37,18 @@ export function compareMetrics(
     candidate: ModelMetrics | null,
     active: ModelMetrics | null
 ): ModelComparison {
-    if (!candidate) return { canActivate: false, accuracyDelta: null, macroF1Delta: null };
-    if (!active) return { canActivate: true, accuracyDelta: null, macroF1Delta: null };
+    const none = { incompatible: false, accuracyDelta: null, macroF1Delta: null };
+    if (!candidate) return { ...none, canActivate: false };
+    if (!active) return { ...none, canActivate: true };
     if (candidate.feature_size !== active.feature_size) {
-        return { canActivate: false, accuracyDelta: null, macroF1Delta: null };
+        return { ...none, canActivate: false, incompatible: true };
     }
     const accuracyDelta = candidate.accuracy - active.accuracy;
     const macroF1Delta = candidate.macro_f1 - active.macro_f1;
     const eps = 1e-9;
     return {
         canActivate: accuracyDelta >= -eps && macroF1Delta >= -eps,
+        incompatible: false,
         accuracyDelta: Math.round(accuracyDelta * 10000) / 10000,
         macroF1Delta: Math.round(macroF1Delta * 10000) / 10000,
     };
@@ -296,7 +300,9 @@ export class ModelsService implements OnApplicationBootstrap {
         const comparison = compareMetrics(candidate.metrics, active?.metrics ?? null);
         if (!comparison.canActivate) {
             throw new ConflictException({
-                message: "The candidate model is worse than the active one and cannot be activated",
+                message: comparison.incompatible
+                    ? "The candidate model was trained on other features and cannot run on this worker"
+                    : "The candidate model is worse than the active one and cannot be activated",
                 comparison,
             });
         }

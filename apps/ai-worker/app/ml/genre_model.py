@@ -51,6 +51,8 @@ class LabeledFeatures:
     labels: Sequence[str]
     splits: Sequence[str] | None = None
     """"train" / "test" per sample (the base dataset's fixed, artist-disjoint split)."""
+    sources: Sequence[str] | None = None
+    """Where each sample comes from ("gtzan", "library"), so test accuracy can be reported per source."""
 
 
 @dataclass
@@ -175,6 +177,20 @@ def evaluate(model: GenreModel, features: np.ndarray, labels: Sequence[str]) -> 
     }
 
 
+def dataset_summary(model: GenreModel, base: LabeledFeatures, test_idx: np.ndarray) -> dict:
+    """What the version was trained and tested on, with test accuracy per source of the data."""
+    summary: dict = {"split": "fixed" if base.splits is not None else "random"}
+    if base.sources is not None:
+        sources = np.asarray(base.sources)
+        summary["sources"] = sorted(set(sources.tolist()))
+        summary["test_parts"] = {}
+        for source in summary["sources"]:
+            idx = test_idx[sources[test_idx] == source]
+            part = evaluate(model, base.features[idx].astype(np.float64), np.asarray(base.labels)[idx].tolist())
+            summary["test_parts"][source] = {"accuracy": part["accuracy"], "test_samples": part["test_samples"]}
+    return summary
+
+
 def train_model(
     version: str,
     base: LabeledFeatures,
@@ -228,6 +244,7 @@ def train_model(
         intercept=intercept,
     )
     metrics = evaluate(model, base.features[test_idx].astype(np.float64), labels_arr[test_idx].tolist())
+    metrics["dataset"] = dataset_summary(model, base, test_idx)
     metrics.update(
         {
             "version": version,
@@ -259,6 +276,7 @@ class GenreModelRegistry:
                     npz["features"].astype(np.float32),
                     [str(x) for x in npz["labels"]],
                     [str(x) for x in npz["splits"]] if "splits" in npz.files else None,
+                    [str(x).split("/")[0] for x in npz["names"]] if "names" in npz.files else None,
                 )
         return self._base
 
