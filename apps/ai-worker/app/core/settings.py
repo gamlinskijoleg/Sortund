@@ -21,8 +21,10 @@ class Settings(BaseSettings):
     # Inverse L2 strength of the logistic regression, chosen by validation (scripts/train_genre_model).
     GENRE_REGULARIZATION: float = 0.1
 
-    # Discogs-EffNet and the MTG heads (https://essentia.upf.edu/models/).
+    # Discogs-EffNet and the MTG heads (https://essentia.upf.edu/models/): the bundled copy, else
+    # downloaded once into the cache directory (a volume in the container).
     ESSENTIA_MODEL_DIR: Path = _DEFAULT_GENRE_MODEL_DIR.parent / "model" / "essentia"
+    ESSENTIA_CACHE_DIR: Path = Path.home() / ".cache" / "essentia"
 
     LRCLIB_URL: str = "https://lrclib.net/api"
 

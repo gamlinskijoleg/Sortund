@@ -116,3 +116,25 @@ def test_discogs_styles_map_to_the_apps_genres():
     assert genre_of_style("Folk, World, & Country---Celtic") == "folk"
     assert genre_of_style("Stage & Screen---Score") == "soundtrack"
     assert genre_of_style("Children's---Nursery Rhymes") is None
+
+
+def test_bundled_models_are_used_when_complete(tmp_path, mocker):
+    download = mocker.patch("app.ml.audio_tags.urllib.request.urlretrieve")
+    for name in audio_tags.model_files():
+        (tmp_path / name).write_bytes(b"x")
+    assert audio_tags.model_directory(tmp_path, tmp_path / "cache") == tmp_path
+    download.assert_not_called()
+
+
+def test_missing_models_are_downloaded_into_the_cache_once(tmp_path, mocker):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "gender-discogs-effnet-1.onnx").write_bytes(b"x")
+    download = mocker.patch("app.ml.audio_tags.urllib.request.urlretrieve")
+
+    assert audio_tags.model_directory(tmp_path / "bundled", cache) == cache
+
+    urls = [call.args[0] for call in download.call_args_list]
+    assert len(urls) == len(audio_tags.model_files()) - 1
+    assert "https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx" in urls
+    assert all(url.startswith("https://essentia.upf.edu/models/") for url in urls)

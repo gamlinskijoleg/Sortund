@@ -17,7 +17,6 @@ dependencies = [
     "soundfile",
     "huggingface_hub",
     "pydantic-settings>=2.16.4",
-    "faster-whisper>=1.2.1",
     "langdetect>=1.0.9",
     "aiohttp>=3.9",
     "tokenizers>=0.23.3",
@@ -88,8 +87,8 @@ ignore = [
 
 [tool.ruff.lint.flake8-tidy-imports]
 # Heavy libraries are imported where they are used (TID253), which also exempts them from PLC0415:
-# sklearn is needed only for training, faster-whisper (CTranslate2) only on the first transcription.
-banned-module-level-imports = ["sklearn", "faster_whisper"]
+# sklearn is needed only for training.
+banned-module-level-imports = ["sklearn"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app"]

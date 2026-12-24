@@ -7,7 +7,9 @@ the embedding.
 
 from __future__ import annotations
 
+import logging
 import threading
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +17,7 @@ import numpy as np
 
 from app.core.genres import GENRES, genre_of_style
 from app.core.settings import settings
-from app.ml.effnet import Effnet, EffnetOutput, Head
+from app.ml.effnet import METADATA_FILE, Effnet, EffnetOutput, Head
 
 # MTG Jamendo instrument classes -> the instrument names the app already translates.
 _INSTRUMENTS = {
@@ -64,6 +66,9 @@ RAP_THRESHOLD = 0.5
 # label is just "vocal".
 GENDER_THRESHOLD = 0.7
 
+logger = logging.getLogger("sortund-ai-pipeline")
+EFFNET_NAME = METADATA_FILE.removesuffix(".json")
+
 HEAD_FILES = {
     "voice": "voice_instrumental-discogs-effnet-1",
     "gender": "gender-discogs-effnet-1",
@@ -92,10 +97,37 @@ class _Models:
     heads: dict[str, Head] = {}  # noqa: RUF012 - filled once under the lock
 
 
-def load(model_dir: Path) -> None:
+ESSENTIA_MODELS_URL = "https://essentia.upf.edu/models"
+
+
+def model_files() -> dict[str, str]:
+    """Every file the audio tags need -> its path under ESSENTIA_MODELS_URL."""
+    files = {
+        f"{EFFNET_NAME}.{ext}": f"feature-extractors/discogs-effnet/{EFFNET_NAME}.{ext}" for ext in ("onnx", "json")
+    }
+    for name in HEAD_FILES.values():
+        head = name.removesuffix("-discogs-effnet-1")
+        files.update({f"{name}.{ext}": f"classification-heads/{head}/{name}.{ext}" for ext in ("onnx", "json")})
+    return files
+
+
+def model_directory(bundled: Path, cache: Path) -> Path:
+    """``bundled`` when it holds every model file, else ``cache`` with the missing files downloaded."""
+    if all((bundled / name).exists() for name in model_files()):
+        return bundled
+    cache.mkdir(parents=True, exist_ok=True)
+    for name, path in model_files().items():
+        if not (cache / name).exists():
+            logger.info("Downloading %s from the Essentia model site", name)
+            urllib.request.urlretrieve(f"{ESSENTIA_MODELS_URL}/{path}", cache / name)  # noqa: S310 - fixed https URL
+    return cache
+
+
+def load(bundled: Path, cache: Path) -> None:
     """Loads Discogs-EffNet and the heads (idempotent)."""
     with _Models.lock:
         if _Models.effnet is None:
+            model_dir = model_directory(bundled, cache)
             _Models.heads = {name: Head(model_dir, file) for name, file in HEAD_FILES.items()}
             _Models.effnet = Effnet(model_dir)
 

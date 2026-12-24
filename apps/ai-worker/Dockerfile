@@ -26,7 +26,7 @@ ENV HOME=/home/user \
 
 WORKDIR $HOME/app
 
-# Model caches (Hugging Face, Whisper) live here; created by `user` so a mounted volume inherits the ownership.
+# Model caches (Hugging Face) live here; created by `user` so a mounted volume inherits the ownership.
 RUN mkdir -p $HOME/.cache
 
 # Install dependencies using uv

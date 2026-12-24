@@ -108,7 +108,7 @@ def load_onnx_models() -> None:
             logger.exception("Error initializing text model")
 
     try:
-        audio_tags.load(settings.ESSENTIA_MODEL_DIR)
+        audio_tags.load(settings.ESSENTIA_MODEL_DIR, settings.ESSENTIA_CACHE_DIR)
         logger.info("Discogs-EffNet and its heads successfully loaded.")
     except Exception:
         logger.exception("Error initializing the audio models")
