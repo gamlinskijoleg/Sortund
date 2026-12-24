@@ -20,6 +20,8 @@ class Recognition(BaseModel):
     artwork: str | None = None
     isrc: str | None = None
     shazam_key: str | None = None
+    genre: str | None = None
+    """Apple Music's genre of the recording ("Alternative", "Hip-Hop/Rap")."""
 
 
 class FingerprintResult(BaseModel):

@@ -10,6 +10,8 @@ const recognitionSchema = z.object({
     artwork: z.string().nullish(),
     isrc: z.string().nullish(),
     shazam_key: z.string().nullish(),
+    /** Apple Music's genre of the recording. */
+    genre: z.string().nullish(),
 });
 export type Recognition = z.infer<typeof recognitionSchema>;
 

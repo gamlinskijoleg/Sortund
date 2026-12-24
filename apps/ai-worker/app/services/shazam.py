@@ -49,6 +49,7 @@ async def recognize_via_shazam_local(file_path: str) -> Recognition | None:
                 artwork=(track.get("images") or {}).get("coverart"),
                 isrc=track.get("isrc"),
                 shazam_key=str(track["key"]) if track.get("key") else None,
+                genre=(track.get("genres") or {}).get("primary"),
             )
     except Exception as e:  # noqa: BLE001 — recognition is optional; any Shazam failure falls back to tags
         logger.warning("Shazam recognition failure: %s", e)

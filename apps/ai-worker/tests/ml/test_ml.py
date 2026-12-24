@@ -3,78 +3,16 @@ import base64
 import numpy as np
 import pytest
 
-from app.core.taxonomy import MOOD_LABELS
-from app.ml.features import (
-    AST_MAX_FRAMES,
-    FEATURE_SIZE,
-    NUM_AUDIOSET_CLASSES,
-    SAMPLE_RATE,
-    ast_input_from_waveform,
-    compute_dsp,
-    embedding_from_features,
-    estimate_key,
-    split_ast_windows,
-)
+from app.ml.features import SAMPLE_RATE, compute_dsp, embedding_from_features, estimate_key
 from app.ml.genre_model import GenreModel, LabeledFeatures, evaluate, split_indices, train_model
-from app.ml.tagging import (
-    Detections,
-    audio_mood_scores,
-    build_tags,
-    combine_scores,
-    detect_instruments,
-    detect_styles,
-    detect_vocal,
-    ranked,
-)
+from app.ml.tagging import Detections, build_tags, ranked
 from app.schemas.analysis import LabelScore, Recognition
 from app.services.fingerprint import fingerprint_for, local_fingerprint
-
-
-def probs_with(**values):
-    p = np.zeros(NUM_AUDIOSET_CLASSES, dtype=np.float32)
-    for idx, v in values.items():
-        p[int(idx.lstrip("i"))] = v
-    return p
-
 
 # ── Tagging ─────────────────────────────────────────────────────────────────
 
 
-def test_detect_vocal_instrumental():
-    label, conf, has_vocals = detect_vocal(probs_with(i153=0.8))
-    assert (label, has_vocals) == ("instrumental", False)
-    assert 0.5 <= conf <= 1
-
-
-def test_detect_vocal_female_and_rap():
-    label, _, has = detect_vocal(probs_with(i27=0.4, i33=0.3, i32=0.05))
-    assert (label, has) == ("female", True)
-    label, _, _ = detect_vocal(probs_with(i36=0.5, i27=0.05))
-    assert label == "rap"
-
-
-def test_detect_instruments_drops_redundant_parent_and_low_scores():
-    found = detect_instruments(probs_with(i140=0.5, i141=0.4, i153=0.01))
-    assert [i.label for i in found] == ["Electric guitar"]
-
-
-def test_detect_styles():
-    assert [s.label for s in detect_styles(probs_with(i241=0.4))] == ["techno"]
-
-
-def test_mood_scores_sum_to_one_and_follow_cues():
-    quiet = audio_mood_scores(probs_with(i246=0.01), bpm=60, rms_mean=0.01)
-    loud = audio_mood_scores(probs_with(i280=0.05), bpm=150, rms_mean=0.25)
-    assert set(quiet) == set(MOOD_LABELS)
-    assert abs(sum(quiet.values()) - 1) < 1e-6
-    assert max(quiet, key=quiet.get) == "calm"
-    assert max(loud, key=loud.get) == "energetic"
-
-
-def test_combine_and_rank():
-    combined = combine_scores({"a": 1.0, "b": 0.0}, {"a": 0.0, "b": 1.0}, 0.75)
-    assert combined["a"] == pytest.approx(0.75)
-    assert combine_scores({"a": 1.0}, {}, 0.5) == {"a": 1.0}
+def test_rank_keeps_labels_above_the_threshold():
     assert [r.label for r in ranked({"x": 0.1, "y": 0.5, "z": 0.3}, threshold=0.2)] == ["y", "z"]
 
 
@@ -98,13 +36,6 @@ def test_build_tags_applies_threshold():
 # ── Features ────────────────────────────────────────────────────────────────
 
 
-def test_ast_input_shape_and_windows():
-    y = np.random.default_rng(0).normal(scale=0.1, size=SAMPLE_RATE * 25).astype(np.float32)
-    windows = split_ast_windows(y)
-    assert len(windows) == 2  # 25 s -> two full 10.24 s windows, short tail dropped
-    assert ast_input_from_waveform(windows[0]).shape == (AST_MAX_FRAMES, 128)
-
-
 def test_estimate_key_recognises_c_major_profile():
     profile = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
     key, conf = estimate_key(profile)
@@ -123,7 +54,6 @@ def test_compute_dsp_tempo_of_click_track():
     for start in range(0, len(y), beat):
         y[start : start + 200] = np.hanning(200) * 0.8
     dsp = compute_dsp(y)
-    assert dsp.vector.shape[0] + NUM_AUDIOSET_CLASSES == FEATURE_SIZE
     assert dsp.bpm is not None
     assert abs(dsp.bpm - 120) < 6
 
@@ -132,7 +62,6 @@ def test_compute_dsp_silence():
     dsp = compute_dsp(np.zeros(SAMPLE_RATE * 2, dtype=np.float32))
     assert dsp.bpm is None
     assert dsp.key is None
-    assert not dsp.vector.any()
 
 
 def test_embedding_is_normalised():

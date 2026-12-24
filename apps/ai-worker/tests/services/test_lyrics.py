@@ -1,6 +1,5 @@
 from unittest.mock import AsyncMock
 
-import numpy as np
 import pytest
 
 from app.services import lyrics
@@ -21,7 +20,7 @@ def test_detect_text_language():
 @pytest.mark.asyncio
 async def test_no_vocals_skips_everything(mocker):
     lrclib = mocker.patch("app.services.lyrics.fetch_lyrics_lrclib", new_callable=AsyncMock)
-    result = await get_lyrics("A", "T", np.zeros(10, np.float32), has_vocals=False)
+    result = await get_lyrics("A", "T", has_vocals=False)
     assert result.text is None
     assert result.language is None
     lrclib.assert_not_called()
@@ -37,24 +36,17 @@ async def test_lrclib_lyrics_used_first(mocker):
             "[00:01.00] I will always love you\n[00:04.00] and I will never leave you alone tonight",
         ),
     )
-    whisper = mocker.patch("app.services.lyrics.transcribe_vocals")
-    result = await get_lyrics("A", "T", np.zeros(10, np.float32), has_vocals=True)
+    result = await get_lyrics("A", "T", has_vocals=True)
     assert result.source == "lrclib"
     assert result.language == "en"
     assert result.synced.startswith("[00:01.00]")
-    whisper.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_whisper_fallback_uses_confident_language_only(mocker):
+async def test_no_lyrics_found_means_no_text_and_no_language(mocker):
     mocker.patch("app.services.lyrics.fetch_lyrics_lrclib", new_callable=AsyncMock, return_value=None)
-    mocker.patch("app.services.lyrics.transcribe_vocals", return_value=("la la la", "uk", 0.92))
-    result = await get_lyrics("A", "T", np.zeros(10, np.float32), has_vocals=True)
-    assert (result.source, result.language, result.language_confidence) == ("whisper", "uk", 0.92)
-
-    mocker.patch("app.services.lyrics.transcribe_vocals", return_value=("garbage", "eu", 0.51))
-    result = await get_lyrics("A", "T", np.zeros(10, np.float32), has_vocals=True)
-    assert result.language is None
+    result = await get_lyrics("A", "T", has_vocals=True)
+    assert (result.text, result.source, result.language) == (None, None, None)
 
 
 @pytest.mark.asyncio
@@ -106,30 +98,25 @@ def test_synced_lyrics_kept_next_to_plain_text():
 
 
 @pytest.mark.asyncio
-async def test_lrclib_instrumental_skips_whisper(mocker):
+async def test_lrclib_instrumental_has_no_text(mocker):
     mocker.patch(
         "app.services.lyrics.fetch_lyrics_lrclib", new_callable=AsyncMock, return_value=lyrics.LrclibLyrics("")
     )
-    whisper = mocker.patch("app.services.lyrics.transcribe_vocals")
-    result = await get_lyrics("Artist", "Track", np.zeros(16000, np.float32), has_vocals=True)
+    result = await get_lyrics("Artist", "Track", has_vocals=True)
     assert result.text is None
     assert result.source is None
-    whisper.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_short_lrclib_text_respects_whisper_language_confidence(mocker):
+async def test_short_lrclib_text_keeps_the_text_without_a_language(mocker):
     mocker.patch(
         "app.services.lyrics.fetch_lyrics_lrclib",
         new_callable=AsyncMock,
         return_value=lyrics.LrclibLyrics("La la la"),
     )
-    mocker.patch("app.services.lyrics.transcribe_vocals", return_value=(None, "ja", 0.2))
-    result = await get_lyrics("Artist", "Short", np.zeros(16000, np.float32), has_vocals=True)
-    assert result.text == "La la la"
-    assert result.source == "lrclib"
+    result = await get_lyrics("Artist", "Short", has_vocals=True)
+    assert (result.text, result.source) == ("La la la", "lrclib")
     assert result.language is None
-    assert result.language_confidence == 0.0
 
 
 def test_pick_lrclib_rejects_unrelated_same_script_title():

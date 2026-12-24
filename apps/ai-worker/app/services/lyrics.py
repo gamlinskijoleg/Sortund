@@ -1,42 +1,29 @@
-"""Lyrics and vocal-language detection.
+"""Lyrics and their language.
 
-1. LRCLIB (open lyrics database) is queried by artist / title — exact published lyrics.
-2. If nothing is found, the vocal part of the fragment is transcribed with Whisper (faster-whisper),
-   which also reports the spoken language.
-3. The language of the text is detected with ``langdetect``; Whisper's own guess is the fallback.
+1. LRCLIB (crowd-sourced lyrics database, often time-synced) is searched by artist and title.
+2. The language of the text is detected with ``langdetect``.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import TYPE_CHECKING
 
 import aiohttp
-import numpy as np
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 
 from app.core.settings import settings
 from app.core.utils import is_known_artist
-
-if TYPE_CHECKING:
-    from faster_whisper import WhisperModel
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
 # LRCLIB search response: a JSON array of track records.
 LrclibResults = list[dict]
 
-MIN_WHISPER_LANGUAGE_CONFIDENCE = 0.7
 # Shorter texts give unreliable language detection.
 MIN_TEXT_FOR_LANGUAGE = 20
-# Whisper segment filters — it hallucinates on instrumental parts.
-MAX_NO_SPEECH_PROB = 0.6
-MIN_AVG_LOGPROB = -1.0
-MAX_COMPRESSION_RATIO = 2.4
 _LRC_TIMESTAMP_RE = re.compile(r"\[\d+:\d+(?:\.\d+)?\]")
 
 # Deterministic langdetect results.
@@ -44,18 +31,9 @@ DetectorFactory.seed = 0
 
 
 @dataclass
-class _WhisperState:
-    model: WhisperModel | None = None
-    failed: bool = False
-
-
-_whisper = _WhisperState()
-
-
-@dataclass
 class LyricsResult:
     text: str | None
-    source: str | None  # "lrclib" | "whisper" | None
+    source: str | None  # "lrclib" | None
     language: str | None  # ISO 639-1 code
     language_confidence: float
     # LRC text with "[mm:ss.xx]" line timestamps (LRCLIB only) for lyrics that follow playback.
@@ -188,67 +166,12 @@ def detect_text_language(text: str) -> tuple[str | None, float]:
     return best.lang, round(float(best.prob), 3)
 
 
-def _get_whisper() -> WhisperModel | None:
-    if _whisper.model is None and not _whisper.failed and settings.ENABLE_WHISPER:
-        try:
-            # faster-whisper pulls in CTranslate2; loaded on first use, not at worker start-up.
-            from faster_whisper import WhisperModel
-
-            _whisper.model = WhisperModel(settings.WHISPER_MODEL, device="cpu", compute_type="int8")
-            logger.info("Whisper model %r loaded.", settings.WHISPER_MODEL)
-        except Exception:
-            _whisper.failed = True
-            logger.exception("Whisper unavailable")
-    return _whisper.model
-
-
-def transcribe_vocals(y: np.ndarray) -> tuple[str | None, str | None, float]:
-    """Transcribes the fragment with Whisper. Returns (text, language, language_probability)."""
-    model = _get_whisper()
-    if model is None or y.size == 0:
-        return None, None, 0.0
-    try:
-        segments, info = model.transcribe(
-            y.astype(np.float32),
-            beam_size=1,
-            condition_on_previous_text=False,
-            no_speech_threshold=MAX_NO_SPEECH_PROB,
-        )
-        lines = [
-            s.text.strip()
-            for s in segments
-            # Drop low-confidence / repetitive segments.
-            if s.no_speech_prob < MAX_NO_SPEECH_PROB
-            and s.avg_logprob > MIN_AVG_LOGPROB
-            and s.compression_ratio < MAX_COMPRESSION_RATIO
-            and s.text.strip()
-        ]
-    except Exception:
-        logger.exception("Whisper transcription failed")
-        return None, None, 0.0
-    return "\n".join(lines) or None, info.language, round(float(info.language_probability), 3)
-
-
-async def get_lyrics(artist: str, title: str, y: np.ndarray, *, has_vocals: bool) -> LyricsResult:
+async def get_lyrics(artist: str, title: str, *, has_vocals: bool) -> LyricsResult:
+    """LRCLIB's lyrics of a vocal track and their language; nothing for an instrumental one."""
     if not has_vocals:
         return LyricsResult(None, None, None, 0.0)
-
     found = await fetch_lyrics_lrclib(artist, title)
-    if found is not None and not found.text:
+    if found is None or not found.text:
         return LyricsResult(None, None, None, 0.0)
-    text = found.text if found else None
-    synced = found.synced if found else None
-    if text:
-        language, confidence = detect_text_language(text)
-        if language:
-            return LyricsResult(text, "lrclib", language, confidence, synced)
-
-    transcript, whisper_lang, whisper_conf = await asyncio.to_thread(transcribe_vocals, y)
-    # Whisper's audio-based language identification is far more reliable than text detection on a
-    # short, noisy transcript, so it is used as is — but only when it is reasonably confident.
-    if whisper_conf < MIN_WHISPER_LANGUAGE_CONFIDENCE:
-        whisper_lang, whisper_conf = None, 0.0
-    if text:
-        # Lyrics found, but text language detection failed — rely on Whisper's language only.
-        return LyricsResult(text, "lrclib", whisper_lang, whisper_conf, synced)
-    return LyricsResult(transcript, "whisper" if transcript else None, whisper_lang, whisper_conf)
+    language, confidence = detect_text_language(found.text)
+    return LyricsResult(found.text, "lrclib", language, confidence, found.synced)

@@ -6,39 +6,38 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from app.ml.features import ast_input_from_waveform, load_audio
-from app.ml.models import ModelNotReadyError, _models, audioset_probabilities, zero_shot_single_label
+from app.ml import audio_tags
+from app.ml.effnet import PATCH_FRAMES, mel_spectrogram, patches
+from app.ml.features import load_audio
+from app.ml.models import _models, zero_shot
 from app.services import musicbrainz
 from app.services.shazam import shazam_client
 
 
-def test_audioset_probabilities_raises_when_model_not_loaded(monkeypatch):
-    monkeypatch.setattr(_models, "audio_session", None)
-    with pytest.raises(ModelNotReadyError):
-        audioset_probabilities(np.ones(16000, dtype=np.float32))
+def test_audio_tags_raise_when_the_models_are_not_loaded(monkeypatch):
+    monkeypatch.setattr(audio_tags._Models, "effnet", None)
+    with pytest.raises(RuntimeError, match="not loaded"):
+        audio_tags.analyse(np.ones(16000, dtype=np.float32))
 
 
-def test_zero_shot_single_label_uses_raw_entailment_logits(monkeypatch):
-    # Contradiction logits = -5, Entailment logits = [6.0, 2.0]
-    # Sigmoid(ent - contra): p1 = sigmoid(11) ≈ 0.99998, p2 = sigmoid(7) ≈ 0.99909
-    # Old broken math (p / sum(p)) gave 0.5002 vs 0.4998!
-    # True softmax([6.0, 2.0]) gives exp(4)/(exp(4)+1) ≈ 0.9820 vs 0.0180.
-    fake_session = SimpleNamespace(run=lambda _out, _feed: [np.array([[-5.0, 0.0, 6.0], [-5.0, 0.0, 2.0]])])
+def test_zero_shot_scores_each_label_against_its_own_contradiction(monkeypatch):
+    # Rows: [contradiction, neutral, entailment]. Each label is a softmax over its own
+    # contradiction and entailment: sigmoid(6 - -5) for "sad", sigmoid(-4 - 3) for "dark".
+    fake_session = SimpleNamespace(run=lambda _out, _feed: [np.array([[-5.0, 0.0, 6.0], [3.0, 0.0, -4.0]])])
     fake_tok = SimpleNamespace(
         encode_batch=lambda pairs: [SimpleNamespace(ids=[1, 2], attention_mask=[1, 1]) for _ in pairs]
     )
     monkeypatch.setattr(_models, "text_session", fake_session)
     monkeypatch.setattr(_models, "text_tokenizer", fake_tok)
 
-    scores = zero_shot_single_label("sad song", {"sad": "sad", "dark": "dark"})
+    scores = zero_shot("sad song", {"sad": "sad", "dark": "dark"})
     assert scores["sad"] > 0.95
     assert scores["dark"] < 0.05
 
 
 def test_one_sample_waveform_and_nan_wav_do_not_crash(tmp_path):
-    # 1-sample waveform used to crash np.squeeze() -> 0-D scalar
-    out = ast_input_from_waveform(np.array([0.1], dtype=np.float32))
-    assert out.shape == (1024, 128)
+    # A one-sample waveform still makes one (silence-padded) model patch.
+    assert patches(mel_spectrogram(np.array([0.1], dtype=np.float32))).shape == (1, PATCH_FRAMES, 96)
 
     # NaN float32 WAV used to crash librosa.to_mono / valid_audio
     wav = tmp_path / "nan.wav"

@@ -15,24 +15,22 @@ class Settings(BaseSettings):
 
     # Genre classifier
     GENRE_MODEL_DIR: Path = _DEFAULT_GENRE_MODEL_DIR
-    DEFAULT_GENRE_MODEL_VERSION: str = "v1"
-    # Weight of the own audio model vs. the zero-shot text prior (by artist + title).
-    GENRE_AUDIO_WEIGHT: float = 0.8
-    # Inverse L2 strength of the logistic regression; 0.01 was chosen by validation on GTZAN.
-    GENRE_REGULARIZATION: float = 0.01
+    DEFAULT_GENRE_MODEL_VERSION: str = "v2"
+    # Weight of the catalogue's genre (Apple Music, Deezer) against the own audio model's scores.
+    CATALOGUE_GENRE_WEIGHT: float = 0.7
+    # Inverse L2 strength of the logistic regression, chosen by validation (scripts/train_genre_model).
+    GENRE_REGULARIZATION: float = 0.1
 
-    # Lyrics / language
-    ENABLE_WHISPER: bool = True
-    WHISPER_MODEL: str = "small"
+    # Discogs-EffNet and the MTG heads (https://essentia.upf.edu/models/).
+    ESSENTIA_MODEL_DIR: Path = _DEFAULT_GENRE_MODEL_DIR.parent / "model" / "essentia"
+
     LRCLIB_URL: str = "https://lrclib.net/api"
 
     # Tags below these confidence values (0..1) are dropped.
     TAG_THRESHOLD: float = 0.35
-    INSTRUMENT_THRESHOLD: float = 0.12
-    STYLE_THRESHOLD: float = 0.15
+    INSTRUMENT_THRESHOLD: float = 0.25
+    STYLE_THRESHOLD: float = 0.2
     THEME_THRESHOLD: float = 0.2
-    # Calibrated on GTZAN: classical/jazz ≈ 0.001, vocal genres > 0.02 in ~90 % of tracks.
-    VOCAL_THRESHOLD: float = 0.02
 
 
 settings = Settings()

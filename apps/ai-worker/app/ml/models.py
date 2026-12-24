@@ -1,7 +1,6 @@
-"""ONNX model sessions: AST audio tagger (AudioSet, 527 classes) and an NLI model for zero-shot text tagging."""
+"""ONNX model sessions: an NLI model for zero-shot text tagging; Discogs-EffNet for the audio (``audio_tags``)."""
 
 import logging
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,7 +11,7 @@ from huggingface_hub import snapshot_download
 from tokenizers import Tokenizer
 
 from app.core.settings import settings
-from app.ml.features import NUM_AUDIOSET_CLASSES, ast_input_from_waveform, split_ast_windows
+from app.ml import audio_tags
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
@@ -23,14 +22,12 @@ TOKENIZER_FILE = "tokenizer.json"
 TOKENIZER_PAD = "<pad>"
 # Longest premise + hypothesis pair in tokens; the premise (lyrics) is cut, the hypothesis is kept.
 MAX_TOKENS = 256
-AUDIO_MODEL_FILE = Path("audio_tagger") / "model.onnx"
 
 
 @dataclass
 class _LoadedModels:
     text_session: ort.InferenceSession | None = None
     text_tokenizer: Tokenizer | None = None
-    audio_session: ort.InferenceSession | None = None
 
 
 _models = _LoadedModels()
@@ -41,10 +38,6 @@ _models = _LoadedModels()
 #   2 = entailment    (the hypothesis logically follows from the premise).
 _CONTRADICTION = 0
 _ENTAILMENT = 2
-_VERSION_SUFFIX_RE = re.compile(
-    r"[\(\[][^\)\]]*(?:version|remix|edit|mix|master|feat|ft)[^\)\]]*[\)\]]",
-    flags=re.IGNORECASE,
-)
 
 
 class ModelNotReadyError(RuntimeError):
@@ -52,13 +45,13 @@ class ModelNotReadyError(RuntimeError):
 
 
 def models_ready() -> bool:
-    """True when both ONNX models and the NLI tokenizer are loaded and ready to serve."""
-    return _models.audio_session is not None and _models.text_session is not None and _models.text_tokenizer is not None
+    """True when the audio models and the NLI model with its tokenizer are loaded and ready to serve."""
+    return audio_tags.loaded() and _models.text_session is not None and _models.text_tokenizer is not None
 
 
 def _model_dir() -> Path | None:
     """Directory holding both ONNX models: the bundled one, or a Hugging Face snapshot downloaded on demand."""
-    if (LOCAL_MODEL_DIR / TEXT_MODEL_FILE).exists() and (LOCAL_MODEL_DIR / AUDIO_MODEL_FILE).exists():
+    if (LOCAL_MODEL_DIR / TEXT_MODEL_FILE).exists():
         return LOCAL_MODEL_DIR
     logger.info("Local models not found. Starting download from Hugging Face Model Hub...")
     try:
@@ -114,32 +107,11 @@ def load_onnx_models() -> None:
         except Exception:
             logger.exception("Error initializing text model")
 
-    audio_path = model_dir / AUDIO_MODEL_FILE
-    if audio_path.exists():
-        try:
-            _models.audio_session = ort.InferenceSession(
-                str(audio_path), sess_options=opts, providers=["CPUExecutionProvider"]
-            )
-            logger.info("Audio AST ONNX successfully loaded.")
-        except Exception:
-            logger.exception("Error initializing audio model")
-
-
-def audioset_probabilities(y: np.ndarray) -> np.ndarray:
-    """AudioSet class probabilities averaged over up to three 10-second windows of ``y``."""
-    if y.size == 0:
-        return np.zeros(NUM_AUDIOSET_CLASSES, dtype=np.float32)
-    if _models.audio_session is None:
-        msg = "Audio AST ONNX model is not loaded."
-        raise ModelNotReadyError(msg)
-    batch = np.stack([ast_input_from_waveform(w) for w in split_ast_windows(y)])
-    outputs: Any = _models.audio_session.run(None, {"input_values": batch})
-    logits = np.asarray(outputs[0], dtype=np.float32)
-    return (1.0 / (1.0 + np.exp(-logits))).mean(axis=0).astype(np.float32)
-
-
-def clean_text_for_zero_shot(text: str) -> str:
-    return " ".join(_VERSION_SUFFIX_RE.sub("", text).split()).strip()
+    try:
+        audio_tags.load(settings.ESSENTIA_MODEL_DIR)
+        logger.info("Discogs-EffNet and its heads successfully loaded.")
+    except Exception:
+        logger.exception("Error initializing the audio models")
 
 
 def _nli_logits(
@@ -194,21 +166,3 @@ def zero_shot(
     probs = np.exp(pair)
     probs /= probs.sum(axis=1, keepdims=True)
     return {label: float(probs[i, 1]) for i, label in enumerate(labels)}
-
-
-def zero_shot_single_label(
-    premise: str, hypotheses: dict[str, str], template: str = "This music is {}."
-) -> dict[str, float]:
-    """Single-label zero-shot classification (e.g. picking one primary mood or genre).
-
-    Takes each label's raw entailment logit and applies one softmax across all labels so the
-    returned probabilities sum to 1.0 and labels compete directly against each other.
-    """
-    result = _nli_logits(premise, hypotheses, template)
-    if result is None:
-        return {}
-    labels, logits = result
-    entailment = logits[:, _ENTAILMENT]
-    exp = np.exp(entailment - entailment.max())
-    exp /= exp.sum()
-    return {label: float(p) for label, p in zip(labels, exp, strict=True)}

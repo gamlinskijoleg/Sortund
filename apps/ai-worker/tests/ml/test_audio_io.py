@@ -7,17 +7,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from app.ml.features import (
-    FBANK_FFT,
-    FBANK_MELS,
-    MEL_FLOOR,
-    SAMPLE_RATE,
-    kaldi_mel_filters,
-    load_audio,
-    log_mel_fbank,
-    needs_av,
-    wav_bytes_via_av,
-)
+from app.ml.features import SAMPLE_RATE, load_audio, needs_av, wav_bytes_via_av
 
 NATIVE_RATE = 44100
 
@@ -40,31 +30,6 @@ def write_m4a(path: Path, left: np.ndarray, right: np.ndarray, rate: int = NATIV
                 container.mux(packet)
         for packet in stream.encode(None):
             container.mux(packet)
-
-
-def test_mel_filters_are_kaldi_triangles():
-    filters = kaldi_mel_filters()
-    assert filters.shape == (FBANK_FFT // 2 + 1, FBANK_MELS)
-    assert filters.min() >= 0.0
-    assert filters.max() <= 1.0
-    # 257 FFT bins are too coarse for the narrowest low band, which stays empty, as in the original
-    # feature extractor; all others have a peak. Bin 0 (0 Hz) is below the 20 Hz lower edge.
-    assert (filters.max(axis=0) > 0).sum() == FBANK_MELS - 1
-    assert filters[0].sum() == 0.0
-
-
-def test_fbank_frames_and_floor():
-    one_second = tone(1.0, rate=SAMPLE_RATE)
-    fbank = log_mel_fbank(one_second)
-    assert fbank.shape == (1 + (SAMPLE_RATE - 400) // 160, FBANK_MELS)
-    assert fbank.dtype == np.float32
-    # Silence hits the floor; a 440 Hz tone is loudest in a low band.
-    assert np.allclose(log_mel_fbank(np.zeros(SAMPLE_RATE, dtype=np.float32)), np.log(MEL_FLOOR))
-    assert fbank.mean(axis=0).argmax() < FBANK_MELS // 4
-
-
-def test_fbank_of_too_short_audio_is_empty():
-    assert log_mel_fbank(np.zeros(100, dtype=np.float32)).shape == (0, FBANK_MELS)
 
 
 def test_wav_goes_through_libsndfile(tmp_path):

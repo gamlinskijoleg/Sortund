@@ -8,23 +8,17 @@ from pathlib import Path
 
 import numpy as np
 
+from app.core.genres import genre_of_catalogue
 from app.core.settings import settings
-from app.core.taxonomy import GENRE_TEXT_HYPOTHESES, MOOD_TEXT_HYPOTHESES, THEME_HYPOTHESES
+from app.core.taxonomy import THEME_HYPOTHESES
 from app.core.utils import UNKNOWN_ARTIST, extract_year_from_filename, is_cover_track, is_known_artist
-from app.ml.features import DspSummary, build_feature_vector, compute_dsp, embedding_from_features, load_audio
+from app.ml import audio_tags
+from app.ml.features import compute_dsp, embedding_from_features, load_audio
 from app.ml.genre_model import registry
-from app.ml.models import audioset_probabilities, clean_text_for_zero_shot, zero_shot, zero_shot_single_label
-from app.ml.tagging import (
-    Detections,
-    audio_mood_scores,
-    build_tags,
-    combine_scores,
-    detect_instruments,
-    detect_styles,
-    detect_vocal,
-    ranked,
-)
+from app.ml.models import zero_shot
+from app.ml.tagging import Detections, build_tags, ranked
 from app.schemas.analysis import AnalyzeResult, FingerprintResult, LabelScore, Recognition
+from app.services.deezer import fetch_genre
 from app.services.fingerprint import fingerprint_for
 from app.services.lyrics import get_lyrics
 from app.services.musicbrainz import (
@@ -37,6 +31,8 @@ from app.services.youtube import fetch_and_validate_youtube_metadata
 logger = logging.getLogger("sortund-ai-pipeline")
 
 GENRE_MIN_CONFIDENCE = 0.2
+# Moods are independent yes / no heads: one counts when the head says yes.
+MOOD_MIN_CONFIDENCE = 0.5
 
 
 class GenreModelMissingError(Exception):
@@ -66,6 +62,8 @@ class BaseMetadata:
     artwork: str | None
     isrc: str | None
     source: str
+    genre: str | None = None
+    """The catalogue's genre (Apple Music through Shazam, else Deezer), mapped to the app's genres."""
 
 
 async def recognize(temp_file_path: str, original_filename: str) -> Recognition | None:
@@ -91,7 +89,13 @@ async def get_base_metadata(
         )
         source = "Shazam (acoustic fingerprint)" + (" + YouTube Music" if yt.album else "")
         return BaseMetadata(
-            recognition.artist, recognition.title, yt.album, recognition.artwork, recognition.isrc, source
+            recognition.artist,
+            recognition.title,
+            yt.album,
+            recognition.artwork,
+            recognition.isrc,
+            source,
+            genre_of_catalogue(recognition.genre),
         )
 
     hint_artist, hint_title = name_hint or ("", "")
@@ -121,25 +125,29 @@ async def resolve_year(artist: str, title: str, isrc: str | None, filename: str)
     return (year, "File name") if year else (None, None)
 
 
-def classify_genre(features: np.ndarray, artist: str, title: str, model_version: str) -> tuple[LabelScore | None, dict]:
-    audio_scores = registry.get(model_version).predict(features)
+async def catalogue_genre(meta: BaseMetadata) -> str | None:
+    """The catalogue's genre: Apple Music's from the recognition, else Deezer's for a known artist."""
+    if meta.genre or not is_known_artist(meta.artist):
+        return meta.genre
+    return genre_of_catalogue(await fetch_genre(meta.artist, meta.title))
 
-    text_scores = {}
-    if is_known_artist(artist):
-        text_scores = zero_shot_single_label(
-            clean_text_for_zero_shot(f"{artist} - {title}"),
-            {k: v for k, v in GENRE_TEXT_HYPOTHESES.items() if k in audio_scores},
-        )
-    scores = combine_scores(audio_scores, text_scores, settings.GENRE_AUDIO_WEIGHT)
-    best = max(scores, key=lambda k: scores[k])
+
+def classify_genre(embedding: np.ndarray, catalogue: str | None, model_version: str) -> tuple[LabelScore | None, dict]:
+    """The own model's genre scores, combined with the catalogue's genre when there is one.
+
+    On a labelled library the catalogue agrees with listeners far more often than any audio model can:
+    its genre gets CATALOGUE_GENRE_WEIGHT, so it wins unless it is not a genre the model knows.
+    """
+    scores = registry.get(model_version).predict(embedding)
+    if catalogue:
+        weight = settings.CATALOGUE_GENRE_WEIGHT
+        scores = {g: (1 - weight) * p for g, p in scores.items()}
+        scores[catalogue] = scores.get(catalogue, 0.0) + weight
+    best = max(scores, key=scores.__getitem__)
     rounded = {k: round(v, 4) for k, v in sorted(scores.items(), key=lambda kv: kv[1], reverse=True)}
     if scores[best] < GENRE_MIN_CONFIDENCE:
         return None, rounded
     return LabelScore(label=best, confidence=round(scores[best], 3)), rounded
-
-
-def _analyse_audio(y: np.ndarray) -> tuple[np.ndarray, DspSummary]:
-    return audioset_probabilities(y), compute_dsp(y)
 
 
 async def fingerprint_track(temp_file_path: str, original_filename: str) -> FingerprintResult:
@@ -158,7 +166,8 @@ async def execute_analysis_pipeline(
         raise GenreModelMissingError(model_version)
 
     y = await asyncio.to_thread(load_audio, temp_file_path)
-    audio_task = asyncio.create_task(asyncio.to_thread(_analyse_audio, y))
+    audio_task = asyncio.create_task(asyncio.to_thread(audio_tags.analyse, y))
+    dsp_task = asyncio.create_task(asyncio.to_thread(compute_dsp, y))
 
     recognition = options.recognition
     if recognition is None and not options.skip_recognition:
@@ -166,38 +175,33 @@ async def execute_analysis_pipeline(
 
     meta = await get_base_metadata(recognition, original_filename, options.name_hint)
     year_task = asyncio.create_task(resolve_year(meta.artist, meta.title, meta.isrc, original_filename))
+    catalogue = await catalogue_genre(meta)
 
-    probs, dsp = await audio_task
-    features = build_feature_vector(probs, dsp)
+    audio = await audio_task
+    genre, genre_scores = classify_genre(audio.embedding, catalogue, model_version)
+    lyrics = await get_lyrics(meta.artist, meta.title, has_vocals=audio.has_vocals)
 
-    genre, genre_scores = await asyncio.to_thread(classify_genre, features, meta.artist, meta.title, model_version)
-    instruments = detect_instruments(probs)
-    styles = detect_styles(probs)
-    vocal_label, vocal_conf, has_vocals = detect_vocal(probs)
-
-    lyrics = await get_lyrics(meta.artist, meta.title, y, has_vocals=has_vocals)
-
-    mood_scores = audio_mood_scores(probs, dsp.bpm, dsp.rms_mean)
     themes = []
-    # The bundled zero-shot NLI model (BART-large-MNLI) is English-only; running it on Cyrillic
-    # lyrics truncates at ~220 chars and injects noisy moods/themes.
+    # The zero-shot text model (BART-large-MNLI) is English-only.
     if lyrics.text and lyrics.language == "en":
-        snippet = lyrics.text[:1200]
-        text_moods = await asyncio.to_thread(zero_shot_single_label, snippet, MOOD_TEXT_HYPOTHESES, "This song is {}.")
-        mood_scores = combine_scores(mood_scores, text_moods, 0.6)
-        theme_scores = await asyncio.to_thread(zero_shot, snippet, THEME_HYPOTHESES, "This song is about {}.")
+        theme_scores = await asyncio.to_thread(
+            zero_shot, lyrics.text[:1200], THEME_HYPOTHESES, "This song is about {}."
+        )
         themes = ranked(theme_scores, threshold=settings.THEME_THRESHOLD, limit=3)
-    moods = ranked(mood_scores, limit=3)
+    moods = ranked(audio.moods, threshold=MOOD_MIN_CONFIDENCE, limit=3)
 
-    if has_vocals:
+    if audio.has_vocals:
         language = lyrics.language
         language_conf = lyrics.language_confidence if language else None
     else:
-        language, language_conf = "instrumental", vocal_conf
+        language, language_conf = "instrumental", audio.vocal_confidence
 
     year, year_source = await year_task
+    dsp = await dsp_task
     mean, scale = registry.embedding_stats()
-    embedding = embedding_from_features(features, mean, scale)
+    embedding = embedding_from_features(audio.embedding, mean, scale)
+    styles = [LabelScore(label=name, confidence=round(conf, 3)) for name, conf in audio.styles]
+    instruments = [LabelScore(label=name, confidence=round(conf, 3)) for name, conf in audio.instruments]
 
     language_tag = LabelScore(label=language, confidence=language_conf) if language and language_conf else None
     tags = build_tags(
@@ -206,7 +210,7 @@ async def execute_analysis_pipeline(
             styles=styles,
             moods=moods,
             instruments=instruments,
-            vocal=LabelScore(label=vocal_label, confidence=vocal_conf),
+            vocal=LabelScore(label=audio.vocal, confidence=audio.vocal_confidence),
             language=language_tag,
             themes=themes,
         )
@@ -230,8 +234,8 @@ async def execute_analysis_pipeline(
         mood_confidence=moods[0].confidence if moods else None,
         moods=moods,
         instruments=instruments,
-        vocal=vocal_label,
-        vocal_confidence=vocal_conf,
+        vocal=audio.vocal,
+        vocal_confidence=audio.vocal_confidence,
         language=language,
         language_confidence=language_conf,
         lyrics=lyrics.text,
@@ -243,19 +247,18 @@ async def execute_analysis_pipeline(
         key_confidence=dsp.key_confidence if dsp.key else None,
         tags=tags,
         embedding=[round(float(v), 5) for v in embedding],
-        features=[round(float(v), 6) for v in features],
+        features=[round(float(v), 6) for v in audio.embedding],
         processing_ms=int((time.perf_counter() - started) * 1000),
     )
     logger.info(
-        "Analysis complete: %s - %s | genre=%s mood=%s vocal=%s lang=%s bpm=%s key=%s in %d ms",
+        "Analysis complete: %s - %s | genre=%s (catalogue %s) mood=%s vocal=%s lang=%s in %d ms",
         result.artist,
         result.title,
         result.genre,
+        catalogue,
         result.mood,
         result.vocal,
         result.language,
-        result.bpm,
-        result.key,
         result.processing_ms,
     )
     return result

@@ -3,8 +3,9 @@ from unittest.mock import AsyncMock
 import numpy as np
 import pytest
 
-from app.ml.features import FEATURE_SIZE, NUM_AUDIOSET_CLASSES, NUM_DSP_FEATURES, DspSummary
-from app.ml.genre_model import BASE_DATASET_FILE, GenreModelRegistry
+from app.ml.audio_tags import AudioTags
+from app.ml.features import DspSummary
+from app.ml.genre_model import BASE_DATASET_FILE, FEATURE_SIZE, GenreModelRegistry
 from app.schemas.analysis import Recognition, YTMetadata
 from app.services import pipeline
 from app.services.lyrics import LyricsResult
@@ -22,25 +23,38 @@ def registry(tmp_path, mocker):
     rng = np.random.default_rng(1)
     labels = np.array(["hiphop"] * 20 + ["classical"] * 20)
     features = rng.normal(size=(40, FEATURE_SIZE)).astype(np.float32)
-    features[:20, 36] += 5  # "rapping" probability high for hip hop
+    features[:20, 0] += 5  # dimension 0 marks hip hop
     np.savez_compressed(tmp_path / BASE_DATASET_FILE, features=features, labels=labels, names=np.arange(40))
     reg = GenreModelRegistry(str(tmp_path))
-    reg.train("v1", regularization=1.0)
+    reg.train("v2", regularization=1.0)
     mocker.patch("app.services.pipeline.registry", reg)
+    mocker.patch("app.services.pipeline.settings.DEFAULT_GENRE_MODEL_VERSION", "v2")
     return reg
+
+
+def tags(*, hiphop: bool, vocal: str = "rap", moods: dict[str, float] | None = None) -> AudioTags:
+    embedding = np.zeros(FEATURE_SIZE, dtype=np.float32)
+    embedding[0] = 5.0 if hiphop else -5.0
+    return AudioTags(
+        embedding=embedding,
+        genre_scores={},
+        styles=[("Trap", 0.6)] if hiphop else [],
+        vocal=vocal,
+        vocal_confidence=0.9,
+        has_vocals=vocal != "instrumental",
+        moods=moods or {"energetic": 0.8, "calm": 0.1},
+        instruments=[("drum machine", 0.7)] if hiphop else [("piano", 0.8)],
+    )
 
 
 @pytest.fixture
 def audio(mocker):
-    probs = np.zeros(NUM_AUDIOSET_CLASSES, dtype=np.float32)
-    probs[36] = 0.6  # rapping
-    probs[27] = 0.3  # singing
-    probs[162] = 0.5  # drum kit
-    probs[280] = 0.05  # exciting music
-    dsp = DspSummary(bpm=95.0, key="A minor", key_confidence=0.4, rms_mean=0.2, vector=np.zeros(NUM_DSP_FEATURES))
     mocker.patch("app.services.pipeline.load_audio", return_value=np.zeros(16000, dtype=np.float32))
-    mocker.patch("app.services.pipeline._analyse_audio", return_value=(probs, dsp))
-    return probs
+    mocker.patch("app.services.pipeline.audio_tags.analyse", return_value=tags(hiphop=True))
+    mocker.patch(
+        "app.services.pipeline.compute_dsp", return_value=DspSummary(bpm=95.0, key="A minor", key_confidence=0.4)
+    )
+    return mocker.patch("app.services.pipeline.fetch_genre", new_callable=AsyncMock, return_value=None)
 
 
 @pytest.mark.asyncio
@@ -73,41 +87,44 @@ async def test_pipeline_with_recognition(registry, audio, mocker):
         new_callable=AsyncMock,
         return_value=LyricsResult("we fight for our freedom", "lrclib", "en", 0.99),
     )
-    mocker.patch("app.services.pipeline.zero_shot_single_label", return_value={})
     mocker.patch("app.services.pipeline.zero_shot", return_value={"freedom": 0.9, "love": 0.1})
     shazam = mocker.patch("app.services.pipeline.recognize_via_shazam_local", new_callable=AsyncMock)
 
-    recognition = Recognition(artist="Artist", title="Title", artwork="http://art", isrc="X", shazam_key="42")
+    recognition = Recognition(
+        artist="Artist", title="Title", artwork="http://art", isrc="X", shazam_key="42", genre="Hip-Hop/Rap"
+    )
     result = await execute_analysis_pipeline(
         "t.mp3", "file.mp3", AnalysisOptions(recognition=recognition, skip_recognition=True)
     )
 
     shazam.assert_not_called()
     assert result.fingerprint == "shz:42"
-    assert result.model_version == "v1"
+    assert result.model_version == "v2"
     assert (result.artist, result.title, result.album, result.year) == ("Artist", "Title", "LP", 2010)
     assert result.metadata_source.startswith("Shazam")
     assert result.genre == "hiphop"
+    assert result.genre_confidence > 0.8  # the catalogue (0.7) plus the model agreeing
+    audio.assert_not_called()  # Apple's genre came with the recognition: no Deezer lookup
     assert result.vocal == "rap"
     assert result.language == "en"
     assert [t.label for t in result.themes] == ["freedom"]
     assert result.bpm == 95.0
     assert result.key == "A minor"
-    assert {i.label for i in result.instruments} == {"Drum kit"}
+    assert {i.label for i in result.instruments} == {"drum machine"}
+    assert [m.label for m in result.moods] == ["energetic"]
     categories = {t.category for t in result.tags}
-    assert {"genre", "vocal", "language", "theme", "instrument", "mood"} <= categories
+    assert {"genre", "style", "vocal", "language", "theme", "instrument", "mood"} <= categories
     assert all(t.confidence >= 0 for t in result.tags)
     assert len(result.embedding) == FEATURE_SIZE
     assert len(result.features) == FEATURE_SIZE
 
 
 @pytest.mark.asyncio
-async def test_pipeline_filename_fallback_instrumental(registry, mocker):
-    probs = np.zeros(NUM_AUDIOSET_CLASSES, dtype=np.float32)
-    probs[153] = 0.7  # piano only
-    dsp = DspSummary(bpm=70.0, key="C major", key_confidence=0.5, rms_mean=0.02, vector=np.zeros(NUM_DSP_FEATURES))
-    mocker.patch("app.services.pipeline.load_audio", return_value=np.zeros(16000, dtype=np.float32))
-    mocker.patch("app.services.pipeline._analyse_audio", return_value=(probs, dsp))
+async def test_pipeline_filename_fallback_instrumental(registry, audio, mocker):
+    mocker.patch(
+        "app.services.pipeline.audio_tags.analyse",
+        return_value=tags(hiphop=False, vocal="instrumental", moods={"calm": 0.9, "happy": 0.2}),
+    )
     mocker.patch("app.services.pipeline.recognize_via_shazam_local", new_callable=AsyncMock, return_value=None)
     mocker.patch(
         "app.services.pipeline.fetch_and_validate_youtube_metadata",
@@ -115,7 +132,6 @@ async def test_pipeline_filename_fallback_instrumental(registry, mocker):
         return_value=YTMetadata(title="Nocturne", artist="Chopin"),
     )
     mocker.patch("app.services.pipeline.resolve_year", new_callable=AsyncMock, return_value=(None, None))
-    mocker.patch("app.services.pipeline.zero_shot_single_label", return_value={})
     lyrics = mocker.patch("app.services.pipeline.get_lyrics", new_callable=AsyncMock)
     lyrics.return_value = LyricsResult(None, None, None, 0.0)
 
@@ -123,10 +139,34 @@ async def test_pipeline_filename_fallback_instrumental(registry, mocker):
 
     assert result.metadata_source == "File name"
     assert result.fingerprint.startswith(("loc:", "raw:"))
+    assert result.genre == "classical"  # Deezer knew nothing: the own model decides
     assert result.vocal == "instrumental"
     assert result.language == "instrumental"
     assert result.mood == "calm"
     assert any(t.label == "instrumental" for t in result.tags)
+
+
+@pytest.mark.asyncio
+async def test_catalogue_genre_outweighs_the_audio_model(registry, audio, mocker):
+    audio.return_value = "Classical"  # Deezer's album genre for an unrecognised track
+    mocker.patch("app.services.pipeline.recognize_via_shazam_local", new_callable=AsyncMock, return_value=None)
+    mocker.patch(
+        "app.services.pipeline.fetch_and_validate_youtube_metadata",
+        new_callable=AsyncMock,
+        return_value=YTMetadata(title="Song", artist="Some Band"),
+    )
+    mocker.patch("app.services.pipeline.resolve_year", new_callable=AsyncMock, return_value=(None, None))
+    mocker.patch(
+        "app.services.pipeline.get_lyrics", new_callable=AsyncMock, return_value=LyricsResult(None, None, None, 0.0)
+    )
+
+    result = await execute_analysis_pipeline(
+        "t.mp3", "Some Band - Song.mp3", AnalysisOptions(name_hint=("Some Band", "Song"))
+    )
+
+    assert audio.await_args.args == ("Some Band", "Song")
+    assert result.genre == "classical"  # the model alone would say hip hop
+    assert result.genre_scores["hiphop"] < result.genre_scores["classical"]
 
 
 @pytest.mark.asyncio
@@ -182,7 +222,6 @@ async def test_pipeline_skips_english_nli_for_ukrainian_lyrics(registry, audio, 
         new_callable=AsyncMock,
         return_value=LyricsResult("Коли настане день закінчиться війна", "lrclib", "uk", 0.99),
     )
-    zs_single = mocker.patch("app.services.pipeline.zero_shot_single_label", return_value={})
     zs_multi = mocker.patch("app.services.pipeline.zero_shot", return_value={"war": 0.9})
 
     recognition = Recognition(artist="Океан Ельзи", title="Обійми", shazam_key="99")
@@ -192,6 +231,4 @@ async def test_pipeline_skips_english_nli_for_ukrainian_lyrics(registry, audio, 
 
     assert result.language == "uk"
     assert result.themes == []
-    # zero_shot_single_label may be called once for genre (artist - title), NOT for lyrics mood
     assert zs_multi.call_count == 0
-    assert all("This song is {}." not in str(c) for c in zs_single.call_args_list)

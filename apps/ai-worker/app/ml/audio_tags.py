@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from app.core.genres import GENRES, genre_of_style
+from app.core.settings import settings
 from app.ml.effnet import Effnet, EffnetOutput, Head
 
 # MTG Jamendo instrument classes -> the instrument names the app already translates.
@@ -57,8 +58,6 @@ _MOOD_HEADS = {
 }
 
 VOICE_THRESHOLD = 0.5
-INSTRUMENT_THRESHOLD = 0.25
-STYLE_THRESHOLD = 0.2
 # Discogs "Hip Hop" share above which a vocal track is labelled rap rather than by voice gender.
 RAP_THRESHOLD = 0.5
 # The gender head is unsure on many voices (it called Ian Brown female at 0.6): below this the
@@ -116,7 +115,7 @@ def _genre_scores(output: EffnetOutput, styles: list[str]) -> dict[str, float]:
 
 
 def _instruments(probs: dict[str, float]) -> list[tuple[str, float]]:
-    found = {_INSTRUMENTS[k]: p for k, p in probs.items() if k in _INSTRUMENTS and p >= INSTRUMENT_THRESHOLD}
+    found = {_INSTRUMENTS[k]: p for k, p in probs.items() if k in _INSTRUMENTS and p >= settings.INSTRUMENT_THRESHOLD}
     for parent, children in _INSTRUMENT_PARENTS.items():
         if parent in found and any(child in found for child in children):
             del found[parent]
@@ -148,7 +147,7 @@ def analyse(y: np.ndarray) -> AudioTags:
     styles = [
         (effnet.styles[i].partition("---")[2], float(output.styles[i]))
         for i in np.argsort(-output.styles)[:3]
-        if output.styles[i] >= STYLE_THRESHOLD
+        if output.styles[i] >= settings.STYLE_THRESHOLD
     ]
     return AudioTags(
         embedding=output.embedding,
