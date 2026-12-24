@@ -46,6 +46,7 @@ const modelMetricsSchema = z.looseObject({
     test_samples: z.number().optional(),
     train_samples: z.number().optional(),
     corrections_used: z.number().optional(),
+    feature_size: z.number().optional(),
 });
 
 const trainResponseSchema = z.object({

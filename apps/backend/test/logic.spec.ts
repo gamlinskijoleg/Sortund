@@ -20,6 +20,20 @@ const metrics = (accuracy: number, macro_f1: number): ModelMetrics => ({
 });
 
 describe("compareMetrics (model activation rule)", () => {
+    it("never mixes versions trained on different features", () => {
+        const effnet = { ...metrics(0.6, 0.5), feature_size: 1280 };
+        const legacy = metrics(0.9, 0.9); // v1: AST features, no feature_size recorded
+        expect(compareMetrics(effnet, legacy)).toEqual({
+            canActivate: false,
+            accuracyDelta: null,
+            macroF1Delta: null,
+        });
+        expect(compareMetrics(legacy, effnet).canActivate).toBe(false);
+        expect(
+            compareMetrics({ ...metrics(0.7, 0.6), feature_size: 1280 }, effnet).canActivate
+        ).toBe(true);
+    });
+
     it("allows activation when there is no active model", () => {
         expect(compareMetrics(metrics(0.5, 0.5), null).canActivate).toBe(true);
     });

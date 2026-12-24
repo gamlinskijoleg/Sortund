@@ -197,7 +197,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
 
         const started = Date.now();
         try {
-            const modelVersion = await this.modelsService.getActiveVersion();
+            let modelVersion = await this.modelsService.getActiveVersion();
             const fp = await this.worker.fingerprint(job.payload, job.filename);
 
             let analysis = job.force
@@ -208,8 +208,9 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
             const fromCache = !!analysis;
 
             if (!analysis) {
-                const result = await this.analyzeWithRestore(job, job.payload, fp, modelVersion);
-                analysis = await this.storeResult(fp.fingerprint, modelVersion, result);
+                const analysed = await this.analyzeWithRestore(job, job.payload, fp, modelVersion);
+                modelVersion = analysed.modelVersion;
+                analysis = await this.storeResult(fp.fingerprint, modelVersion, analysed.result);
             }
 
             await this.jobs.update(job.id, {
@@ -237,32 +238,41 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
         await this.notifyIfQueueEmpty(job.userId);
     }
 
+    /**
+     * Analyses with `modelVersion`; when the worker lost it (e.g. redeploy) the stored weights are
+     * uploaded again. A version the worker cannot run at all (trained on other features) gives way to
+     * the version the worker can run: the result says which one was used.
+     */
     private async analyzeWithRestore(
         job: AnalysisJob,
         payload: Buffer,
         fp: FingerprintResult,
         modelVersion: string
-    ): Promise<WorkerAnalysisResult> {
-        const call = () =>
+    ): Promise<{ result: WorkerAnalysisResult; modelVersion: string }> {
+        const call = (version: string) =>
             this.worker.analyze(payload, job.filename, {
-                modelVersion,
+                modelVersion: version,
                 fingerprint: fp.fingerprint,
                 recognition: fp.recognition,
                 hint: job.hintTitle ? { artist: job.hintArtist ?? "", title: job.hintTitle } : null,
             });
         try {
-            return await call();
+            return { result: await call(modelVersion), modelVersion };
         } catch (error) {
-            // The worker lost this model version (e.g. redeploy) — upload it and try once more.
-            if (
+            const missing =
                 error instanceof WorkerError &&
                 error.status === 409 &&
-                error.detail?.startsWith("genre_model_missing") &&
-                (await this.modelsService.restoreOnWorker(modelVersion))
-            ) {
-                return call();
+                error.detail?.startsWith("genre_model_missing");
+            if (!missing) throw error;
+            if (await this.modelsService.restoreOnWorker(modelVersion)) {
+                return { result: await call(modelVersion), modelVersion };
             }
-            throw error;
+            const current = await this.modelsService.resyncWithWorker();
+            if (current === modelVersion) throw error;
+            this.logger.warn(
+                `Job ${job.id}: model ${modelVersion} cannot run on the worker, using ${current}`
+            );
+            return { result: await call(current), modelVersion: current };
         }
     }
 

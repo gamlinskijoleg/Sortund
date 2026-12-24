@@ -233,6 +233,8 @@ def train_model(
             "version": version,
             "train_samples": len(y_train),
             "corrections_used": used_extra,
+            # Versions trained on different features cannot replace each other (see the backend).
+            "feature_size": FEATURE_SIZE,
             "trained_at": datetime.now(UTC).isoformat(),
         }
     )
@@ -314,6 +316,10 @@ class GenreModelRegistry:
 
     def import_b64(self, version: str, weights_b64: str, metrics: dict | None = None) -> GenreModel:
         model = GenreModel.from_bytes(version, base64.b64decode(weights_b64))
+        if model.mean.size != FEATURE_SIZE:
+            # A version trained on other features (e.g. v1 on AST probabilities) cannot run here.
+            msg = f"Genre model {version} expects {model.mean.size} features, this worker computes {FEATURE_SIZE}."
+            raise ValueError(msg)
         self.save(model, metrics)
         return model
 

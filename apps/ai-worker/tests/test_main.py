@@ -198,6 +198,20 @@ def test_genre_model_rejects_bad_version_name(client, tmp_registry):
     assert client.put("/v1/genre-models/base_dataset", json={"weights_b64": bad_b64}).status_code == 400
     assert client.put("/v1/genre-models/v9", json={"weights_b64": bad_b64}).status_code == 400
 
+    # Weights of a model trained on other features (v1 had 594 AST + DSP features) are refused.
+    buf = io.BytesIO()
+    np.savez_compressed(
+        buf,
+        labels=np.array(["rock"]),
+        mean=np.zeros(594),
+        scale=np.ones(594),
+        coef=np.zeros((1, 594)),
+        intercept=np.zeros(1),
+    )
+    legacy = client.put("/v1/genre-models/v1", json={"weights_b64": base64.b64encode(buf.getvalue()).decode("ascii")})
+    assert legacy.status_code == 400
+    assert "594 features" in legacy.json()["detail"]
+
 
 @pytest.mark.asyncio
 async def test_lifespan_loads_models_and_closes_clients(mocker):

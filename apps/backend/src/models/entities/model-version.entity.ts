@@ -9,6 +9,8 @@ export interface ModelMetrics {
     test_samples?: number;
     train_samples?: number;
     corrections_used?: number;
+    /** Size of the feature vector the version was trained on; versions on other features cannot replace it. */
+    feature_size?: number;
     [key: string]: unknown;
 }
 

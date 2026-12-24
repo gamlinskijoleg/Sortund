@@ -1,6 +1,7 @@
 import { ConflictException } from "@nestjs/common";
 import { DataSource } from "typeorm";
 import { ModelVersion, type ModelMetrics } from "../src/models/entities/model-version.entity";
+import { WorkerError } from "../src/ai-worker/ai-worker.client";
 import { ModelsService } from "../src/models/models.service";
 import { startBackend, type Backend } from "./support/backend";
 
@@ -76,5 +77,32 @@ describe("genre models (PostgreSQL)", () => {
             stored.metrics
         );
         expect(await models.restoreOnWorker(lost.version)).toBe(false);
+    });
+
+    it("replaces an active version the worker cannot run with one it can", async () => {
+        const legacy = await save(metrics(0.9, 0.9)); // trained on other features
+        await models.activate(legacy.id);
+        const runnable = { ...metrics(0.6, 0.5), feature_size: 1280 };
+        backend.worker.listModels.mockResolvedValueOnce([{ version: "v2", metrics: runnable }]);
+        backend.worker.exportModel.mockResolvedValueOnce({
+            version: "v2",
+            metrics: runnable,
+            weights_b64: Buffer.from("w").toString("base64"),
+        });
+
+        await models.seedFromWorker();
+
+        expect(await models.getActiveVersion()).toBe("v2");
+        const stored = await dataSource
+            .getRepository(ModelVersion)
+            .findOneByOrFail({ id: legacy.id });
+        expect(stored.isActive).toBe(false);
+    });
+
+    it("refuses to restore weights the worker cannot run", async () => {
+        const stored = await save(metrics(0.5, 0.5));
+        backend.worker.uploadModel.mockRejectedValueOnce(new WorkerError("features", 400));
+
+        expect(await models.restoreOnWorker(stored.version)).toBe(false);
     });
 });

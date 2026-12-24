@@ -160,6 +160,30 @@ describe("analysis queue (PostgreSQL)", () => {
             expect((await stored(job.id)).status).toBe(JobStatus.Done);
         });
 
+        it("analyses with the worker's version when the active one cannot run there", async () => {
+            const models = backend.app.get(ModelsService);
+            const active = await models.getActiveVersion();
+            vi.spyOn(models, "restoreOnWorker").mockResolvedValue(false);
+            const resync = vi.spyOn(models, "resyncWithWorker").mockResolvedValue("v-runnable");
+            backend.worker.analyze.mockRejectedValueOnce(
+                new WorkerError("missing", 409, `genre_model_missing:${active}`)
+            );
+            const user = await backend.newUser();
+            const job = await enqueue(user.id, "t");
+
+            await processor.process(job.id);
+
+            expect(resync).toHaveBeenCalled();
+            expect(backend.worker.analyze.mock.calls.at(-1)?.[2]).toMatchObject({
+                modelVersion: "v-runnable",
+            });
+            expect(await stored(job.id)).toMatchObject({
+                status: JobStatus.Done,
+                modelVersion: "v-runnable",
+            });
+            vi.restoreAllMocks();
+        });
+
         it("claims at most ANALYSIS_CONCURRENCY jobs per tick, oldest first", async () => {
             // The queue is shared by every user: jobs left waiting by other tests would be older.
             await dataSource.query(

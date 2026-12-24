@@ -47,6 +47,7 @@
     "version": "v2",
     "train_samples": 1083,
     "corrections_used": 0,
-    "trained_at": "2026-12-23T18:46:10.153423+00:00",
+    "feature_size": 1280,
+    "trained_at": "2026-12-24T09:45:36.438307+00:00",
     "regularization": 0.1
 }

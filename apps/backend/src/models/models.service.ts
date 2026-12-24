@@ -17,7 +17,7 @@ import {
 } from "../corrections/entities/correction.entity";
 import { TrackAnalysis } from "../analysis/entities/track-analysis.entity";
 
-export const DEFAULT_MODEL_VERSION = "v1";
+export const DEFAULT_MODEL_VERSION = "v2";
 const SEED_RETRY_MS = 60_000;
 
 export interface ModelComparison {
@@ -26,13 +26,20 @@ export interface ModelComparison {
     macroF1Delta: number | null;
 }
 
-/** New metrics must not be worse than the active ones. */
+/**
+ * New metrics must not be worse than the active ones. Versions trained on different features
+ * (v1 on AST probabilities, v2 on Discogs-EffNet embeddings) were tested on different data and
+ * cannot run on the same worker, so neither may replace the other.
+ */
 export function compareMetrics(
     candidate: ModelMetrics | null,
     active: ModelMetrics | null
 ): ModelComparison {
     if (!candidate) return { canActivate: false, accuracyDelta: null, macroF1Delta: null };
     if (!active) return { canActivate: true, accuracyDelta: null, macroF1Delta: null };
+    if (candidate.feature_size !== active.feature_size) {
+        return { canActivate: false, accuracyDelta: null, macroF1Delta: null };
+    }
     const accuracyDelta = candidate.accuracy - active.accuracy;
     const macroF1Delta = candidate.macro_f1 - active.macro_f1;
     const eps = 1e-9;
@@ -85,23 +92,49 @@ export class ModelsService implements OnApplicationBootstrap {
                 );
                 this.logger.log(`Imported genre model ${model.version} from the AI worker`);
             }
-            const active = await this.versions.findOne({ where: { isActive: true } });
-            if (!active) {
-                const fallback =
-                    (await this.versions.findOne({ where: { version: DEFAULT_MODEL_VERSION } })) ??
-                    (await this.versions.findOne({ where: {}, order: { createdAt: "ASC" } }));
-                if (fallback) {
-                    await this.versions.update(fallback.id, {
-                        isActive: true,
-                        activatedAt: new Date(),
-                    });
-                    this.logger.log(`Activated genre model ${fallback.version}`);
-                }
-            }
+            await this.followWorkerFeatures(remote);
             this.activeCache = null;
         } catch (error) {
             this.logger.warn(`Could not sync model versions with the AI worker: ${String(error)}`);
         }
+    }
+
+    /**
+     * Keeps an active version the worker can run: one trained on the features it computes. A version
+     * on other features is deactivated, and DEFAULT_MODEL_VERSION (else the newest version the worker
+     * holds) is activated when nothing is active.
+     */
+    private async followWorkerFeatures(
+        remote: { version: string; metrics: ModelMetrics | null }[]
+    ): Promise<void> {
+        const featureSize = remote.find((m) => m.metrics?.feature_size)?.metrics?.feature_size;
+        const runnable = (metrics: ModelMetrics | null) =>
+            featureSize === undefined || metrics?.feature_size === featureSize;
+
+        let active = await this.versions.findOne({ where: { isActive: true } });
+        if (active && !runnable(active.metrics)) {
+            await this.versions.update(active.id, { isActive: false });
+            this.logger.warn(
+                `Deactivated genre model ${active.version}: the worker computes other features`
+            );
+            active = null;
+        }
+        if (active) return;
+        const candidates = (await this.versions.find({ order: { createdAt: "DESC" } })).filter(
+            (v) => runnable(v.metrics) && remote.some((m) => m.version === v.version)
+        );
+        const fallback =
+            candidates.find((v) => v.version === DEFAULT_MODEL_VERSION) ?? candidates[0];
+        if (fallback) {
+            await this.versions.update(fallback.id, { isActive: true, activatedAt: new Date() });
+            this.logger.log(`Activated genre model ${fallback.version}`);
+        }
+    }
+
+    /** Re-reads the worker's versions and returns the version to analyse with now. */
+    async resyncWithWorker(): Promise<string> {
+        await this.seedFromWorker();
+        return this.getActiveVersion();
     }
 
     async getActive(): Promise<ModelVersion | null> {
@@ -127,7 +160,13 @@ export class ModelsService implements OnApplicationBootstrap {
             .where("m.version = :version", { version })
             .getOne();
         if (!model?.weights) return false;
-        await this.worker.uploadModel(version, model.weights, model.metrics);
+        try {
+            await this.worker.uploadModel(version, model.weights, model.metrics);
+        } catch (error) {
+            // 400: the worker cannot run this version (trained on other features).
+            if (error instanceof WorkerError && error.status === 400) return false;
+            throw error;
+        }
         return true;
     }
 
