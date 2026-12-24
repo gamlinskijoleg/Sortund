@@ -1,29 +1,27 @@
 /**
- * Values the AI worker can assign (apps/ai-worker/app/core/taxonomy.py). Editors offer them even
- * before any track in the library carries them, so a rule can be prepared in advance.
+ * Values the AI worker can assign (genres: apps/ai-worker/app/core/genres.py; moods: the MTG mood
+ * heads in apps/ai-worker/app/ml/audio_tags.py). Editors offer them even before any track in the
+ * library carries them, so a rule can be prepared in advance; older values found in the library
+ * (e.g. "disco" from the first genre model) are added by withLibraryValues.
  */
 export const GENRES = [
+    "rock",
+    "metal",
+    "pop",
+    "electronic",
+    "hiphop",
+    "r&b",
+    "jazz",
     "blues",
     "classical",
     "country",
-    "disco",
-    "hiphop",
-    "jazz",
-    "metal",
-    "pop",
+    "folk",
     "reggae",
-    "rock",
+    "latin",
+    "soundtrack",
 ] as const;
 
-export const MOODS = [
-    "energetic",
-    "happy",
-    "calm",
-    "sad",
-    "romantic",
-    "aggressive",
-    "dark",
-] as const;
+export const MOODS = ["energetic", "happy", "calm", "sad", "aggressive"] as const;
 
 export const THEMES = [
     "love",

@@ -91,6 +91,7 @@ const VALUE_LABELS: Record<Language, Record<string, string>> = {
         male: "чоловічий вокал",
         female: "жіночий вокал",
         rap: "реп",
+        vocal: "вокал",
         love: "кохання",
         heartbreak: "розставання",
         party: "вечірка",
@@ -162,11 +163,12 @@ const VALUE_LABELS: Record<Language, Record<string, string>> = {
         opera: "опера",
         ska: "ска",
         soundtrack: "саундтрек",
+        latin: "латино",
         "video game music": "ігрова музика",
         christmas: "різдвяна",
         lullaby: "колискова",
     },
-    en: { hiphop: "hip-hop" },
+    en: { hiphop: "hip-hop", "r&b": "R&B" },
 };
 
 function ownLookup(dict: Record<string, string>, key: string): string | undefined {
