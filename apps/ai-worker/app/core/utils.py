@@ -26,12 +26,10 @@ def extract_year_from_filename(filename: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-_BRACKETED_RE = re.compile(r"\(.*?\)|\[.*?\]")
+_DATE_YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 
 
-def search_title(title: str) -> str:
-    """Title for catalogue searches: drops "(Live)", "[Remastered]" and a " - suffix".
-
-    Falls back to the original title when nothing is left.
-    """
-    return _BRACKETED_RE.sub("", title).strip().split(" - ")[0].strip() or title
+def year_of_date(value: str | None) -> int | None:
+    """Year of a catalogue date ("1985", "1985-06-01"); None for a missing or placeholder one ("0000-00-00")."""
+    match = _DATE_YEAR_RE.match(value or "")
+    return int(match.group(0)) if match else None

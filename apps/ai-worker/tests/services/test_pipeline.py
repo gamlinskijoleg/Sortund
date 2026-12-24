@@ -3,18 +3,22 @@ from unittest.mock import AsyncMock
 import numpy as np
 import pytest
 
+from app.core.utils import UNKNOWN_ARTIST
 from app.ml.audio_tags import AudioTags
 from app.ml.features import DspSummary
 from app.ml.genre_model import BASE_DATASET_FILE, FEATURE_SIZE, GenreModelRegistry
 from app.schemas.analysis import Recognition, YTMetadata
 from app.services import pipeline
+from app.services.deezer import DeezerRelease
 from app.services.lyrics import LyricsResult
 from app.services.pipeline import (
     AnalysisOptions,
+    BaseMetadata,
+    CatalogueDetails,
     GenreModelMissingError,
+    catalogue_details,
     execute_analysis_pipeline,
     get_base_metadata,
-    resolve_year,
 )
 
 
@@ -54,24 +58,52 @@ def audio(mocker):
     mocker.patch(
         "app.services.pipeline.compute_dsp", return_value=DspSummary(bpm=95.0, key="A minor", key_confidence=0.4)
     )
-    return mocker.patch("app.services.pipeline.fetch_genre", new_callable=AsyncMock, return_value=None)
+    mocker.patch("app.services.pipeline.fetch_year_by_isrc", new_callable=AsyncMock, return_value=None)
+    return mocker.patch("app.services.pipeline.fetch_release", new_callable=AsyncMock, return_value=None)
+
+
+def meta(artist="A", title="T", *, isrc=None, genre=None, year=None):
+    return BaseMetadata(artist, title, None, None, isrc, "Shazam", genre, year)
 
 
 @pytest.mark.asyncio
-async def test_resolve_year_prefers_isrc(mocker):
-    mocker.patch(
-        "app.services.pipeline.fetch_release_year_from_musicbrainz_by_isrc", new_callable=AsyncMock, return_value=1999
-    )
-    assert await resolve_year("A", "T", "ISRC1", "x.mp3") == (1999, "MusicBrainz (ISRC)")
+@pytest.mark.parametrize(
+    ("deezer_year", "expected"), [(1984, (1984, "Deezer (ISRC)")), (1990, (1985, "Shazam (Apple Music)"))]
+)
+async def test_recognised_track_gets_the_earlier_catalogue_year(audio, mocker, deezer_year, expected):
+    mocker.patch("app.services.pipeline.fetch_year_by_isrc", new_callable=AsyncMock, return_value=deezer_year)
+    details = await catalogue_details(meta(isrc="NOA", genre="pop", year=1985), "x.mp3")
+    assert (details.year, details.year_source) == expected
+    assert details.genre == "pop"
+    audio.assert_not_called()  # genre and year are known: no search by name
 
 
 @pytest.mark.asyncio
-async def test_resolve_year_searches_musicbrainz_then_filename(mocker):
-    mocker.patch("app.services.pipeline.fetch_release_year_from_musicbrainz", new_callable=AsyncMock, return_value=2001)
-    assert await resolve_year("A", "T", None, "x.mp3") == (2001, "MusicBrainz")
+async def test_deezer_search_fills_what_the_recognition_lacks(audio):
+    audio.return_value = DeezerRelease(genre="Rock", year=2001)
+    details = await catalogue_details(meta(isrc="X", genre="pop"), "x.mp3")
+    assert (details.genre, details.year, details.year_source) == ("pop", 2001, "Deezer")
+    assert audio.await_args.args == ("A", "T")
 
-    mocker.patch("app.services.pipeline.fetch_release_year_from_musicbrainz", new_callable=AsyncMock, return_value=None)
-    assert await resolve_year("A", "T", None, "Song (1987).mp3") == (1987, "File name")
+
+@pytest.mark.asyncio
+async def test_unrecognised_track_takes_genre_and_year_from_deezer(audio):
+    audio.return_value = DeezerRelease(genre="Rap/Hip Hop", year=2013)
+    details = await catalogue_details(meta(), "x.mp3")
+    assert (details.genre, details.year, details.year_source) == ("hiphop", 2013, "Deezer")
+
+
+@pytest.mark.asyncio
+async def test_file_name_year_is_the_last_resort(audio):
+    details = await catalogue_details(meta(), "Song (1987).mp3")
+    assert (details.genre, details.year, details.year_source) == (None, 1987, "File name")
+    assert await catalogue_details(meta(), "Song.mp3") == CatalogueDetails(None, None, None)
+
+
+@pytest.mark.asyncio
+async def test_unknown_artist_is_not_searched(audio):
+    await catalogue_details(meta(artist=UNKNOWN_ARTIST), "x.mp3")
+    audio.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -81,7 +113,6 @@ async def test_pipeline_with_recognition(registry, audio, mocker):
         new_callable=AsyncMock,
         return_value=YTMetadata(title="Title", artist="Artist", album="LP"),
     )
-    mocker.patch("app.services.pipeline.resolve_year", new_callable=AsyncMock, return_value=(2010, "MusicBrainz"))
     mocker.patch(
         "app.services.pipeline.get_lyrics",
         new_callable=AsyncMock,
@@ -91,7 +122,7 @@ async def test_pipeline_with_recognition(registry, audio, mocker):
     shazam = mocker.patch("app.services.pipeline.recognize_via_shazam_local", new_callable=AsyncMock)
 
     recognition = Recognition(
-        artist="Artist", title="Title", artwork="http://art", isrc="X", shazam_key="42", genre="Hip-Hop/Rap"
+        artist="Artist", title="Title", artwork="http://art", isrc="X", shazam_key="42", genre="Hip-Hop/Rap", year=2010
     )
     result = await execute_analysis_pipeline(
         "t.mp3", "file.mp3", AnalysisOptions(recognition=recognition, skip_recognition=True)
@@ -104,7 +135,7 @@ async def test_pipeline_with_recognition(registry, audio, mocker):
     assert result.metadata_source.startswith("Shazam")
     assert result.genre == "hiphop"
     assert result.genre_confidence > 0.8  # the catalogue (0.7) plus the model agreeing
-    audio.assert_not_called()  # Apple's genre came with the recognition: no Deezer lookup
+    audio.assert_not_called()  # Apple's genre and year came with the recognition: no Deezer search
     assert result.vocal == "rap"
     assert result.language == "en"
     assert [t.label for t in result.themes] == ["freedom"]
@@ -131,7 +162,6 @@ async def test_pipeline_filename_fallback_instrumental(registry, audio, mocker):
         new_callable=AsyncMock,
         return_value=YTMetadata(title="Nocturne", artist="Chopin"),
     )
-    mocker.patch("app.services.pipeline.resolve_year", new_callable=AsyncMock, return_value=(None, None))
     lyrics = mocker.patch("app.services.pipeline.get_lyrics", new_callable=AsyncMock)
     lyrics.return_value = LyricsResult(None, None, None, 0.0)
 
@@ -148,14 +178,13 @@ async def test_pipeline_filename_fallback_instrumental(registry, audio, mocker):
 
 @pytest.mark.asyncio
 async def test_catalogue_genre_outweighs_the_audio_model(registry, audio, mocker):
-    audio.return_value = "Classical"  # Deezer's album genre for an unrecognised track
+    audio.return_value = DeezerRelease(genre="Classical", year=None)  # Deezer's match for an unrecognised track
     mocker.patch("app.services.pipeline.recognize_via_shazam_local", new_callable=AsyncMock, return_value=None)
     mocker.patch(
         "app.services.pipeline.fetch_and_validate_youtube_metadata",
         new_callable=AsyncMock,
         return_value=YTMetadata(title="Song", artist="Some Band"),
     )
-    mocker.patch("app.services.pipeline.resolve_year", new_callable=AsyncMock, return_value=(None, None))
     mocker.patch(
         "app.services.pipeline.get_lyrics", new_callable=AsyncMock, return_value=LyricsResult(None, None, None, 0.0)
     )
@@ -216,7 +245,6 @@ async def test_pipeline_skips_english_nli_for_ukrainian_lyrics(registry, audio, 
         new_callable=AsyncMock,
         return_value=YTMetadata(title="Обійми", artist="Океан Ельзи"),
     )
-    mocker.patch("app.services.pipeline.resolve_year", new_callable=AsyncMock, return_value=(2013, "MusicBrainz"))
     mocker.patch(
         "app.services.pipeline.get_lyrics",
         new_callable=AsyncMock,

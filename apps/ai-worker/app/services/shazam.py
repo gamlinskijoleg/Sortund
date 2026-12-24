@@ -5,7 +5,7 @@ from aiohttp_retry import ExponentialRetry
 from shazamio import Shazam
 from shazamio.client import HTTPClient
 
-from app.core.utils import UNKNOWN_ARTIST
+from app.core.utils import UNKNOWN_ARTIST, year_of_date
 from app.ml.features import needs_av, wav_bytes_via_av
 from app.schemas.analysis import Recognition
 
@@ -36,6 +36,15 @@ async def _signature_source(file_path: str) -> str | bytes:
     return await asyncio.to_thread(wav_bytes_via_av, file_path, MAX_DECODED_SECONDS)
 
 
+def _release_year(track: dict) -> int | None:
+    """Apple Music's release year, listed among the song's details ("Released": "1985")."""
+    for section in track.get("sections") or []:
+        for item in section.get("metadata") or []:
+            if item.get("title") == "Released":
+                return year_of_date(item.get("text"))
+    return None
+
+
 async def recognize_via_shazam_local(file_path: str) -> Recognition | None:
     """Recognises the track by its acoustic fingerprint via the Shazam API."""
     try:
@@ -50,6 +59,7 @@ async def recognize_via_shazam_local(file_path: str) -> Recognition | None:
                 isrc=track.get("isrc"),
                 shazam_key=str(track["key"]) if track.get("key") else None,
                 genre=(track.get("genres") or {}).get("primary"),
+                year=_release_year(track),
             )
     except Exception as e:  # noqa: BLE001 — recognition is optional; any Shazam failure falls back to tags
         logger.warning("Shazam recognition failure: %s", e)

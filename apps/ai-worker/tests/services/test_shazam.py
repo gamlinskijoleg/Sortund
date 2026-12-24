@@ -19,6 +19,13 @@ async def test_recognize_via_shazam_local_success(
                 "images": {"coverart": "http://example.com/art.jpg"},
                 "isrc": "TEST12345",
                 "key": "12345",
+                "sections": [
+                    {
+                        "type": "SONG",
+                        "metadata": [{"title": "Album", "text": "X"}, {"title": "Released", "text": "1985"}],
+                    },
+                    {"type": "LYRICS"},
+                ],
             }
         }
     )
@@ -29,6 +36,7 @@ async def test_recognize_via_shazam_local_success(
     assert result.artwork == "http://example.com/art.jpg"
     assert result.isrc == "TEST12345"
     assert result.shazam_key == "12345"
+    assert result.year == 1985
 
 
 @pytest.mark.asyncio
@@ -69,3 +77,12 @@ async def test_mp3_path_goes_to_shazam_unchanged(mocker):
 
     await recognize_via_shazam_local("song.mp3")
     mock_shazam.recognize.assert_awaited_once_with("song.mp3")
+
+
+@pytest.mark.asyncio
+async def test_no_release_year_when_shazam_lists_none(mocker):
+    mock_shazam = mocker.patch("app.services.shazam.shazam_client")
+    mock_shazam.recognize = AsyncMock(
+        return_value={"track": {"title": "T", "subtitle": "A", "sections": [{"metadata": [{"title": "Label"}]}]}}
+    )
+    assert (await recognize_via_shazam_local("dummy.mp3")).year is None

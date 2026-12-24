@@ -12,6 +12,8 @@ const recognitionSchema = z.object({
     shazam_key: z.string().nullish(),
     /** Apple Music's genre of the recording. */
     genre: z.string().nullish(),
+    /** Apple Music's release year of the recording. */
+    year: z.number().int().nullish(),
 });
 export type Recognition = z.infer<typeof recognitionSchema>;
 

@@ -10,7 +10,7 @@ from app.ml import audio_tags
 from app.ml.effnet import PATCH_FRAMES, mel_spectrogram, patches
 from app.ml.features import load_audio
 from app.ml.models import _models, zero_shot
-from app.services import musicbrainz
+from app.services import deezer
 from app.services.shazam import shazam_client
 
 
@@ -52,6 +52,6 @@ def test_shazam_retries_bounded():
     assert retry.attempts <= 3
 
 
-def test_musicbrainz_requests_have_a_bounded_timeout():
-    assert musicbrainz.TIMEOUT.total is not None
-    assert musicbrainz.TIMEOUT.total <= 15
+def test_deezer_requests_have_a_bounded_timeout():
+    assert deezer.TIMEOUT.total is not None
+    assert deezer.TIMEOUT.total <= 15

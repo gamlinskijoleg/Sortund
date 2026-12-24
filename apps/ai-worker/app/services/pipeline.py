@@ -18,13 +18,9 @@ from app.ml.genre_model import registry
 from app.ml.models import zero_shot
 from app.ml.tagging import Detections, build_tags, ranked
 from app.schemas.analysis import AnalyzeResult, FingerprintResult, LabelScore, Recognition
-from app.services.deezer import fetch_genre
+from app.services.deezer import fetch_release, fetch_year_by_isrc
 from app.services.fingerprint import fingerprint_for
 from app.services.lyrics import get_lyrics
-from app.services.musicbrainz import (
-    fetch_release_year_from_musicbrainz,
-    fetch_release_year_from_musicbrainz_by_isrc,
-)
 from app.services.shazam import recognize_via_shazam_local
 from app.services.youtube import fetch_and_validate_youtube_metadata
 
@@ -63,7 +59,16 @@ class BaseMetadata:
     isrc: str | None
     source: str
     genre: str | None = None
-    """The catalogue's genre (Apple Music through Shazam, else Deezer), mapped to the app's genres."""
+    """Apple Music's genre of a recognised track, mapped to the app's genres."""
+    year: int | None = None
+    """Apple Music's release year of a recognised track."""
+
+
+@dataclass
+class CatalogueDetails:
+    genre: str | None
+    year: int | None
+    year_source: str | None
 
 
 async def recognize(temp_file_path: str, original_filename: str) -> Recognition | None:
@@ -96,6 +101,7 @@ async def get_base_metadata(
             recognition.isrc,
             source,
             genre_of_catalogue(recognition.genre),
+            recognition.year,
         )
 
     hint_artist, hint_title = name_hint or ("", "")
@@ -109,27 +115,29 @@ async def get_base_metadata(
     return BaseMetadata(yt.artist, yt.title, yt.album, None, None, source)
 
 
-async def resolve_year(artist: str, title: str, isrc: str | None, filename: str) -> tuple[int | None, str | None]:
-    """Year of first release: MusicBrainz by ISRC, then MusicBrainz by name, then the file name."""
-    if isrc:
-        year = await fetch_release_year_from_musicbrainz_by_isrc(isrc)
-        if year:
-            return year, "MusicBrainz (ISRC)"
+async def catalogue_details(meta: BaseMetadata, filename: str) -> CatalogueDetails:
+    """Genre and year of first release from the catalogues; the file name's year as the last resort.
 
-    if is_known_artist(artist):
-        year = await fetch_release_year_from_musicbrainz(artist, title)
-        if year:
-            return year, "MusicBrainz"
+    Apple Music dates the album a recording is on now (often a reissue), Deezer by ISRC the recording's
+    own release: the earlier of the two matched MusicBrainz's first release on 53 of 64 library tracks.
+    A track Shazam does not know gets Deezer's best match by name.
+    """
+    genre, year, source = meta.genre, meta.year, "Shazam (Apple Music)" if meta.year else None
+    if meta.isrc:
+        deezer_year = await fetch_year_by_isrc(meta.isrc)
+        if deezer_year and (year is None or deezer_year < year):
+            year, source = deezer_year, "Deezer (ISRC)"
 
-    year = extract_year_from_filename(filename)
-    return (year, "File name") if year else (None, None)
+    if (genre is None or year is None) and is_known_artist(meta.artist):
+        release = await fetch_release(meta.artist, meta.title)
+        if release:
+            genre = genre or genre_of_catalogue(release.genre)
+            if year is None and release.year:
+                year, source = release.year, "Deezer"
 
-
-async def catalogue_genre(meta: BaseMetadata) -> str | None:
-    """The catalogue's genre: Apple Music's from the recognition, else Deezer's for a known artist."""
-    if meta.genre or not is_known_artist(meta.artist):
-        return meta.genre
-    return genre_of_catalogue(await fetch_genre(meta.artist, meta.title))
+    if year is None and (year := extract_year_from_filename(filename)):
+        source = "File name"
+    return CatalogueDetails(genre, year, source)
 
 
 def classify_genre(embedding: np.ndarray, catalogue: str | None, model_version: str) -> tuple[LabelScore | None, dict]:
@@ -174,11 +182,9 @@ async def execute_analysis_pipeline(
         recognition = await recognize(temp_file_path, original_filename)
 
     meta = await get_base_metadata(recognition, original_filename, options.name_hint)
-    year_task = asyncio.create_task(resolve_year(meta.artist, meta.title, meta.isrc, original_filename))
-    catalogue = await catalogue_genre(meta)
+    details_task = asyncio.create_task(catalogue_details(meta, original_filename))
 
     audio = await audio_task
-    genre, genre_scores = classify_genre(audio.embedding, catalogue, model_version)
     lyrics = await get_lyrics(meta.artist, meta.title, has_vocals=audio.has_vocals)
 
     themes = []
@@ -196,7 +202,8 @@ async def execute_analysis_pipeline(
     else:
         language, language_conf = "instrumental", audio.vocal_confidence
 
-    year, year_source = await year_task
+    details = await details_task
+    genre, genre_scores = classify_genre(audio.embedding, details.genre, model_version)
     dsp = await dsp_task
     mean, scale = registry.embedding_stats()
     embedding = embedding_from_features(audio.embedding, mean, scale)
@@ -223,10 +230,10 @@ async def execute_analysis_pipeline(
         artist=meta.artist,
         album=meta.album,
         artwork=meta.artwork,
-        year=year,
-        date=str(year) if year else None,
+        year=details.year,
+        date=str(details.year) if details.year else None,
         metadata_source=meta.source,
-        year_source=year_source,
+        year_source=details.year_source,
         genre=genre.label if genre else None,
         genre_confidence=genre.confidence if genre else None,
         genre_scores=genre_scores,
@@ -255,7 +262,7 @@ async def execute_analysis_pipeline(
         result.artist,
         result.title,
         result.genre,
-        catalogue,
+        details.genre,
         result.mood,
         result.vocal,
         result.language,

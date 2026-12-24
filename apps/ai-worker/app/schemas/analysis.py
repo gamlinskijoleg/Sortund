@@ -22,6 +22,8 @@ class Recognition(BaseModel):
     shazam_key: str | None = None
     genre: str | None = None
     """Apple Music's genre of the recording ("Alternative", "Hip-Hop/Rap")."""
+    year: int | None = None
+    """Apple Music's release year of the recording."""
 
 
 class FingerprintResult(BaseModel):
