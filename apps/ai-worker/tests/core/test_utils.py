@@ -1,6 +1,13 @@
 import pytest
 
-from app.core.utils import UNKNOWN_ARTIST, extract_year_from_filename, is_cover_track, is_known_artist, year_of_date
+from app.core.utils import (
+    UNKNOWN_ARTIST,
+    extract_year_from_filename,
+    is_cover_track,
+    is_known_artist,
+    plain_title,
+    year_of_date,
+)
 
 
 def test_is_cover_track():
@@ -28,3 +35,16 @@ def test_extract_year_from_filename():
 )
 def test_year_of_date(value, year):
     assert year_of_date(value) == year
+
+
+@pytest.mark.parametrize(
+    ("title", "plain"),
+    [
+        ("Seek & Destroy (Remastered)", "Seek & Destroy"),
+        ("Goodbye feat. Soap&Skin", "Goodbye"),
+        ("LOST IN PARADISE (Jujutsu Kaisen Ending) [feat. AKLO]", "LOST IN PARADISE"),
+        ("(Untitled)", "(Untitled)"),  # nothing left: the title as it was
+    ],
+)
+def test_plain_title(title, plain):
+    assert plain_title(title) == plain

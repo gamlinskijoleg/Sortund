@@ -187,7 +187,9 @@ async def execute_analysis_pipeline(
     details_task = asyncio.create_task(catalogue_details(meta, original_filename))
 
     audio = await audio_task
-    lyrics = await get_lyrics(meta.artist, meta.title, has_vocals=audio.has_vocals)
+    # The app's own name for the file, in case the catalogue's spelling is not LRCLIB's.
+    alternatives = [options.name_hint] if options.name_hint else []
+    lyrics = await get_lyrics(meta.artist, meta.title, has_vocals=audio.has_vocals, alternatives=alternatives)
 
     themes = []
     if lyrics.text:

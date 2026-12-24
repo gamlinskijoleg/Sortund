@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
 
@@ -16,7 +17,7 @@ import aiohttp
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 
 from app.core.settings import settings
-from app.core.utils import is_known_artist
+from app.core.utils import is_known_artist, plain_title
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
@@ -129,16 +130,40 @@ def pick_lrclib(
     require_artist: bool,
     title: str = "",
 ) -> LrclibLyrics | None:
-    """First usable LRCLIB result: plain text plus the time-synced version when it exists."""
+    """First LRCLIB result with lyrics (plain text plus the time-synced version when it exists).
+
+    LRCLIB marks some sung recordings instrumental (Michael Bublé "Feeling Good", Ado "Chocolat
+    Cadabra"), often next to a correct entry: an instrumental flag counts only when no result has text.
+    """
+    instrumental = None
     for item in results or []:
         if require_artist and not _same_artist(artist, item.get("artistName") or ""):
             continue
         if require_artist and title and not _same_title(title, item.get("trackName") or ""):
             continue
         found = _item_lyrics(item)
-        if found is not None:
+        if found is not None and found.text:
             return found
-    return None
+        instrumental = instrumental or found
+    return instrumental
+
+
+def search_names(artist: str, title: str, alternatives: Sequence[tuple[str, str]] = ()) -> list[tuple[str, str]]:
+    """Artist and title pairs to look lyrics up by, most exact first.
+
+    Catalogue names carry version notes ("Seek & Destroy (Remastered)") and every credited artist
+    ("туди-сюди і смерть & BaWN") that LRCLIB does not; the app's own name is often in the original
+    script ("Тарас Чубай" where Shazam says "Taras Chubai").
+    """
+    names: list[tuple[str, str]] = []
+    for name_artist, name_title in [(artist, title), *alternatives]:
+        if not is_known_artist(name_artist) or not name_title:
+            continue
+        main_artist = _ARTIST_SEPARATORS.split(name_artist)[0].strip() or name_artist
+        for pair in ((name_artist, name_title), (main_artist, plain_title(name_title))):
+            if pair not in names:
+                names.append(pair)
+    return names
 
 
 def _retry_wait(retry_after: str | None) -> float:
@@ -162,28 +187,33 @@ async def _lrclib_search(session: aiohttp.ClientSession, params: dict[str, str])
     return None
 
 
-async def fetch_lyrics_lrclib(artist: str, title: str) -> LrclibLyrics | None:
-    """Published lyrics from LRCLIB.
+async def fetch_lyrics_lrclib(
+    artist: str, title: str, alternatives: Sequence[tuple[str, str]] = ()
+) -> LrclibLyrics | None:
+    """Published lyrics from LRCLIB, tried under each of `search_names` until one has text.
 
     The field search needs the title exactly as stored, which fails for songs listed under their
     original-script title (e.g. Ado "Charles" is stored as "シャルル"). The free-text search finds
     those, so it is tried next, keeping only results by the same artist.
     """
-    if not title or not is_known_artist(artist):
-        return None
+    instrumental = None
     try:
         timeout = aiohttp.ClientTimeout(total=8)
         headers = {"User-Agent": "Sortund/1.0 (music tagging)"}
         async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
-            results = await _lrclib_search(session, {"artist_name": artist, "track_name": title})
-            found = pick_lrclib(results, artist, require_artist=False)
-            if found is None:
-                results = await _lrclib_search(session, {"q": f"{artist} {title}"})
-                found = pick_lrclib(results, artist, require_artist=True, title=title)
+            for name_artist, name_title in search_names(artist, title, alternatives):
+                results = await _lrclib_search(session, {"artist_name": name_artist, "track_name": name_title})
+                found = pick_lrclib(results, name_artist, require_artist=False)
+                if found is None or not found.text:
+                    results = await _lrclib_search(session, {"q": f"{name_artist} {name_title}"})
+                    found = pick_lrclib(results, name_artist, require_artist=True, title=name_title) or found
+                if found is not None and found.text:
+                    return found
+                instrumental = instrumental or found
     except (aiohttp.ClientError, TimeoutError, ValueError) as e:
         logger.warning("LRCLIB lookup failed: %s", e)
         return None
-    return found
+    return instrumental
 
 
 def detect_text_language(text: str) -> tuple[str | None, float]:
@@ -196,11 +226,13 @@ def detect_text_language(text: str) -> tuple[str | None, float]:
     return best.lang, round(float(best.prob), 3)
 
 
-async def get_lyrics(artist: str, title: str, *, has_vocals: bool) -> LyricsResult:
+async def get_lyrics(
+    artist: str, title: str, *, has_vocals: bool, alternatives: Sequence[tuple[str, str]] = ()
+) -> LyricsResult:
     """LRCLIB's lyrics of a vocal track and their language; nothing for an instrumental one."""
     if not has_vocals:
         return LyricsResult(None, None, None, 0.0)
-    found = await fetch_lyrics_lrclib(artist, title)
+    found = await fetch_lyrics_lrclib(artist, title, alternatives)
     if found is None or not found.text:
         return LyricsResult(None, None, None, 0.0)
     language, confidence = detect_text_language(found.text)

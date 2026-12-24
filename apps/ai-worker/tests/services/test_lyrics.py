@@ -195,3 +195,50 @@ def test_distinct_lines_keeps_the_first_of_each_line():
     text = "Thunder\n\n  thunder \nI was caught\nThunder\nIn the middle of a railroad track"
     assert distinct_lines(text) == "Thunder\nI was caught\nIn the middle of a railroad track"
     assert distinct_lines("") == ""
+
+
+def test_lyrics_beat_a_wrong_instrumental_flag():
+    results = [
+        {"artistName": "Michael Bublé", "instrumental": True},
+        {"artistName": "Michael Bublé", "plainLyrics": "t"},
+    ]
+    assert lyrics.pick_lrclib(results, "Michael Bublé", require_artist=False).text == "t"
+
+
+def test_search_names_drop_version_notes_and_featured_artists():
+    assert lyrics.search_names("Metallica", "Seek & Destroy (Remastered)") == [
+        ("Metallica", "Seek & Destroy (Remastered)"),
+        ("Metallica", "Seek & Destroy"),
+    ]
+    assert lyrics.search_names("туди-сюди і смерть & BaWN", "Я бачу тебе")[1] == ("туди-сюди і смерть", "Я бачу тебе")
+    assert lyrics.search_names("Apparat", "Goodbye feat. Soap&Skin")[1] == ("Apparat", "Goodbye")
+
+
+def test_search_names_add_the_apps_name_and_skip_unknown_artists():
+    names = lyrics.search_names("Taras Chubai", "Пісня буде поміж нас", [("Тарас Чубай", "Пісня буде поміж нас")])
+    assert names == [("Taras Chubai", "Пісня буде поміж нас"), ("Тарас Чубай", "Пісня буде поміж нас")]
+    assert lyrics.search_names("Unknown Artist", "x", [("", "y")]) == []
+
+
+@pytest.mark.asyncio
+async def test_alternative_name_tried_when_the_catalogue_name_finds_nothing(mocker):
+    search = mocker.patch(
+        "app.services.lyrics._lrclib_search",
+        new_callable=AsyncMock,
+        side_effect=[[], [], [{"artistName": "Тарас Чубай", "plainLyrics": "text"}]],
+    )
+    found = await lyrics.fetch_lyrics_lrclib("Taras Chubai", "Водограй", [("Тарас Чубай", "Водограй")])
+    assert found.text == "text"
+    assert search.await_args_list[2].args[1] == {"artist_name": "Тарас Чубай", "track_name": "Водограй"}
+
+
+@pytest.mark.asyncio
+async def test_instrumental_only_when_no_name_finds_text(mocker):
+    mocker.patch(
+        "app.services.lyrics._lrclib_search",
+        new_callable=AsyncMock,
+        side_effect=[[{"artistName": "A", "instrumental": True}], [], [], []],
+    )
+    found = await lyrics.fetch_lyrics_lrclib("A", "T (Live)")
+    assert found is not None
+    assert found.text == ""

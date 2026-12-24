@@ -26,6 +26,15 @@ def extract_year_from_filename(filename: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+# Version notes and featured artists in a title: "(Remastered 2009)", "[LP Version]", "feat. X".
+_TITLE_NOTES = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]|\s+(?:feat\.?|ft\.?)\s.*$", re.IGNORECASE)
+
+
+def plain_title(title: str) -> str:
+    """'Seek & Destroy (Remastered)' -> 'Seek & Destroy': the song's own name, as catalogues index it."""
+    return _TITLE_NOTES.sub("", title).strip() or title
+
+
 _DATE_YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 
 
