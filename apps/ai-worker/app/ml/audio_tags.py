@@ -17,7 +17,9 @@ import numpy as np
 
 from app.core.genres import GENRES, genre_of_style
 from app.core.settings import settings
+from app.ml import gender_model
 from app.ml.effnet import METADATA_FILE, Effnet, EffnetOutput, Head
+from app.ml.gender_model import GenderModel
 
 # MTG Jamendo instrument classes -> the instrument names the app already translates.
 _INSTRUMENTS = {
@@ -62,9 +64,9 @@ _MOOD_HEADS = {
 VOICE_THRESHOLD = 0.5
 # Discogs "Hip Hop" share above which a vocal track is labelled rap rather than by voice gender.
 RAP_THRESHOLD = 0.5
-# The gender head is unsure on many voices (it called Ian Brown female at 0.6): below this the
-# label is just "vocal".
-GENDER_THRESHOLD = 0.7
+# Below this certainty of the voice gender the label is just "vocal". On the benchmark's dev half 0.6
+# named a gender on 88 % of sung tracks and was right on 91 % of those; 0.7 named it on 77 %.
+GENDER_THRESHOLD = 0.6
 
 logger = logging.getLogger("sortund-ai-pipeline")
 EFFNET_NAME = METADATA_FILE.removesuffix(".json")
@@ -95,6 +97,7 @@ class _Models:
     lock = threading.Lock()
     effnet: Effnet | None = None
     heads: dict[str, Head] = {}  # noqa: RUF012 - filled once under the lock
+    gender: GenderModel | None = None
 
 
 ESSENTIA_MODELS_URL = "https://essentia.upf.edu/models"
@@ -129,6 +132,7 @@ def load(bundled: Path, cache: Path) -> None:
         if _Models.effnet is None:
             model_dir = model_directory(bundled, cache)
             _Models.heads = {name: Head(model_dir, file) for name, file in HEAD_FILES.items()}
+            _Models.gender = gender_model.load()
             _Models.effnet = Effnet(model_dir)
 
 
@@ -144,6 +148,43 @@ def _genre_scores(output: EffnetOutput, styles: list[str]) -> dict[str, float]:
             scores[genre] += float(activation)
     total = sum(scores.values()) or 1.0
     return {genre: score / total for genre, score in scores.items()}
+
+
+def voice_per_patch(output: EffnetOutput) -> np.ndarray:
+    head = _Models.heads["voice"]
+    return head.patch_probs(output)[:, head.classes.index("voice")]
+
+
+def _voice_weights(voice: np.ndarray) -> np.ndarray:
+    """Patch weights for the voice's traits: patches without a voice carry no gender."""
+    weights = voice if voice.sum() > 0 else np.ones_like(voice)
+    return weights / weights.sum()
+
+
+def voiced_embedding(output: EffnetOutput, voice: np.ndarray) -> np.ndarray:
+    """The embedding of the patches that hold a voice: the own gender model's input."""
+    return _voice_weights(voice) @ output.patch_embeddings
+
+
+def run_effnet(y: np.ndarray) -> EffnetOutput:
+    if _Models.effnet is None:
+        msg = "Discogs-EffNet is not loaded."
+        raise RuntimeError(msg)
+    return _Models.effnet.run(y)
+
+
+def mtg_female_probability(output: EffnetOutput, voice: np.ndarray) -> float:
+    """MTG's gender head over the voiced patches."""
+    head = _Models.heads["gender"]
+    return float(_voice_weights(voice) @ head.patch_probs(output)[:, head.classes.index("female")])
+
+
+def _female_probability(output: EffnetOutput, voice: np.ndarray) -> float:
+    """MTG's gender head and the own gender model, averaged; both over the voiced patches."""
+    mtg = mtg_female_probability(output, voice)
+    if _Models.gender is None:
+        return mtg
+    return (mtg + _Models.gender.female_probability(voiced_embedding(output, voice))) / 2
 
 
 def _instruments(probs: dict[str, float]) -> list[tuple[str, float]]:
@@ -164,15 +205,16 @@ def analyse(y: np.ndarray) -> AudioTags:
     heads = {name: head.predict(output) for name, head in _Models.heads.items()}
     genre_scores = _genre_scores(output, effnet.styles)
 
-    voice = heads["voice"]["voice"]
+    voice_patches = voice_per_patch(output)
+    voice = float(voice_patches.mean())
     has_vocals = voice >= VOICE_THRESHOLD
     if not has_vocals:
         vocal, vocal_confidence = "instrumental", 1 - voice
     elif genre_scores["hiphop"] >= RAP_THRESHOLD:
         vocal, vocal_confidence = "rap", genre_scores["hiphop"]
     else:
-        vocal = max(heads["gender"], key=heads["gender"].__getitem__)
-        vocal_confidence = heads["gender"][vocal]
+        female = _female_probability(output, voice_patches)
+        vocal, vocal_confidence = ("female", female) if female >= 1 - female else ("male", 1 - female)
         if vocal_confidence < GENDER_THRESHOLD:
             vocal, vocal_confidence = "vocal", voice
 

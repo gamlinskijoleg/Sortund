@@ -99,7 +99,11 @@ class Head:
         self.classes: list[str] = metadata["classes"]
         self.input = self.session.get_inputs()[0].name
 
+    def patch_probs(self, output: EffnetOutput) -> np.ndarray:
+        """Class probabilities per patch: ``(patches, classes)``."""
+        return self.session.run(None, {self.input: output.patch_embeddings})[0]
+
     def predict(self, output: EffnetOutput) -> dict[str, float]:
         """Class probabilities averaged over the patches."""
-        probs = self.session.run(None, {self.input: output.patch_embeddings})[0].mean(axis=0)
+        probs = self.patch_probs(output).mean(axis=0)
         return {label: float(p) for label, p in zip(self.classes, probs, strict=True)}

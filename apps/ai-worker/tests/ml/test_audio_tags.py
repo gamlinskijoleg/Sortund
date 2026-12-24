@@ -19,7 +19,9 @@ def fake_models(monkeypatch, *, styles, voice, gender, instruments=None):
     monkeypatch.setattr(audio_tags._Models, "effnet", SimpleNamespace(run=lambda _y: output, styles=STYLES))
 
     def head(probs):
-        return SimpleNamespace(predict=lambda _o: probs)
+        classes = list(probs)
+        per_patch = np.tile([probs[c] for c in classes], (3, 1))
+        return SimpleNamespace(predict=lambda _o: probs, classes=classes, patch_probs=lambda _o: per_patch)
 
     heads = {
         "voice": head({"instrumental": 1 - voice, "voice": voice}),
@@ -29,6 +31,7 @@ def fake_models(monkeypatch, *, styles, voice, gender, instruments=None):
     for mood, (_, positive) in audio_tags._MOOD_HEADS.items():
         heads[mood] = head({positive: 0.6 if mood == "calm" else 0.1})
     monkeypatch.setattr(audio_tags._Models, "heads", heads)
+    monkeypatch.setattr(audio_tags._Models, "gender", None)
 
 
 def test_mel_spectrogram_frames_are_centred_every_256_samples():
@@ -65,7 +68,7 @@ def test_genre_scores_sum_discogs_styles_and_split_metal_from_rock(monkeypatch):
         (0.9, 0.9, 0.9, "rap"),
         (0.9, 0.9, 0.0, "male"),
         (0.9, 0.1, 0.0, "female"),
-        (0.9, 0.6, 0.0, "vocal"),  # the gender head is unsure
+        (0.9, 0.55, 0.0, "vocal"),  # the gender head is unsure
     ],
 )
 def test_vocal_label(monkeypatch, voice, gender, hiphop, expected):
@@ -99,6 +102,9 @@ def test_instruments_drop_low_scores_and_a_generic_parent(monkeypatch):
         ("Heavy Metal", "metal"),
         ("R&B/Soul", "r&b"),
         ("Dance", "electronic"),
+        ("British Invasion", "rock"),
+        ("Bop", "jazz"),
+        ("Easy Listening", "pop"),
         ("Films/Games", None),
         ("Soundtrack", None),
         ("Anime", None),
@@ -138,3 +144,22 @@ def test_missing_models_are_downloaded_into_the_cache_once(tmp_path, mocker):
     assert len(urls) == len(audio_tags.model_files()) - 1
     assert "https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx" in urls
     assert all(url.startswith("https://essentia.upf.edu/models/") for url in urls)
+
+
+def test_gender_counts_only_the_patches_with_a_voice(monkeypatch):
+    fake_models(monkeypatch, styles=[1.0, 0.0, 0.0, 0.0], voice=0.9, gender=0.5)
+    heads = audio_tags._Models.heads
+    # Patch 1 is instrumental and "female"; the two voiced patches are male.
+    heads["voice"].patch_probs = lambda _o: np.array([[0.0, 1.0], [1.0, 0.0], [0.0, 1.0]])
+    heads["gender"].patch_probs = lambda _o: np.array([[0.1, 0.9], [0.9, 0.1], [0.1, 0.9]])
+    tags = audio_tags.analyse(np.zeros(SAMPLE_RATE))
+    assert tags.vocal == "male"
+    assert tags.vocal_confidence == pytest.approx(0.9)
+
+
+def test_own_gender_model_is_averaged_with_the_mtg_head(monkeypatch):
+    fake_models(monkeypatch, styles=[1.0, 0.0, 0.0, 0.0], voice=0.9, gender=0.5)  # MTG: 50 / 50
+    monkeypatch.setattr(audio_tags._Models, "gender", SimpleNamespace(female_probability=lambda _e: 0.9))
+    tags = audio_tags.analyse(np.zeros(SAMPLE_RATE))
+    assert tags.vocal == "female"
+    assert tags.vocal_confidence == pytest.approx(0.7)
