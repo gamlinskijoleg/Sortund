@@ -22,20 +22,23 @@ An Android player that listens to the music files on your phone and works out wh
 
 ## From a file to a song
 
-Downloaded music arrives with names nobody would choose. These four files are from the test phone, with what
-Sortund made of them:
+Downloaded music arrives with names nobody would choose. This is what Sortund made of four such files:
 
-| On the phone                                              | In the library                                                              | What it heard                                             |
+| On the phone                                              | In the library                                                              | What it worked out                                        |
 | --------------------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------- |
 | `Fly Me To The Moon (2008 Remastered).mp3`                | **Fly Me to the Moon (feat. Count Basie and His Orchestra)**, Frank Sinatra | jazz, calm, a male voice, piano, a song of love and faith |
 | `Guns N Roses - Knockin On Heavens Door (Visualizer).mp3` | **Knockin' On Heaven's Door**, Guns N' Roses                                | hard rock, aggressive, electric guitar, struggle          |
 | `a-ha - Take On Me (Lyrics).mp3`                          | **Take On Me**, a-ha                                                        | pop, energetic and happy, synthesizer, love, loneliness   |
 | `Muse - Starlight [Official Music Video].mp3`             | **Starlight**, Muse                                                         | alternative rock, sad and calm, love, nostalgia           |
 
-The first file does not even name its singer. All of it becomes filters, smart playlists and "more like this".
+The tag inside the third file claims the artist is "Vibe Music", which is only the channel that uploaded it.
 
-Playing, searching, playlists and statistics work offline and without an account. An account adds the analysis
-and keeps the library in step between phones. The app speaks English and Ukrainian.
+Genre, mood, language, themes and tempo then work as filters and as rules of smart playlists.
+
+Playing, searching, playlists and statistics work offline and without an account. An account adds the analysis,
+the search for similar tracks and the sync of favourites, playlists and edits between phones; the music itself is not synced.
+
+The app speaks English and Ukrainian and needs Android 7 or newer on a 64-bit ARM phone.
 
 ## How it listens
 
@@ -47,7 +50,7 @@ sequenceDiagram
     App->>API: 30 seconds from the middle of the track
     API->>AI: whose recording is this?
     AI-->>API: acoustic fingerprint
-    alt someone's phone already asked about it
+    alt this recording was analysed before
         API-->>App: the stored answer, free of the monthly limit
     else a new recording
         API->>AI: analyse it
@@ -56,22 +59,23 @@ sequenceDiagram
     end
 ```
 
-The worker combines catalogues (Shazam, Apple Music, Deezer, LRCLIB) with models that hear the audio itself:
-Discogs-EffNet, a genre classifier trained for this project and a language model that reads the lyrics.
+The worker combines what catalogues know (Shazam, Apple Music, Deezer, LRCLIB) with what audio models hear in the
+fragment: Discogs-EffNet and a genre classifier trained for this project on top of it. A multilingual text model reads the lyrics.
+An M4A file cannot be cut into a fragment and is sent whole, up to 12 MB.
 
 ## How often it is right
 
-Checked against 500 tracks labelled by hand. Half of them were kept aside, no setting was ever tuned on them, and
-these figures are from that half:
+Measured on 221 tracks labelled by hand and never used to choose a setting, each row on those with a known answer.
+The genre is counted only on the 73 tracks that the genre model did not train on either:
 
-| Right in            | Before December 2026 | Now  |
-| ------------------- | -------------------- | ---- |
-| Release year        | 12 %                 | 91 % |
-| Genre               | 43 %                 | 83 % |
-| Voice               | 40 %                 | 78 % |
-| Lyrics found        | 74 %                 | 95 % |
-| Language            | 74 %                 | 96 % |
-| Theme of the lyrics | 22 %                 | 48 % |
+| Share of right answers                  | Before December 2026 | Now  |
+| --------------------------------------- | -------------------- | ---- |
+| Release year, exact                     | 12 %                 | 91 % |
+| Genre, or an equally fitting second one | 41 %                 | 78 % |
+| Male, female, rap or instrumental       | 43 %                 | 77 % |
+| Lyrics found                            | 76 %                 | 94 % |
+| Language                                | 76 %                 | 96 % |
+| Main theme of the lyrics                | 23 %                 | 47 % |
 
 Themes are still the weak spot. The method, the models and their licenses are in [AI models](docs/ai-models.md).
 
@@ -81,7 +85,7 @@ Themes are still the weak spot. The method, the models and their licenses are in
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | how a queue works with nothing but PostgreSQL          | [`analysis.processor.ts`](apps/backend/src/analysis/analysis.processor.ts)                                         |
 | what happens when a stolen refresh token is used twice | [`auth.service.ts`](apps/backend/src/auth/auth.service.ts) and [its tests](apps/backend/test/accounts.e2e-spec.ts) |
-| how a messy file name turns back into a song           | [`title-parser.ts`](apps/frontend/src/library/title-parser.ts), checked on 996 real names                          |
+| how a messy file name turns back into a song           | [`title-parser.ts`](apps/frontend/src/library/title-parser.ts), right on 91 % of 962 real files                    |
 | why a retrained model that got worse never goes live   | [`models.service.ts`](apps/backend/src/models/models.service.ts)                                                   |
 | who puts the old version back when a deploy fails      | [`deploy-container.sh`](ops/deploy-container.sh)                                                                   |
 
@@ -91,6 +95,7 @@ You need Node 26, pnpm 11, [uv](https://docs.astral.sh/uv/), Docker for the data
 phone or a running emulator.
 
 ```bash
+git clone https://github.com/gamlinskijoleg/Sortund.git && cd Sortund
 docker run -d --name sortund-db -e POSTGRES_PASSWORD=password -e POSTGRES_DB=sortund -p 5432:5432 postgres:17-alpine
 cp apps/backend/.env.example apps/backend/.env
 cp apps/frontend/.env.example apps/frontend/.env

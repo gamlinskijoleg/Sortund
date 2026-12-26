@@ -1,7 +1,11 @@
 # AI models
 
 Measured on a hand-labelled benchmark of 500 tracks of the owner's library (see [Benchmark](#benchmark));
-figures are from its test half, which no setting was tuned on:
+figures are from its test half, 253 tracks, while settings are chosen on the other half. The halves came
+later than some of the work: 32 test tracks had already helped to choose the year sources and the theme
+threshold, and 175 are in the training data of the genre model. Without them the figures hold: year 91 %, genre
+78 %, vocal label 77 %, lyrics 94 %, language 96 %, top theme 47 % (`score_benchmark --untuned`, the genre on
+its "untrained tracks" line).
 
 | Result                     | Source                                                                                                                                                                                                | Measured (test half)                                           |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
