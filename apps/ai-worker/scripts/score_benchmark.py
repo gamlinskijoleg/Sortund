@@ -17,13 +17,34 @@ Result = dict
 
 
 def _norm(text: str | None) -> str:
-    text = re.sub(r"\(.*?\)|\[.*?\]|feat\..*|ft\..*", "", (text or "").casefold())
+    text = re.sub(r"\(.*?\)|\[.*?\]|feat\..*|ft\..*", "", (text or "").casefold().replace("&", "and"))
     return re.sub(r"[\W_]+", "", text)
 
 
 def same_name(a: str | None, b: str | None) -> bool:
     a, b = _norm(a), _norm(b)
     return bool(a and b) and (a == b or a in b or b in a)
+
+
+_ALIAS = re.compile(r"\(([^)]*)\)")
+_CREDITS = re.compile(r",|&|;|/|\s+(?:feat\.?|ft\.?|x|with)\s+", re.IGNORECASE)
+
+
+def _label_names(label: str | None) -> list[str]:
+    """A labelled name and the alias it gives in parentheses: "放課後ティータイム (Ho-kago Tea Time)"."""
+    return [label, *_ALIAS.findall(label)] if label else []
+
+
+def same_title(label: str | None, result: str | None) -> bool:
+    return any(same_name(name, result) for name in _label_names(label))
+
+
+def same_artist(label: str | None, result: str | None) -> bool:
+    """The labelled artist, its alias or one of its credited artists is among the result's credited artists
+    ("PVRIS & MIYAVI" for "Miyavi, PVRIS")."""
+    labelled = [part for name in _label_names(label) for part in (name, *_CREDITS.split(name))]
+    found = [result, *_CREDITS.split(result)] if result else []
+    return any(same_name(a, b) for a in labelled for b in found)
 
 
 def labelled_year(g: Label) -> bool:
@@ -44,7 +65,7 @@ CHECKS: list[Check] = [
     (
         "identity: artist and title",
         lambda g: bool(g["artist"] and g["title"]) and g["confidence"] != "low",
-        lambda g, p: same_name(g["artist"], p.get("artist")) and same_name(g["title"], p.get("title")),
+        lambda g, p: same_artist(g["artist"], p.get("artist")) and same_title(g["title"], p.get("title")),
     ),
     ("year: found", labelled_year, lambda _g, p: p.get("year") is not None),
     ("year: exact", labelled_year, lambda g, p: p.get("year") == g["year"]),
