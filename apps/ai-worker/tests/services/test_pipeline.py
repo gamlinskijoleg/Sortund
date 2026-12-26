@@ -297,6 +297,26 @@ async def test_published_lyrics_prove_a_voice_the_voice_head_missed(registry, au
 
 
 @pytest.mark.asyncio
+async def test_a_song_without_lyrics_gets_the_language_of_its_name(registry, audio, mocker):
+    mocker.patch(
+        "app.services.pipeline.fetch_and_validate_youtube_metadata",
+        new_callable=AsyncMock,
+        return_value=YTMetadata(title="", artist=""),
+    )
+    mocker.patch(
+        "app.services.pipeline.get_lyrics", new_callable=AsyncMock, return_value=LyricsResult(None, None, None, 0.0)
+    )
+    recognition = Recognition(artist="туди-сюди і смерть", title="Шкода", shazam_key="8")
+
+    result = await execute_analysis_pipeline(
+        "t.mp3", "file.mp3", AnalysisOptions(recognition=recognition, skip_recognition=True)
+    )
+
+    assert (result.language, result.language_confidence) == ("uk", pipeline.NAME_LANGUAGE_CONFIDENCE)
+    assert any(t.category == "language" and t.label == "uk" for t in result.tags)
+
+
+@pytest.mark.asyncio
 async def test_recognised_name_keeps_the_apps_cyrillic_spelling(mocker):
     yt = mocker.patch(
         "app.services.pipeline.fetch_and_validate_youtube_metadata",

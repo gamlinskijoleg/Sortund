@@ -26,7 +26,7 @@ from app.ml.tagging import Detections, build_tags, ranked
 from app.schemas.analysis import AnalyzeResult, FingerprintResult, LabelScore, Recognition
 from app.services.deezer import fetch_release, fetch_year_by_isrc
 from app.services.fingerprint import fingerprint_for
-from app.services.lyrics import distinct_lines, get_lyrics
+from app.services.lyrics import distinct_lines, get_lyrics, language_of_name
 from app.services.shazam import recognize_via_shazam_local
 from app.services.youtube import fetch_and_validate_youtube_metadata
 
@@ -37,6 +37,8 @@ GENRE_MIN_CONFIDENCE = 0.2
 MOOD_MIN_CONFIDENCE = 0.5
 # On hand-labelled library lyrics a third theme was right less often than wrong.
 MAX_THEMES = 2
+# A language told by the letters of the name is a guess, weaker than any detection on lyrics.
+NAME_LANGUAGE_CONFIDENCE = 0.5
 
 
 class GenreModelMissingError(Exception):
@@ -213,11 +215,13 @@ async def execute_analysis_pipeline(
         themes = ranked(theme_scores, threshold=settings.THEME_THRESHOLD, limit=MAX_THEMES)
     moods = ranked(audio.moods, threshold=MOOD_MIN_CONFIDENCE, limit=3)
 
-    if has_vocals:
-        language = lyrics.language
-        language_conf = lyrics.language_confidence if language else None
-    else:
+    if not has_vocals:
         language, language_conf = "instrumental", audio.vocal_confidence
+    elif lyrics.language:
+        language, language_conf = lyrics.language, lyrics.language_confidence
+    else:
+        language = language_of_name(meta.artist, meta.title)
+        language_conf = NAME_LANGUAGE_CONFIDENCE if language else None
 
     details = await details_task
     genre, genre_scores = classify_genre(audio.embedding, details.genre, model_version)

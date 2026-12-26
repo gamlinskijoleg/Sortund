@@ -3,7 +3,14 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.services import lyrics
-from app.services.lyrics import _lrclib_search, _strip_lrc, detect_text_language, distinct_lines, get_lyrics
+from app.services.lyrics import (
+    _lrclib_search,
+    _strip_lrc,
+    detect_text_language,
+    distinct_lines,
+    get_lyrics,
+    language_of_name,
+)
 
 
 def test_strip_lrc_timestamps():
@@ -15,6 +22,76 @@ def test_detect_text_language():
     assert lang == "uk"
     assert conf > 0.5
     assert detect_text_language("short") == (None, 0.0)
+
+
+ROMAJI = (
+    "Kyou wa ame ga futte iru kara watashi wa ie de hon wo yonde imasu\n"
+    "Ashita wa hareru to ii na tomodachi to kouen ni iku yotei desu\n"
+    "Sakura no hana ga saite ite totemo kirei desu ne"
+)
+
+
+def test_romaji_lyrics_are_japanese():
+    lang, conf = detect_text_language(ROMAJI)
+    assert lang == "ja"
+    assert conf >= 0.85
+
+
+ENGLISH = (
+    "I do not want to go to the party tonight, because I have to finish my work before the morning\n"
+    "comes and the sun rises over the city again, so stay here with me and wait for the rain"
+)
+ITALIAN = (
+    "Amore mio, sono qui per te, come la luna nel cielo sereno, ti amo e ti aspetto sempre,\n"
+    "anche se la notte e lunga e fredda, io canto per te una canzone d'amore"
+)
+
+
+@pytest.mark.parametrize(("text", "language"), [(ENGLISH, "en"), (ITALIAN, "it")])
+def test_vowel_rich_lyrics_in_other_languages_are_not_romaji(text, language):
+    assert detect_text_language(text)[0] == language
+
+
+def test_japanese_lyrics_with_english_lines_are_japanese():
+    text = (
+        "Come on everybody, let's dance tonight, this is the time\n"
+        "今日はとても楽しい日です\n"
+        "We will never stop, we will sing until the morning light\n"
+        "明日もまた会いましょう"
+    )
+    assert detect_text_language(text)[0] == "ja"
+
+
+@pytest.mark.parametrize(
+    ("artist", "title", "language"),
+    [
+        ("туди-сюди і смерть", "Шкода", "uk"),
+        ("Targan", "ти більше не маєш куди йти", "uk"),
+        ("Hosomichi Okuno", "フールフールフール (feat. Ado)", "ja"),
+        ("Кино", "Группа крови", None),  # Cyrillic, but no letter only Ukrainian writes
+        ("Daughter", "The Right Way Around", None),
+    ],
+)
+def test_language_of_name(artist, title, language):
+    assert language_of_name(artist, title) == language
+
+
+def test_ukrainian_typed_with_a_latin_i_is_ukrainian():
+    # langdetect alone reads this as Russian.
+    lang, conf = detect_text_language("Я iду додому через мiсто, i бачу знайомi вулицi, де ми колись гуляли до ночi")
+    assert lang == "uk"
+    assert conf > 0.5
+
+
+def test_latin_i_in_ukrainian_words_is_not_romaji():
+    # 21 Latin "i" in Cyrillic words are also 21 one-letter romaji words.
+    text = (
+        "Я iду додому через мiсто, i бачу знайомi вулицi, де ми колись гуляли до ночi\n"
+        "Тут нiхто не знає, що в мене на серцi, i тiльки вiтер спiває менi пiсню\n"
+        "Ти казала, що повернешся навеснi, i я чекаю тебе бiля рiки щодня\n"
+        "Ми будемо разом, i нiщо не зупинить нас, бо в нас є мрiя"
+    )
+    assert detect_text_language(text)[0] == "uk"
 
 
 @pytest.mark.asyncio
