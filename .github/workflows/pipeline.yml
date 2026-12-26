@@ -34,9 +34,8 @@ permissions:
     contents: read
 
 env:
-    # Backend URL baked into the app (public HTTPS through Tailscale Funnel).
-    # Can be overridden with the repository variable EXPO_PUBLIC_API_URL.
-    EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://olegserver.tailc406cc.ts.net' }}
+    # Backend URL baked into the app: the repository variable EXPO_PUBLIC_API_URL.
+    EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
 
 jobs:
     # ── What changed? ────────────────────────────────────────────────────────────────────────
@@ -204,6 +203,7 @@ jobs:
             - name: Compute version
               id: version
               run: |
+                  : "${EXPO_PUBLIC_API_URL:?set the repository variable, or the app has no server}"
                   CODE=$((GITHUB_RUN_NUMBER + 100))
                   echo "SORTUND_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
                   echo "SORTUND_VERSION_NAME=1.0.$CODE" >> "$GITHUB_ENV"
@@ -386,7 +386,7 @@ jobs:
                       **${{ github.event.head_commit.message || 'Manual build' }}**
 
                       Download `Sortund-${{ env.VERSION_NAME }}.apk` on the phone and open it
-                      (allow installing apps from this source). Backend: ${{ env.EXPO_PUBLIC_API_URL }}
+                      (allow installing apps from this source).
 
     # ── Backend ──────────────────────────────────────────────────────────────────────────────
     backend-build:
@@ -534,9 +534,10 @@ jobs:
                   printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking accept-new\n  ConnectTimeout 20\n  ConnectionAttempts 3\n' \
                       "${SERVER#*@}" "${SERVER%@*}" > ~/.ssh/config
 
-            # Runtime secrets: ~/sortund/worker.env (WORKER_TOKEN shared with the backend, HF_TOKEN,
-            # ...). ONNX models are kept in ~/sortund/models, so a start does not depend
-            # on the private Hugging Face repository. Loading the models takes minutes, hence the timeout.
+            # Runtime secrets: ~/sortund/worker.env (WORKER_TOKEN shared with the backend). The ONNX models
+            # are downloaded into the cache volume when their version changes, hence the timeout.
+            # ~/sortund/models is read only by images from before MODELS_REVISION: it keeps the rollback
+            # to them working and goes with the next worker deploy.
             - name: Deploy the AI worker
               run: |
                   ssh server "mkdir -p ~/sortund/models && bash -s -- ai-worker $REPO:$GITHUB_SHA \
