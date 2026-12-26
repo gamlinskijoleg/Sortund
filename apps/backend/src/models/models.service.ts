@@ -20,6 +20,15 @@ import { TrackAnalysis } from "../analysis/entities/track-analysis.entity";
 export const DEFAULT_MODEL_VERSION = "v2";
 const SEED_RETRY_MS = 60_000;
 
+/**
+ * SQL condition on a track analysis `a`: a genre fix of the track can train the current model. Tracks
+ * analysed by a model on other features hold vectors of another size, which the worker drops.
+ */
+export const HAS_FEATURES_OF_SIZE =
+    "COALESCE(jsonb_array_length(a.features) = :featureSize, false)";
+
+export const featureSizeOf = (model: ModelVersion | null) => model?.metrics?.feature_size ?? null;
+
 export interface ModelComparison {
     canActivate: boolean;
     /** Trained on other features than the active version: it cannot run on this worker at all. */
@@ -213,6 +222,7 @@ export class ModelsService implements OnApplicationBootstrap {
         const latest = new Map<string, Correction>();
         for (const c of approved) latest.set(`${c.userId}:${c.fingerprint}`, c);
 
+        const active = await this.getActive();
         const fingerprints = [...new Set([...latest.values()].map((c) => c.fingerprint))];
         const featureRows = fingerprints.length
             ? await this.analyses
@@ -220,7 +230,7 @@ export class ModelsService implements OnApplicationBootstrap {
                   .select(["a.fingerprint", "a.createdAt"])
                   .addSelect("a.features")
                   .where("a.fingerprint IN (:...fingerprints)", { fingerprints })
-                  .andWhere("a.features IS NOT NULL")
+                  .andWhere(HAS_FEATURES_OF_SIZE, { featureSize: featureSizeOf(active) })
                   .orderBy("a.createdAt", "DESC")
                   .getMany()
             : [];
@@ -276,7 +286,6 @@ export class ModelsService implements OnApplicationBootstrap {
             return entity;
         });
 
-        const active = await this.getActive();
         this.logger.log(
             `Trained genre model ${version} on ${samples.length} correction(s): ` +
                 `accuracy=${trained.metrics.accuracy} macro_f1=${trained.metrics.macro_f1}`

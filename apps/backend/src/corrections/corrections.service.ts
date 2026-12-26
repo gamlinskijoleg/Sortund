@@ -4,7 +4,7 @@ import { Repository } from "typeorm";
 import { Correction, CorrectionField, CorrectionStatus } from "./entities/correction.entity";
 import { User } from "../users/entities/user.entity";
 import { TrackAnalysis } from "../analysis/entities/track-analysis.entity";
-import { ModelsService } from "../models/models.service";
+import { featureSizeOf, HAS_FEATURES_OF_SIZE, ModelsService } from "../models/models.service";
 import { rawString } from "../common/types/narrowing";
 import { returnedRows } from "../common/types/sql";
 import { z } from "zod";
@@ -90,6 +90,7 @@ export class CorrectionsService {
             qb.getCount(),
         ]);
 
+        const active = await this.modelsService.getActive();
         const fingerprints = [...new Set(entities.map((c) => c.fingerprint))];
         const withFeatures = new Set<string>();
         const titles = new Map<string, string>();
@@ -97,7 +98,8 @@ export class CorrectionsService {
             const rows: unknown = await this.analyses
                 .createQueryBuilder("a")
                 .select(["a.fingerprint", "a.result"])
-                .addSelect("a.features IS NOT NULL", "has_features")
+                .addSelect(HAS_FEATURES_OF_SIZE, "has_features")
+                .setParameter("featureSize", featureSizeOf(active))
                 .where("a.fingerprint IN (:...fingerprints)", { fingerprints })
                 .getRawMany();
             for (const row of returnedRows(rows, analysisRow)) {
@@ -111,7 +113,6 @@ export class CorrectionsService {
             }
         }
 
-        const active = await this.modelsService.getActive();
         const labels = new Set(active?.metrics?.labels ?? []);
 
         const items = entities.map((c, i) => ({
