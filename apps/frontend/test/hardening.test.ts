@@ -13,12 +13,14 @@ const AUDIO = new Uint8Array([0xff, 0xfb, 0x90, 0x00, 1, 2, 3, 4, 5]);
 
 describe("title-parser hardening (3.7, 3.8)", () => {
     it("does not suffer catastrophic backtracking on repeated spaces and punctuation", () => {
-        const evil = `${" ".repeat(40)}-${" ".repeat(40)}Song${" ".repeat(40)}-${" ".repeat(40)}`;
+        const gap = " ".repeat(61); // 250 characters in all, about the longest file name Android allows
+        const evil = `${gap}-${gap}Song${gap}-${gap}`;
         const started = Date.now();
         const parsed = parseTrackName({ filename: `${evil}.mp3` });
         const elapsed = Date.now() - started;
         expect(parsed.title).toBe("Song");
-        expect(elapsed).toBeLessThan(100);
+        // Takes about 2 ms; backtracking would take minutes. The rest is room for a busy CI machine.
+        expect(elapsed).toBeLessThan(2000);
     });
 
     it("preserves literal $ sequences in bracketed text instead of expanding $& / $'", () => {

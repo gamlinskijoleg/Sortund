@@ -54,7 +54,7 @@ describe("Sortund backend (e2e)", () => {
     });
 
     it("answers the health check on the public port", async () => {
-        await request(publicApi).get("/").expect(200).expect("Hello World!");
+        await request(publicApi).get("/").expect(200).expect("Sortund is listening");
     });
 
     describe("public port surface", () => {
