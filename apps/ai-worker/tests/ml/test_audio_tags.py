@@ -46,6 +46,7 @@ def test_patches_step_62_frames_and_pad_short_audio():
     mel = np.zeros((PATCH_FRAMES + 2 * PATCH_HOP, 96), dtype=np.float32)
     assert patches(mel).shape == (3, PATCH_FRAMES, 96)
     assert patches(mel[:10]).shape == (1, PATCH_FRAMES, 96)
+    assert patches(mel_spectrogram(np.array([0.1]))).shape == (1, PATCH_FRAMES, 96)
 
 
 def test_genre_scores_sum_discogs_styles_and_split_metal_from_rock(monkeypatch):
@@ -163,3 +164,9 @@ def test_an_instrumental_verdict_still_carries_the_voice_label_lyrics_may_need(m
     tags = audio_tags.analyse(np.zeros(SAMPLE_RATE))
     assert tags.vocal == "instrumental"
     assert (tags.sung_vocal, tags.sung_vocal_confidence) == ("male", pytest.approx(0.9))
+
+
+def test_audio_tags_raise_when_the_models_are_not_loaded(monkeypatch):
+    monkeypatch.setattr(audio_tags._Models, "effnet", None)
+    with pytest.raises(RuntimeError, match="not loaded"):
+        audio_tags.analyse(np.ones(16000, dtype=np.float32))

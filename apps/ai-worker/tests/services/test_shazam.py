@@ -2,14 +2,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.services.shazam import recognize_via_shazam_local
+from app.services.shazam import recognize_via_shazam_local, shazam_client
 
 
 @pytest.mark.asyncio
 async def test_recognize_via_shazam_local_success(
     mocker,
 ):
-    # Mock Shazam client
     mock_shazam = mocker.patch("app.services.shazam.shazam_client")
     mock_shazam.recognize = AsyncMock(
         return_value={
@@ -86,3 +85,7 @@ async def test_no_release_year_when_shazam_lists_none(mocker):
         return_value={"track": {"title": "T", "subtitle": "A", "sections": [{"metadata": [{"title": "Label"}]}]}}
     )
     assert (await recognize_via_shazam_local("dummy.mp3")).year is None
+
+
+def test_retries_are_bounded():
+    assert shazam_client.http_client.retry_options.attempts <= 3

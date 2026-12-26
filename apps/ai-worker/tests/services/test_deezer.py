@@ -1,7 +1,7 @@
 import aiohttp
 import pytest
 
-from app.services.deezer import DeezerRelease, fetch_release, fetch_year_by_isrc
+from app.services.deezer import TIMEOUT, DeezerRelease, fetch_release, fetch_year_by_isrc
 
 
 class FakeResponse:
@@ -104,3 +104,7 @@ async def test_year_by_isrc(session):
 async def test_no_year_for_an_unknown_isrc(session, response):
     session.responses = [response]
     assert await fetch_year_by_isrc("NOPE") is None
+
+
+def test_requests_have_a_bounded_timeout():
+    assert TIMEOUT.total <= 15

@@ -2,7 +2,6 @@
 name = "ai-worker"
 version = "0.1.0"
 description = "AI Worker"
-readme = "README.md"
 requires-python = ">=3.11.9,<3.12"
 dependencies = [
     "fastapi>=0.168.3",
@@ -59,7 +58,7 @@ select = ["ALL"]
 ignore = [
     "COM812",  # trailing commas are black's job
     "ISC001",  # conflicts with the formatter
-    "D",       # docstrings on every function/module — noise for this codebase
+    "D",       # docstrings on every function/module are noise for this codebase
     "CPY001",  # no copyright headers
     "RUF001",  # Cyrillic / typographic characters in strings are intentional (UA titles, dashes)
     "RUF002",

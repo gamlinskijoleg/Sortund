@@ -9,8 +9,6 @@ from app.ml.tagging import Detections, build_tags, ranked
 from app.schemas.analysis import LabelScore, Recognition
 from app.services.fingerprint import fingerprint_for, local_fingerprint
 
-# ── Tagging ─────────────────────────────────────────────────────────────────
-
 
 def test_rank_keeps_labels_above_the_threshold():
     assert [r.label for r in ranked({"x": 0.1, "y": 0.5, "z": 0.3}, threshold=0.2)] == ["y", "z"]
@@ -31,9 +29,6 @@ def test_build_tags_applies_threshold():
     )
     labels = {t.label: t.category for t in tags}
     assert labels == {"rock": "genre", "Piano": "instrument", "love": "theme"}
-
-
-# ── Features ────────────────────────────────────────────────────────────────
 
 
 def test_estimate_key_recognises_c_major_profile():
@@ -67,9 +62,6 @@ def test_compute_dsp_silence():
 def test_embedding_is_normalised():
     emb = embedding_from_features(np.arange(5, dtype=np.float32), np.zeros(5), np.ones(5))
     assert np.linalg.norm(emb) == pytest.approx(1.0)
-
-
-# ── Genre model ─────────────────────────────────────────────────────────────
 
 
 def _dataset(n=40, d=8):
@@ -140,9 +132,6 @@ def test_evaluate_ignores_unknown_labels():
     x, labels = _dataset()
     model, _ = train_model("vt", LabeledFeatures(x, labels), regularization=1.0)
     assert evaluate(model, x[:2], ["a", "zzz"])["test_samples"] == 1
-
-
-# ── Fingerprint ─────────────────────────────────────────────────────────────
 
 
 def test_fingerprint_prefers_shazam_key():

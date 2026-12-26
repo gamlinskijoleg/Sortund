@@ -1,6 +1,6 @@
 """Own genre classifier: a multinomial logistic regression trained on Discogs-EffNet embeddings.
 
-Versions are stored as small ``.npz`` files (weights only — no pickles) in ``GENRE_MODEL_DIR``.
+Versions are stored as small ``.npz`` files (weights only, no pickles) in ``GENRE_MODEL_DIR``.
 Every version is evaluated on the same held-out test split of the base dataset, so metrics of
 different versions are directly comparable.
 """
@@ -268,7 +268,6 @@ class GenreModelRegistry:
         self._base: LabeledFeatures | None = None
         self._embedding_stats: tuple[np.ndarray, np.ndarray] | None = None
 
-    # ── Base dataset ────────────────────────────────────────────────────────
     def base_dataset(self) -> LabeledFeatures:
         if self._base is None:
             with np.load(self.directory / BASE_DATASET_FILE, allow_pickle=False) as npz:
@@ -281,7 +280,7 @@ class GenreModelRegistry:
         return self._base
 
     def embedding_stats(self) -> tuple[np.ndarray, np.ndarray]:
-        """Mean / std of the base dataset — fixed across model versions so embeddings stay comparable."""
+        """Mean / std of the base dataset, fixed across model versions so embeddings stay comparable."""
         if self._embedding_stats is None:
             try:
                 features = self.base_dataset().features
@@ -292,7 +291,6 @@ class GenreModelRegistry:
                 self._embedding_stats = (np.zeros(FEATURE_SIZE, np.float32), np.ones(FEATURE_SIZE, np.float32))
         return self._embedding_stats
 
-    # ── Versions ────────────────────────────────────────────────────────────
     def _paths(self, version: str) -> tuple[Path, Path]:
         _validate_version(version)
         return self.directory / f"{version}.npz", self.directory / f"{version}.json"

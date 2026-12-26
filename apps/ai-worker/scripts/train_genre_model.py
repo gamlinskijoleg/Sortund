@@ -24,7 +24,7 @@ def main() -> None:
     regularization = 0.01
 
     if args.tune:
-        # Validation split carved out of the training part only — the test split stays untouched.
+        # Validation split carved out of the training part only: the test split stays untouched.
         train_idx, _ = split_indices(base)
         train_part = LabeledFeatures(base.features[train_idx], [base.labels[i] for i in train_idx])
         best = (-1.0, regularization)

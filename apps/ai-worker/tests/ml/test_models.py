@@ -1,5 +1,8 @@
-"""Loading of the ONNX models: the pinned download and what happens when it fails or lacks a model."""
+"""The ONNX models: the pinned download, what happens when it fails or lacks a model, and theme scores."""
 
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 from huggingface_hub.errors import LocalEntryNotFoundError
 
@@ -43,3 +46,18 @@ def test_a_failed_download_is_logged(mocker, caplog, load_audio_models):
     load_onnx_models()
     assert "Failed to download the models" in caplog.text
     load_audio_models.assert_not_called()
+
+
+def test_zero_shot_scores_each_label_by_its_own_entailment(monkeypatch):
+    # Rows: [entailment, not entailment]. Each label is a softmax over its own pair:
+    # sigmoid(6 - -5) for "sad", sigmoid(-4 - 3) for "dark".
+    fake_session = SimpleNamespace(run=lambda _out, _feed: [np.array([[6.0, -5.0], [-4.0, 3.0]])])
+    fake_tok = SimpleNamespace(
+        encode_batch=lambda pairs: [SimpleNamespace(ids=[1, 2], attention_mask=[1, 1]) for _ in pairs]
+    )
+    monkeypatch.setattr(models._models, "text_session", fake_session)
+    monkeypatch.setattr(models._models, "text_tokenizer", fake_tok)
+
+    scores = models.zero_shot("sad song", {"sad": "sad", "dark": "dark"})
+    assert scores["sad"] > 0.95
+    assert scores["dark"] < 0.05

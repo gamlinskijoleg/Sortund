@@ -68,3 +68,10 @@ def test_m4a_becomes_wav_that_libsndfile_reads(tmp_path):
 
 def test_missing_file_is_left_to_the_regular_reader(tmp_path):
     assert not needs_av(str(tmp_path / "missing.mp3"))
+
+
+def test_non_finite_samples_become_silence(tmp_path):
+    path = tmp_path / "nan.wav"
+    samples = np.array([0.0, float("nan"), 0.5] * 2000, dtype=np.float32)
+    sf.write(str(path), samples, SAMPLE_RATE, subtype="FLOAT")
+    assert np.isfinite(load_audio(str(path))).all()

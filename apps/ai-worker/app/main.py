@@ -154,7 +154,7 @@ async def analyze_track(form: Annotated[AnalyzeForm, Form()]) -> AnalyzeResult:
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Invalid or unreadable audio file."
             ) from e
         except Exception as e:
-            logger.exception("Critical pipeline failure")
+            logger.exception("Analysis of %s failed", filename)
             raise HTTPException(status_code=500, detail="An internal error occurred during track analysis.") from e
 
 

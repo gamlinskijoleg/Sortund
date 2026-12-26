@@ -18,7 +18,4 @@ THEME_HYPOTHESES: dict[str, str] = {
     "self-confidence": "self-confidence",
 }
 
-# ── Genres for the zero-shot text prior (by artist and title) ───────────────
-# Keys must match the labels of the trained genre classifier.
-
 PITCH_CLASSES: tuple[str, ...] = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")

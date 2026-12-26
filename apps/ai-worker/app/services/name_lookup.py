@@ -5,7 +5,7 @@ uncertain ones: "Cannibal Corpse Encased in Concrete", "I Got You - Bebe Rexha",
 Music catalogues decide which words are the artist; the title is always taken from the file name
 itself (catalogues return transliterated or translated titles: "V Kolizei", "唱 - Show").
 
-Rules (agreed in the design review):
+Rules:
 - YouTube Music songs first, Deezer as a second opinion, YouTube videos to find the split point;
 - a candidate counts only when both its artist and its title appear in the file name;
 - a name without any artist words gets an artist only when both services agree and the title
@@ -213,7 +213,7 @@ def _artist_for_bare_title(query: str, answers: CatalogueAnswers) -> LookupResul
 
 
 def resolve(name: NameQuery, answers: CatalogueAnswers) -> LookupResult:
-    """Decides artist and title for one file name from catalogue answers (pure, testable)."""
+    """Decides artist and title for one file name from catalogue answers."""
     if name.is_cover or not name.query.strip():
         return LookupResult()
     candidates = [(c, "ytmusic") for c in answers.ytm] + [(c, "deezer") for c in answers.deezer]
@@ -227,9 +227,6 @@ def resolve(name: NameQuery, answers: CatalogueAnswers) -> LookupResult:
     )
 
 
-# ── Network ──────────────────────────────────────────────────────────────────
-
-
 def _artists(item: dict) -> str:
     return ", ".join(a.get("name", "") for a in item.get("artists") or [] if a.get("name"))
 
@@ -237,7 +234,7 @@ def _artists(item: dict) -> str:
 async def search_ytmusic(query: str, kind: str) -> list[dict]:
     try:
         results = await asyncio.to_thread(yt_music_client.search, query, filter=kind, limit=CATALOGUE_RESULTS)
-    except Exception as e:  # noqa: BLE001 — ytmusicapi raises bare Exception subclasses; a failure means "not found"
+    except Exception as e:  # noqa: BLE001 - ytmusicapi raises bare Exception subclasses; a failure means "not found"
         logger.warning("YouTube Music lookup failed: %s", e)
         return []
     return list(results or [])[:CATALOGUE_RESULTS]

@@ -37,9 +37,7 @@ class _LoadedModels:
 
 _models = _LoadedModels()
 
-# The zero-shot NLI model outputs 2 raw scores ("logits") for every text pair:
-#   0 = entailment     (the hypothesis follows from the premise),
-#   1 = not entailment.
+# Order of the NLI model's two outputs.
 _ENTAILMENT = 0
 _NOT_ENTAILMENT = 1
 
@@ -100,13 +98,13 @@ def load_onnx_models() -> None:
         session = ort.InferenceSession(str(text_path), sess_options=opts, providers=["CPUExecutionProvider"])
         _models.text_tokenizer = tokenizer
         _models.text_session = session
-        logger.info("Theme NLI model successfully loaded.")
+        logger.info("Loaded the lyrics-theme model")
     except Exception:
         logger.exception("Error initializing text model %s", text_path)
 
     try:
         audio_tags.load(model_dir / ESSENTIA_DIR)
-        logger.info("Discogs-EffNet and its heads successfully loaded.")
+        logger.info("Loaded Discogs-EffNet and its heads")
     except Exception:
         logger.exception("Error initializing the audio models")
 
@@ -157,7 +155,6 @@ def zero_shot(
         return {}
     labels, logits = result
     pair = logits[:, [_NOT_ENTAILMENT, _ENTAILMENT]]
-    # Subtract the row max before exp() for numerical stability (prevents overflow).
     pair -= pair.max(axis=1, keepdims=True)
     probs = np.exp(pair)
     probs /= probs.sum(axis=1, keepdims=True)

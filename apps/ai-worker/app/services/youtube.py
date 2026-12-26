@@ -54,6 +54,6 @@ async def fetch_and_validate_youtube_metadata(
                 result.artist = artists[0].get("name") or UNKNOWN_ARTIST
                 result.title = found_title
                 result.replaced = True
-    except Exception as e:  # noqa: BLE001 — enrichment is optional; any YouTube failure keeps local metadata
+    except Exception as e:  # noqa: BLE001 - enrichment is optional; any YouTube failure keeps local metadata
         logger.warning("Failed to enrich metadata from YouTube: %s", e)
     return result

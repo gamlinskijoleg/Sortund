@@ -7,7 +7,7 @@
   inference alike. A feature change means: rebuild `base_dataset.npz`, retrain (`scripts/`, commands in
   `docs/ai-models.md`), new model version; the backend refuses to swap versions of different `feature_size`.
 - Genre-model versions `app/ml/genre_models/vN.*` are made by training and immutable: use the next free
-  `vN`. A version is activated only if accuracy and macro-F1 are not worse than the active one (REQ 75).
+  `vN`. A version is activated only if accuracy and macro-F1 are not worse than the active one.
 - Measure every model or threshold change with `scripts/benchmark.py` (`docs/ai-models.md`, Benchmark): tune on the
   dev half, report on the test half. Anything trained on benchmark labels (`scripts/train_gender_model.py`)
   uses the dev half only, or the test half stops being a fair check.
