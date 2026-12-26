@@ -19,3 +19,5 @@ __pycache__
 tests
 # Local training data (GTZAN) — not needed at runtime
 data
+# ONNX models: downloaded on the first start or mounted, as in an image built from a clean clone
+app/ml/model

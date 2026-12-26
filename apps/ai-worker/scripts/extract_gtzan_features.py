@@ -10,12 +10,11 @@ import librosa
 import numpy as np
 
 from app.ml.effnet import SAMPLE_RATE, Effnet
-
-ESSENTIA_DIR = Path("data/essentia")
+from app.ml.models import ESSENTIA_DIR, download_models
 
 
 def main(source: Path, output: Path) -> None:
-    effnet = Effnet(ESSENTIA_DIR)
+    effnet = Effnet(download_models() / ESSENTIA_DIR)
     names, labels, embeddings = [], [], []
     # Copies unpacked on a Mac also hold "._name.wav" resource files.
     for path in sorted(p for p in source.rglob("*.wav") if not p.name.startswith("._")):

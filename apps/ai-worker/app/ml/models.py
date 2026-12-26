@@ -10,16 +10,18 @@ import onnxruntime as ort
 from huggingface_hub import snapshot_download
 from tokenizers import Tokenizer
 
-from app.core.settings import settings
 from app.ml import audio_tags
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
-LOCAL_MODEL_DIR = Path(__file__).resolve().parent / "model"
-HF_MODEL_REPO = "gamlinskijoleg/sortund-models"
+# Every ONNX model the worker runs, in one repository. A new version is a new tag there (README, AI models).
+MODELS_REPO = "gamlinskijoleg/sortund-models"
+MODELS_REVISION = "v1"
 # bge-m3-zeroshot-v2.0 quantised to int8 (scripts/prepare_theme_model.py).
 TEXT_MODEL_FILE = Path("themes_nli") / "model.onnx"
 TOKENIZER_FILE = "tokenizer.json"
+# Discogs-EffNet and the MTG heads from https://essentia.upf.edu/models/ (CC BY-NC-SA 4.0).
+ESSENTIA_DIR = "essentia"
 TOKENIZER_PAD = "<pad>"
 # Longest premise + hypothesis pair in tokens; the premise (lyrics) is cut, the hypothesis is kept.
 # 256 tokens found no more themes on the labelled lyrics than 192, at 1.3x the time.
@@ -51,18 +53,10 @@ def models_ready() -> bool:
     return audio_tags.loaded() and _models.text_session is not None and _models.text_tokenizer is not None
 
 
-def _model_dir() -> Path | None:
-    """Directory holding both ONNX models: the bundled one, or a Hugging Face snapshot downloaded on demand."""
-    if (LOCAL_MODEL_DIR / TEXT_MODEL_FILE).exists():
-        return LOCAL_MODEL_DIR
-    logger.info("Local models not found. Starting download from Hugging Face Model Hub...")
-    try:
-        downloaded = Path(snapshot_download(repo_id=HF_MODEL_REPO, token=settings.HF_TOKEN or None))
-    except Exception:
-        logger.exception("Failed to download models from Hugging Face Hub")
-        return None
-    logger.info("Models successfully loaded into cache: %s", downloaded)
-    return downloaded
+def download_models() -> Path:
+    """Folder with the ONNX models of ``MODELS_REVISION``; downloaded once, then served from the cache."""
+    # token=False: the repository is public, and an outdated HF_TOKEN in the environment would be refused.
+    return Path(snapshot_download(MODELS_REPO, revision=MODELS_REVISION, token=False))
 
 
 class TokenizerPadError(RuntimeError):
@@ -88,9 +82,11 @@ def load_tokenizer(path: Path) -> Tokenizer:
 
 
 def load_onnx_models() -> None:
-    """Loads ONNX models into memory. If files are missing, downloads them from the HF Model Hub."""
-    model_dir = _model_dir()
-    if model_dir is None:
+    """Loads the ONNX models into memory; a failure is logged and leaves the worker not ready."""
+    try:
+        model_dir = download_models()
+    except Exception:
+        logger.exception("Failed to download the models from Hugging Face")
         return
 
     opts = ort.SessionOptions()
@@ -99,18 +95,17 @@ def load_onnx_models() -> None:
     opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
 
     text_path = model_dir / TEXT_MODEL_FILE
-    if text_path.exists():
-        try:
-            tokenizer = load_tokenizer(text_path.parent / TOKENIZER_FILE)
-            session = ort.InferenceSession(str(text_path), sess_options=opts, providers=["CPUExecutionProvider"])
-            _models.text_tokenizer = tokenizer
-            _models.text_session = session
-            logger.info("Theme NLI model successfully loaded.")
-        except Exception:
-            logger.exception("Error initializing text model")
+    try:
+        tokenizer = load_tokenizer(text_path.parent / TOKENIZER_FILE)
+        session = ort.InferenceSession(str(text_path), sess_options=opts, providers=["CPUExecutionProvider"])
+        _models.text_tokenizer = tokenizer
+        _models.text_session = session
+        logger.info("Theme NLI model successfully loaded.")
+    except Exception:
+        logger.exception("Error initializing text model %s", text_path)
 
     try:
-        audio_tags.load(settings.ESSENTIA_MODEL_DIR, settings.ESSENTIA_CACHE_DIR)
+        audio_tags.load(model_dir / ESSENTIA_DIR)
         logger.info("Discogs-EffNet and its heads successfully loaded.")
     except Exception:
         logger.exception("Error initializing the audio models")

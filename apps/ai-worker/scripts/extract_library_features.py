@@ -19,10 +19,10 @@ import numpy as np
 import onnxruntime as ort
 
 from app.ml.effnet import SAMPLE_RATE, Effnet, mel_spectrogram, patches
+from app.ml.models import ESSENTIA_DIR, download_models
 
 AUDIO_SUFFIXES = {".mp3", ".m4a", ".flac", ".ogg", ".wav", ".opus"}
 SEGMENT_SECONDS = 30.0
-ESSENTIA_DIR = Path("data/essentia")
 CACHE_DIR = Path("data/library/cache")
 
 
@@ -32,8 +32,9 @@ class _Models:
 
 
 def _init() -> None:
-    _Models.effnet = Effnet(ESSENTIA_DIR)
-    _Models.voice = ort.InferenceSession(str(ESSENTIA_DIR / "voice_instrumental-discogs-effnet-1.onnx"))
+    model_dir = download_models() / ESSENTIA_DIR
+    _Models.effnet = Effnet(model_dir)
+    _Models.voice = ort.InferenceSession(str(model_dir / "voice_instrumental-discogs-effnet-1.onnx"))
 
 
 def _effnet(y: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:

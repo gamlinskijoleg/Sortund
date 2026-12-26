@@ -14,10 +14,10 @@ from pathlib import Path
 
 import numpy as np
 
-from app.core.settings import settings
 from app.ml import audio_tags
 from app.ml.features import load_audio
 from app.ml.gender_model import GenderModel
+from app.ml.models import ESSENTIA_DIR, download_models
 from scripts.benchmark import LABELS, MUSIC, fragment, read_jsonl, split_of
 
 REGULARIZATION = 0.03  # chosen by cross-validation on the dev half (0.01 to 0.3 within 1.5 points)
@@ -26,7 +26,7 @@ FOLDS = 5
 
 def voiced_tracks() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Voiced embedding, is-female and MTG's female probability of every usable dev track."""
-    audio_tags.load(settings.ESSENTIA_MODEL_DIR, settings.ESSENTIA_CACHE_DIR)
+    audio_tags.load(download_models() / ESSENTIA_DIR)
     embeddings, female, mtg = [], [], []
     for row in read_jsonl(LABELS):
         if split_of(row["file"]) != "dev" or row["vocal"] not in ("male", "female"):

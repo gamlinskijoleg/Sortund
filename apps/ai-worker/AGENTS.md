@@ -1,6 +1,6 @@
 # AI worker (FastAPI + ONNX, Python 3.11)
 
-- New env variable: `app/core/settings.py`, `.env.example` and `~/sortund/worker.env` on the server.
+- New env variable: `app/core/settings.py`, `.env.example` and the worker's env file on the server.
 - The image has no ffmpeg and no `transformers`: decode audio in-process (libsndfile, PyAV for `.m4a` in
   `app/ml/features.py`) and tokenize with `tokenizers`.
 - The genre model's features are the Discogs-EffNet embedding (`app/ml/effnet.py`), in training and
@@ -16,5 +16,6 @@
   minute (HTTP 403 past that); its year only corrects Apple's and Deezer's, so a refused search is skipped.
 - Results are cached per (fingerprint, model version): a format change leaves old cache rows without the
   new fields.
-- Not in git: `data/` (GTZAN, the labelled library) and `app/ml/model/` (ONNX models; on the server
-  `~/sortund/models`).
+- ONNX models come from the Hugging Face repository in `app/ml/models.py`, pinned by `MODELS_REVISION`. Tags are
+  immutable: changed models get the next tag (README, AI models), never a file copied to the server.
+- Not in git: `data/` (GTZAN, the labelled library, `data/models/` to publish).

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -103,37 +102,10 @@ class _Models:
     gender: GenderModel | None = None
 
 
-ESSENTIA_MODELS_URL = "https://essentia.upf.edu/models"
-
-
-def model_files() -> dict[str, str]:
-    """Every file the audio tags need -> its path under ESSENTIA_MODELS_URL."""
-    files = {
-        f"{EFFNET_NAME}.{ext}": f"feature-extractors/discogs-effnet/{EFFNET_NAME}.{ext}" for ext in ("onnx", "json")
-    }
-    for name in HEAD_FILES.values():
-        head = name.removesuffix("-discogs-effnet-1")
-        files.update({f"{name}.{ext}": f"classification-heads/{head}/{name}.{ext}" for ext in ("onnx", "json")})
-    return files
-
-
-def model_directory(bundled: Path, cache: Path) -> Path:
-    """``bundled`` when it holds every model file, else ``cache`` with the missing files downloaded."""
-    if all((bundled / name).exists() for name in model_files()):
-        return bundled
-    cache.mkdir(parents=True, exist_ok=True)
-    for name, path in model_files().items():
-        if not (cache / name).exists():
-            logger.info("Downloading %s from the Essentia model site", name)
-            urllib.request.urlretrieve(f"{ESSENTIA_MODELS_URL}/{path}", cache / name)  # noqa: S310 - fixed https URL
-    return cache
-
-
-def load(bundled: Path, cache: Path) -> None:
+def load(model_dir: Path) -> None:
     """Loads Discogs-EffNet and the heads (idempotent)."""
     with _Models.lock:
         if _Models.effnet is None:
-            model_dir = model_directory(bundled, cache)
             _Models.heads = {name: Head(model_dir, file) for name, file in HEAD_FILES.items()}
             _Models.gender = gender_model.load()
             _Models.effnet = Effnet(model_dir)
