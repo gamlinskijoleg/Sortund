@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Telegram alerts for the Sortund containers on the server.
 
-Run by cron every 5 minutes (see README, "Logs and alerts"). Each run:
+Run by cron every 5 minutes (docs/deployment.md). Each run:
 - reads the journal entries written since the previous run (containers use the journald
   log driver) and sends the error lines of the backend, the AI worker and Postgres;
 - reports a container that stopped or restarted by itself.

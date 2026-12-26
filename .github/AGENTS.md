@@ -1,6 +1,6 @@
 # CI/CD
 
-Overview of jobs and checks: `README.md`, Deployment.
+Overview of jobs and checks: `docs/deployment.md`.
 
 - `scripts/detect-changes.py` picks the jobs; editing it or `workflows/pipeline.yml` rebuilds and
   redeploys everything.

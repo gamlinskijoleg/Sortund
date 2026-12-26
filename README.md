@@ -1,257 +1,115 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/cassette-still.svg">
+  <img width="440" src="docs/images/cassette.svg" alt="A cassette labelled Sortund, your music, sorted">
+</picture>
+
 # Sortund
 
-**Sortund** is a mobile music manager that analyses the user's local music library with machine learning
-and organises it by genre, mood, language, themes, tempo and key.
+An Android player that listens to the music files on your phone and works out what they are.
 
-**[Download the Android app](https://github.com/gamlinskijoleg/Sortund/releases/latest)**: the player and
-the library work offline and without an account; the analysis needs one.
+[![Release](https://img.shields.io/github/v/release/gamlinskijoleg/Sortund?display_name=release&label=release&color=525252&labelColor=0a0a0a)](https://github.com/gamlinskijoleg/Sortund/releases/latest)
+[![Build](https://img.shields.io/github/actions/workflow/status/gamlinskijoleg/Sortund/pipeline.yml?branch=main&label=build&color=525252&labelColor=0a0a0a)](https://github.com/gamlinskijoleg/Sortund/actions/workflows/pipeline.yml)
+[![Models](https://img.shields.io/badge/models-Hugging_Face-525252?labelColor=0a0a0a)](https://huggingface.co/gamlinskijoleg/sortund-models)
+[![License](https://img.shields.io/badge/license-MIT-525252?labelColor=0a0a0a)](LICENSE)
 
-![Library, analysis of a track, filters and listening statistics](docs/screenshots.png)
+<a href="https://github.com/gamlinskijoleg/Sortund/releases/latest"><img height="48" src="docs/images/get-apk.svg" alt="Get the APK"></a>
 
-- **Measured, not guessed**: the analysis is scored on 500 hand-labelled tracks. On the half that no setting
-  was tuned on, the genre is right in 83 %, the year in 91 % and the language in 96 % ([AI models](#ai-models)).
-- **Own genre model** on Discogs-EffNet embeddings, retrained from users' corrections in the admin panel; a
-  new version goes live only if it is not worse than the active one.
-- **Offline first**: the library lives in SQLite on the phone and syncs between devices.
-- **Continuous delivery**: a push to `main` runs the checks, publishes a signed APK and deploys the services
-  with health checks and automatic rollback ([Deployment](#deployment-github-actions)).
+</div>
 
-## Architecture
+![The library, one track's analysis, filters and listening statistics](docs/images/screenshots.png)
 
+## From a file to a song
+
+Downloaded music arrives with names nobody would choose. These four files are from the test phone, with what
+Sortund made of them:
+
+| On the phone                                              | In the library                                                              | What it heard                                             |
+| --------------------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `Fly Me To The Moon (2008 Remastered).mp3`                | **Fly Me to the Moon (feat. Count Basie and His Orchestra)**, Frank Sinatra | jazz, calm, a male voice, piano, a song of love and faith |
+| `Guns N Roses - Knockin On Heavens Door (Visualizer).mp3` | **Knockin' On Heaven's Door**, Guns N' Roses                                | hard rock, aggressive, electric guitar, struggle          |
+| `a-ha - Take On Me (Lyrics).mp3`                          | **Take On Me**, a-ha                                                        | pop, energetic and happy, synthesizer, love, loneliness   |
+| `Muse - Starlight [Official Music Video].mp3`             | **Starlight**, Muse                                                         | alternative rock, sad and calm, love, nostalgia           |
+
+The first file does not even name its singer. All of it becomes filters, smart playlists and "more like this".
+
+Playing, searching, playlists and statistics work offline and without an account. An account adds the analysis
+and keeps the library in step between phones. The app speaks English and Ukrainian.
+
+## How it listens
+
+```mermaid
+sequenceDiagram
+    participant App as Phone (Expo, SQLite)
+    participant API as Backend (NestJS, PostgreSQL)
+    participant AI as AI worker (FastAPI, ONNX)
+    App->>API: 30 seconds from the middle of the track
+    API->>AI: whose recording is this?
+    AI-->>API: acoustic fingerprint
+    alt someone's phone already asked about it
+        API-->>App: the stored answer, free of the monthly limit
+    else a new recording
+        API->>AI: analyse it
+        AI-->>API: genre, mood, voice, instruments, lyrics, themes, tempo, key
+        API-->>App: the answer, and a push when the queue is empty
+    end
 ```
-Mobile app (Expo) --HTTPS--> Backend (NestJS + PostgreSQL) --HTTP--> AI worker (FastAPI)
-  SQLite library              auth, queue, limits, cache,              Shazam, Deezer, LRCLIB,
-  player, playlists           sync, admin panel, Swagger               Discogs-EffNet + own genre model
-```
 
-- **Mobile app** (`apps/frontend`) - scans the device's _Music_ folder into local SQLite (works offline),
-  plays music, cuts a fragment of up to 30 s of each track and sends it to the backend for analysis.
-  Search, filters, sorting, playlists, smart playlists, statistics and settings all run on the device.
-- **Backend** (`apps/backend`) - JWT auth with one-time refresh tokens and per-device sessions, roles,
-  monthly analysis limits, a PostgreSQL-backed analysis queue, a result cache keyed by acoustic
-  fingerprint + model version, similarity search, cross-device sync, push notifications, the genre-model
-  registry and the admin web panel (`/admin`). OpenAPI docs at `/api/docs`. The app API and the admin
-  part listen on separate ports (`PORT` 3000 and `ADMIN_PORT` 3001); the admin panel, admin API and
-  Swagger answer only on the admin port. Logins are rate-limited per IP and per account (temporary lock
-  after 5 wrong passwords, growing up to 60 min; the trade-off: anyone who knows an e-mail can lock that
-  account for up to an hour). Sync is "last write wins" per track and playlist; an incremental download
-  (`since`) returns what reached the server after that time, including edits made offline earlier. When
-  a different account signs in on a phone that holds another account's favourites, tags, edits and
-  playlists, the app asks whether to add them to the new account or start clean.
-- **AI worker** (`apps/ai-worker`) - recognises the track (Shazam fingerprint; the app's cleaned
-  artist/title when not recognised), takes the release year and the catalogue's genre from Apple Music
-  (through Shazam) and Deezer, runs Discogs-EffNet on the fragment (styles, vocals, moods, instruments
-  and the embedding of the **own genre classifier**), finds LRCLIB lyrics (time-synced when available),
-  their language and, with a multilingual zero-shot NLI model, their themes. DSP gives BPM and key. It
-  also answers the online name check (`/v1/lookup-names`: YouTube Music, Deezer). Models and measured
-  accuracy: [AI models](#ai-models).
+The worker combines catalogues (Shazam, Apple Music, Deezer, LRCLIB) with models that hear the audio itself:
+Discogs-EffNet, a genre classifier trained for this project and a language model that reads the lyrics.
 
-## Track names
+## How often it is right
 
-Downloaded files are messy ("a-ha - Take On Me (Lyrics)" with the artist tag "Vibe Music"). The app
-cleans names offline at scan time (`apps/frontend/src/library/title-parser.ts`: video noise, versions,
-feat., covers, anime uploads, transliterations...). Names it cannot split with confidence are sent, for
-signed-in users, to `POST /analysis/names`; the backend caches answers for everyone and asks the worker,
-which only confirms or swaps the app's split, or splits a glued name when a catalogue song matches both
-halves. Accuracy is measured on a golden set of ~1000 real files
-(`apps/frontend/test/fixtures/title-golden.json`): ~91 % offline, ~95 % with the online check.
+Checked against 500 tracks labelled by hand. Half of them were kept aside, no setting was ever tuned on them, and
+these figures are from that half:
 
-## Analysis flow
+| Right in            | Before December 2026 | Now  |
+| ------------------- | -------------------- | ---- |
+| Release year        | 12 %                 | 91 % |
+| Genre               | 43 %                 | 83 % |
+| Voice               | 40 %                 | 78 % |
+| Lyrics found        | 74 %                 | 95 % |
+| Language            | 74 %                 | 96 % |
+| Theme of the lyrics | 22 %                 | 48 % |
 
-1. The app cuts a fragment (MP3/FLAC/Ogg by byte range, WAV with a patched header; M4A is sent whole if
-   it is 12 MB or less) and uploads it to `POST /analysis/jobs`. The backend checks the monthly limit
-   and queues it.
-2. The queue consumer asks the worker for the fingerprint. If the same recording was already analysed
-   with the active model, the cached result is returned and **does not count towards the limit**.
-3. Otherwise the worker runs the full pipeline; the result, the embedding and the feature vector are cached.
-4. The app polls job statuses (_queued / processing / done / error_); when the user's queue is empty the
-   backend sends an Expo push notification.
+Themes are still the weak spot. The method, the models and their licenses are in [AI models](docs/ai-models.md).
 
-## AI models
+## Worth opening
 
-Measured on a hand-labelled benchmark of 500 tracks of the owner's library (see [Benchmark](#benchmark));
-figures are from its test half, which no setting was tuned on:
+| If you wonder                                          | Look at                                                                                                            |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| how a queue works with nothing but PostgreSQL          | [`analysis.processor.ts`](apps/backend/src/analysis/analysis.processor.ts)                                         |
+| what happens when a stolen refresh token is used twice | [`auth.service.ts`](apps/backend/src/auth/auth.service.ts) and [its tests](apps/backend/test/accounts.e2e-spec.ts) |
+| how a messy file name turns back into a song           | [`title-parser.ts`](apps/frontend/src/library/title-parser.ts), checked on 996 real names                          |
+| why a retrained model that got worse never goes live   | [`models.service.ts`](apps/backend/src/models/models.service.ts)                                                   |
+| who puts the old version back when a deploy fails      | [`deploy-container.sh`](ops/deploy-container.sh)                                                                   |
 
-| Result                     | Source                                                                                                                                                                                                | Measured (test half)                                           |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Artist, title              | Shazam on the fragment, in the app's own Cyrillic spelling when Shazam transliterates it; else the app's cleaned name, checked against YouTube Music                                                  | 98 % right                                                     |
-| Year                       | the earliest of Apple Music's date (Shazam), Deezer's for the ISRC and the iTunes search's earliest release of the song (live and sped-up releases left out); else Deezer by name; else the file name | 91 % exact, 95 % within a year                                 |
-| Genre                      | 0.7 x the catalogue's genre (Apple Music, else Deezer) + 0.3 x the own model; the own model alone when the catalogue has no sound genre; soundtrack for an instrumental filed as film music           | 83 % right (main or an equally fitting second genre)           |
-| Vocals                     | Discogs-EffNet's MTG voice head, overruled by published lyrics; the gender is MTG's head averaged with the own gender model, both over the patches that hold a voice                                  | vocal or instrumental 99 %; label 78 %, gender right on 90 %   |
-| Styles, moods, instruments | Discogs-EffNet and its MTG heads (Essentia, CC BY-NC-SA 4.0) on 30 s from the middle of the track                                                                                                     | on the tracks labelled by ear: moods F1 0.67, instruments 0.75 |
-| Lyrics, language           | LRCLIB for every track, under the catalogue's and the app's names, with and without version notes; `langdetect`, romaji told by its syllables; no lyrics: the name's letters (kana, і ї є ґ)          | lyrics for 95 % of sung tracks, language 96 %                  |
-| Themes                     | `bge-m3-zeroshot-v2.0` (MIT, int8) on the lyrics without repeated lines, at most two themes scoring 0.5 or more                                                                                       | top theme right in 48 %                                        |
-| BPM, key                   | DSP (`librosa`)                                                                                                                                                                                       | not measured                                                   |
+## Run it yourself
 
-How models reach the worker:
-
-- **ONNX models** (the theme model, Discogs-EffNet with its heads) live in one Hugging Face repository,
-  [gamlinskijoleg/sortund-models](https://huggingface.co/gamlinskijoleg/sortund-models). The worker downloads the
-  version named by `MODELS_REVISION` (`app/ml/models.py`) on the first start and keeps it in its cache volume.
-- **Own small models** (genre, voice gender; under 200 KB) are in git next to the code that uses them. Genre
-  versions trained later in the admin panel are stored in PostgreSQL.
-
-To release new ONNX models, put the complete set into `apps/ai-worker/data/models/` (`themes_nli/` is built by
-`uv run python -m scripts.prepare_theme_model`, `essentia/` comes from essentia.upf.edu), publish it under the
-next tag and set that tag in `MODELS_REVISION`; a normal deploy then ships it, and a rollback brings the old
-version back:
+You need Node 26, pnpm 11, [uv](https://docs.astral.sh/uv/), Docker for the database, the Android SDK and a connected
+phone or a running emulator.
 
 ```bash
-cd apps/ai-worker
-uv run hf upload gamlinskijoleg/sortund-models data/models . --delete "*"
-uv run hf repos tag create gamlinskijoleg/sortund-models v2
-```
-
-### Genre model
-
-|                      |                                                                                                        |
-| -------------------- | ------------------------------------------------------------------------------------------------------ |
-| Features             | Discogs-EffNet embedding (1280 values, averaged over the fragment's 3 s patches)                       |
-| Classifier           | multinomial logistic regression, C = 0.1 (chosen by validation)                                        |
-| Data                 | GTZAN with the fault-filtered split (Kereliuk, Sturm, Larsen 2015) + the labelled library, 1450 tracks |
-| Test split           | no artist in both parts: GTZAN's filtered test list, library artists by hash                           |
-| v2 on the test split | **accuracy 0.69, macro-F1 0.60** (GTZAN part 0.79; library part 0.44 against Deezer's genres)          |
-
-The catalogue's genre outweighs the model, because on the library the catalogues agree with each other far
-more often (Apple Music and Deezer: 82 % of 34 tracks) than any audio model agrees with them.
-
-Retraining: users' genre fixes are reviewed in the admin panel; approved ones are added to the training
-set and a new version is evaluated on the same test split. A version can be activated only if its accuracy
-and macro-F1 are not worse than the active one, and only one with the worker's feature size.
-
-The own gender model (`app/ml/gender_model.npz`, logistic regression on the voiced patches' embedding) is
-trained on the benchmark's dev half only: `uv run python -m scripts.train_gender_model`.
-
-```bash
-# label a library and compute its embeddings, rebuild the base dataset, train the next free vN
-cd apps/ai-worker
-uv run python -m scripts.label_library_deezer <music dir> data/library/deezer.jsonl
-uv run python -m scripts.extract_library_features <music dir> data/library/features.npz
-uv run python -m scripts.extract_gtzan_features data/genres data/library/gtzan_effnet.npz
-uv run python -m scripts.build_base_dataset data/library <GTZAN fault-filtered split dir>
-uv run python -m scripts.train_genre_model --version v3 --tune
-```
-
-## Benchmark
-
-`apps/ai-worker/data/benchmark` (not in git: it names the owner's files) holds 500 tracks labelled by
-hand: artist, title, year, genre, vocals, language and lyric themes, with the method in its `README.md`.
-Tracks split into a dev half for tuning and a test half for reporting, by a hash of the file name.
-`scripts/benchmark.py` runs the current pipeline on the files in `SORTUND_MUSIC` (default: the user's
-_Music_ folder) as the app sends them (30 s from the middle,
-Shazam's answers cached in `recognition.jsonl`, so a rerun needs no Shazam and takes about 30 minutes per
-half); `scripts/score_benchmark.py` compares runs:
-
-```bash
-cd apps/ai-worker
-uv run python -m scripts.benchmark --name my-change --split dev
-uv run python -m scripts.score_benchmark base-dev my-change --split dev
-```
-
-Against the version before December 2026 (AST, Whisper, MusicBrainz) on the test half: year exact 12 % ->
-91 %, genre 43 % -> 83 %, vocal label 40 % -> 78 %, lyrics 74 % -> 95 %, language 74 % -> 96 %, top theme
-22 % -> 48 %.
-
-## Development
-
-Requires Node 26 (the version in `.node-version`; CI and the backend image use the same major),
-pnpm 11 and, for the AI worker, uv.
-
-```bash
+docker run -d --name sortund-db -e POSTGRES_PASSWORD=password -e POSTGRES_DB=sortund -p 5432:5432 postgres:17-alpine
+cp apps/backend/.env.example apps/backend/.env
+cp apps/frontend/.env.example apps/frontend/.env
+adb reverse tcp:3000 tcp:3000    # lets the phone or the emulator reach the backend
 pnpm install
-pnpm dev                       # all apps (Turborepo)
-pnpm check-types && pnpm lint && pnpm test
+pnpm dev                         # the backend, the AI worker and the app
 ```
 
-Formatting and lint rules are shared: ESLint, Jest and Prettier configs live in `packages/*`
-(`@repo/prettier-config` is referenced from the root `package.json`, the Prettier version comes from the
-pnpm catalog), Python uses ruff and Black pinned in `apps/ai-worker/pyproject.toml`. ESLint
-(`@repo/eslint-config`: typescript-eslint `strictTypeChecked`) runs in each app with its own
-`eslint.config.mjs`, and a root config covers the root files and `packages/*`; it does not format,
-Prettier does (`prettier --check .` in CI). The pre-commit hook (`lint-staged.config.mjs`) runs ESLint,
-Prettier, ruff and Black on staged files with the same versions as CI.
+The first start of the worker downloads about 600 MB of models. `GET /` on the backend answers "Sortund is listening"
+when it is up.
 
-Rules for coding agents: `AGENTS.md` in the root and in `apps/*`, `.github` and `ops` (each folder's
-`CLAUDE.md` imports it).
+More: [architecture](docs/architecture.md) | [AI models](docs/ai-models.md) | [development](docs/development.md) |
+[deployment](docs/deployment.md)
 
-Environment examples: `apps/backend/.env.example`, `apps/ai-worker/.env.example`,
-`apps/frontend/.env.example` (`EXPO_PUBLIC_API_URL` must point to the backend).
+---
 
-The mobile app uses native modules (secure store, notifications, document picker, sharing), so the dev
-client must be rebuilt after pulling: `pnpm --filter frontend android`. Debug builds are installed as a
-separate app, `com.sortund.dev` ("Sortund Dev", `apps/frontend/plugins/with-dev-variant.js`), so they can
-sit next to the release APK (`com.sortund`, release key) without uninstalling it. Building locally needs
-the Android SDK (`ANDROID_HOME`) with platform-tools, the compileSdk platform, build-tools and the NDK.
-
-Admin access: list the e-mail in `ADMIN_EMAILS` of the backend, register in the app (or sign in) and open
-`http://localhost:3001/admin/`. The public port returns 404 for `/admin`, and in production the
-admin port is reachable only over a private network.
-
-## Deployment (GitHub Actions)
-
-One workflow, `.github/workflows/pipeline.yml`, runs on every push to `main` (and on pull requests,
-where it only runs the checks):
-
-| Job                                  | Runs when                                                    | Result                                                                                                                            |
-| ------------------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `ci`                                 | always                                                       | lint (ESLint, ruff), `prettier --check`, `black --check`, type-check, tests (Jest, Vitest, pytest), backend e2e, dependency audit |
-| `android-build` -> `android-release` | `apps/frontend/**`, `packages/**`, frontend deps in lockfile | Signed release APK published on the **Releases** page (`android-v1.0.<code>`), size report                                        |
-| `backend-build` -> `backend-deploy`  | `apps/backend/**`, `packages/**`, backend deps in lockfile   | Image `sortund-backend:<sha>` -> restarted on the server, health-checked, rolled back on failure                                  |
-| `worker-build` -> `worker-deploy`    | `apps/ai-worker/**`                                          | Image `ai-worker:<sha>` -> restarted on the server, health-checked, rolled back on failure                                        |
-
-`.github/scripts/detect-changes.py` decides what changed; for `pnpm-lock.yaml` it compares the
-per-app `importers` blocks, so a backend-only dependency change does not ship a new APK. Builds run in
-parallel with `ci`, but nothing is published or deployed unless `ci` passed. Both deploy jobs run
-`ops/deploy-container.sh` on the server over SSH: it pulls the new image, replaces
-the container, waits for its health URLs and starts the previous image again if they never answer.
-After a healthy deploy the image is also tagged `:latest`; the server keeps the previous image for rollback. Changing the workflow
-itself rebuilds and redeploys everything. Manual run: _Actions -> CI/CD -> Run workflow_ (choose what to
-build).
-
-Checks beyond lint and tests, all in `ci` (so they also gate releases and deploys):
-
-1. ruff and Black also cover the server scripts in `ops/` and the CI helpers in `.github/scripts/`
-   (each folder has a `pyproject.toml` that extends the worker's rules); ShellCheck covers `ops/*.sh`.
-2. Dependency audit (`.github/scripts/audit-deps.py`, report on the run's summary page):
-   `pnpm audit --prod` for the backend fails on high and critical advisories, pip-audit over the
-   worker's locked runtime dependencies fails on any finding. The frontend is not audited: its findings are all in
-   Expo's build tooling, which is not in the APK. An advisory with no fix yet can be accepted by id in
-   `AUDIT_IGNORE` in the workflow. If the audit service is unreachable, the step only warns.
-3. Backend end-to-end tests (`apps/backend/test/*.e2e-spec.ts`, `pnpm --filter backend test:e2e`) start
-   the whole backend against a throwaway `postgres:17-alpine` service container (the server's image):
-   migrations on startup, the public port hiding `/admin` and Swagger, register, login and an
-   authenticated route, the validation error shape. Locally they need a Postgres in `DATABASE_URL`, e.g.
-   `docker run --rm -d --name sortund-e2e -e POSTGRES_USER=sortund -e POSTGRES_PASSWORD=sortund -e POSTGRES_DB=sortund_e2e -p 55432:5432 postgres:17-alpine`
-   with the variables the `ci` job sets.
-4. `android-build` writes an APK report to the run's summary page (`.github/scripts/apk-report.py`): size
-   and change against the latest release, size by part, the largest files and the manifest permissions.
-
-Dependabot (`.github/dependabot.yml`) checks npm, uv, Docker base images and GitHub Actions every week.
-For each it opens one grouped PR with minor and patch updates and separate PRs with major updates
-(those may need code changes, so they never hold back the safe ones); npm majors are grouped by
-family (NestJS, ESLint, Jest), any other major gets its own PR. Left out: the packages pinned by
-the Expo SDK, which move together in one SDK upgrade (`npx expo install expo@^<N> --fix`), and Python
-newer than 3.11 for the worker image (locked by `requires-python`). Security alerts and Dependabot
-security update PRs are enabled in the repository settings. A ruleset on `main` forbids force-push and
-deleting the branch.
-
-Images: the backend image holds only the backend's production dependencies (`pnpm deploy --prod`), not
-the whole workspace. The worker image is `python:3.11-slim` and runs on its system Python 3.11.x
-(`requires-python = ">=3.11.9,<3.12"`, CI tests on 3.11.9); uv is pinned by version and digest in
-`apps/ai-worker/Dockerfile` and keeps no download cache in the image. It has no system ffmpeg: `.m4a`
-(AAC) is decoded with PyAV, which bundles the FFmpeg libraries.
-
-In production the backend, PostgreSQL and the AI worker run as containers on one private Docker network with
-memory limits. Only the app API is public; runtime secrets stay on the server and are not stored in GitHub.
-`ops/` holds what runs next to them:
-
-- `deploy-container.sh` - replaces a container and rolls back when the new one does not become healthy;
-- `sortund_alerts.py` - sends new error lines and unexpected restarts of the containers to Telegram;
-- `sortund_backup.py` - a daily `pg_dump`, checked with `pg_restore --list`: the newest 14 dumps and the
-  newest one of each of the last 6 months are kept, a failed backup is reported to Telegram.
-
-APK signing uses the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`; without them the APK is signed with the debug key.
-The version code is the workflow run number + 100 (the offset continues the numbering of the old
-`release-android.yml` workflow), so each APK installs over the previous one.
-The app checks GitHub Releases on start and offers to install a newer APK.
+<div align="center">
+<sub>
+A diploma project by <a href="https://github.com/gamlinskijoleg">Oleg Gamlinskij</a>. The code is under the
+<a href="LICENSE">MIT license</a>; the Essentia models it downloads are for non-commercial use (CC BY-NC-SA 4.0).
+</sub>
+</div>

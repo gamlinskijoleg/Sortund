@@ -9,4 +9,4 @@
 - Ports: 3000 is the app API, public, and serves only the route prefixes in
   `src/common/http/public-surface.ts`: add a new controller the app needs there. 3001 serves the admin
   panel, admin API and Swagger, private network only.
-- e2e tests (`pnpm --filter backend test:e2e`) need a Postgres: command and env in `README.md`, Deployment.
+- e2e tests (`pnpm --filter backend test:e2e`) need a Postgres: command and env in `docs/deployment.md`.

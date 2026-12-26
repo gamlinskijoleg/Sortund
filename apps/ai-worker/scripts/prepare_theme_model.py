@@ -1,4 +1,4 @@
-"""Builds the lyrics-theme model in data/models/themes_nli, ready to publish (README, AI models).
+"""Builds the lyrics-theme model in data/models/themes_nli, ready to publish (docs/ai-models.md).
 
 MoritzLaurer/bge-m3-zeroshot-v2.0 (MIT): a multilingual zero-shot NLI model (XLM-RoBERTa large) that
 reads Ukrainian lyrics as well as English. Its official ONNX export is quantised to int8: 4x smaller

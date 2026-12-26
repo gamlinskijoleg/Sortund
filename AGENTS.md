@@ -1,7 +1,7 @@
 # Sortund
 
-Diploma project: a mobile music manager that analyses a local music library with ML. `README.md` is the
-human documentation (architecture, analysis flow, deployment); read the section a task needs.
+Diploma project: a mobile music manager that analyses a local music library with ML. `docs/`
+describes the architecture, AI models, development and deployment; read the file a task needs.
 
 | Path             | What                                                      | Rules for agents           |
 | ---------------- | --------------------------------------------------------- | -------------------------- |
@@ -57,4 +57,5 @@ uv run --directory apps/ai-worker black .
 ## Documentation
 
 Agent files hold rules and gotchas only. When a change affects architecture, deployment or versioning,
-update the matching `README.md` section.
+update the matching file in `docs/`. `README.md` is the front page for people: keep
+it short, every figure and example in it real.

@@ -14,7 +14,7 @@ from app.ml import audio_tags
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
-# Every ONNX model the worker runs, in one repository. A new version is a new tag there (README, AI models).
+# Every ONNX model the worker runs, in one repository. A new version is a new tag there (docs/ai-models.md).
 MODELS_REPO = "gamlinskijoleg/sortund-models"
 MODELS_REVISION = "v1"
 # bge-m3-zeroshot-v2.0 quantised to int8 (scripts/prepare_theme_model.py).

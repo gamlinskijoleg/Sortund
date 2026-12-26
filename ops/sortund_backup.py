@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Daily backup of the Sortund Postgres database on the server.
 
-Run by cron once a day (see README, "Database backups"). Each run:
+Run by cron once a day (docs/deployment.md). Each run:
 - dumps the database from the `sortund-postgres` container with `pg_dump -Fc` (compressed custom
   format, restored with `pg_restore`) into ~/sortund/backups/sortund-<UTC time>.dump;
 - checks the dump by listing it with `pg_restore --list` (it must contain table data);
