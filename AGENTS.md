@@ -16,8 +16,7 @@ Before changing files in a folder from this table, read its `AGENTS.md`.
 
 ## Code standards
 
-The codebase is mostly AI-written. Hold it to the bar of a senior big-tech reviewer. Clean up awkward code
-only in the functions you change; report the rest.
+Clean up awkward code only in the functions you change; report the rest.
 
 - Smallest change that solves the task: reuse existing helpers, add no speculative options, layers or
   config, delete dead code you touch.

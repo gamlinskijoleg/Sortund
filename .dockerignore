@@ -1,4 +1,4 @@
-# Node dependencies & build outputs — never needed in the build context
+# Node dependencies & build outputs: never needed in the build context
 **/node_modules
 **/dist
 **/.turbo
@@ -7,7 +7,7 @@
 # TypeScript incremental build cache
 **/*.tsbuildinfo
 
-# Environment files — injected at runtime
+# Environment files: injected at runtime
 **/.env
 **/.env.*
 !**/.env.example

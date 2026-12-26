@@ -3,7 +3,7 @@
 #   ui.sh dump                 visible elements: text|content-desc|centre x y
 #   ui.sh tap "<regex>" [n]    tap the n-th (default 0) element whose "text|desc|" line matches
 #   ui.sh shot <name>          screenshot -> $OUT/<name>.png (prints the path; open it with Read)
-#   ui.sh reload               (re)open the dev client on Metro (localhost:8081) — reloads the JS
+#   ui.sh reload               (re)open the dev client on Metro (localhost:8081), which reloads the JS
 #   ui.sh wait-bundle          wait until Metro logs a fresh "Bundled"/"failed" line
 #   ui.sh metro-restart        restart Metro with --clear (stale code after reload), then reload
 # Raw input: "$ADB" -s emulator-5554 shell input tap X Y | input text abc | input keyevent 4 (back)

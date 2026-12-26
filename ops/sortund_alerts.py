@@ -178,13 +178,13 @@ def container_problems(state: dict) -> list[str]:
 
 
 def compose(problems: list[str], lines: list[str]) -> str:
-    parts = ["Sortund server alert", *(f"• {p}" for p in problems)]
+    parts = ["Sortund server alert", *(f"- {p}" for p in problems)]
     if lines:
         parts.append(f"{len(lines)} error line(s) in the logs:")
         used = sum(len(p) + 1 for p in parts)
         for i, line in enumerate(lines):
             if used + len(line) + 1 > MAX_MESSAGE_CHARS:
-                parts.append(f"… and {len(lines) - i} more (journalctl -p err --since '-10min')")
+                parts.append(f"and {len(lines) - i} more (journalctl -p err --since '-10min')")
                 break
             parts.append(line)
             used += len(line) + 1

@@ -67,7 +67,7 @@ uv run python -m scripts.build_base_dataset data/library <GTZAN fault-filtered s
 uv run python -m scripts.train_genre_model --version v3 --tune
 ```
 
-# Benchmark
+## Benchmark
 
 `apps/ai-worker/data/benchmark` (not in git: it names the owner's files) holds 500 tracks labelled by
 hand: artist, title, year, genre, vocals, language and lyric themes, with the method in its `README.md`.

@@ -38,7 +38,6 @@ env:
     EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
 
 jobs:
-    # ── What changed? ────────────────────────────────────────────────────────────────────────
     changes:
         runs-on: ubuntu-latest
         outputs:
@@ -65,7 +64,6 @@ jobs:
                     python3 .github/scripts/detect-changes.py "$BASE" "$GITHUB_SHA"
                   fi
 
-    # ── Quality gate ─────────────────────────────────────────────────────────────────────────
     ci:
         name: Lint, type-check, tests
         runs-on: ubuntu-latest
@@ -163,7 +161,6 @@ jobs:
                   python3 .github/scripts/audit-deps.py node
                   python3 .github/scripts/audit-deps.py python
 
-    # ── Android ──────────────────────────────────────────────────────────────────────────────
     android-build:
         needs: changes
         if: github.event_name != 'pull_request' && needs.changes.outputs.frontend == 'true'
@@ -256,7 +253,7 @@ jobs:
             - name: Install dependencies
               run: pnpm install --frozen-lockfile
 
-            # android/ is not committed (Continuous Native Generation) — generate it from app.json.
+            # android/ is not committed (Continuous Native Generation): generate it from app.json.
             - name: Expo prebuild
               working-directory: apps/frontend
               env:
@@ -265,7 +262,7 @@ jobs:
 
             # Release key from repository secrets. Without it the APK is signed with the debug key
             # (still installable, but updates must then keep using the debug key).
-            # The passwords are passed only to the Gradle step below — not through $GITHUB_ENV, which
+            # The passwords are passed only to the Gradle step below, not through $GITHUB_ENV, which
             # would expose them to every later step, including third-party actions' post steps.
             - name: Prepare signing key
               env:
@@ -275,7 +272,7 @@ jobs:
                     echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
                     echo "Signing with the release key"
                   else
-                    echo "::warning::ANDROID_KEYSTORE_BASE64 is not set — signing with the debug key"
+                    echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, signing with the debug key"
                   fi
 
             - name: Build release APK
@@ -347,7 +344,7 @@ jobs:
                     --jq '[.assets[] | select(.name | endswith(".apk")) | .size][0] // empty' 2>/dev/null || true)
                   python3 .github/scripts/apk-report.py "dist/Sortund-${SORTUND_VERSION_NAME}.apk" "$PREV"
 
-            # Kept as a build artifact (downloadable from the run page) even if CI fails —
+            # Kept as a build artifact (downloadable from the run page) even if CI fails:
             # handy for testing, but it is NOT published to the in-app updater in that case.
             - name: Upload APK artifact
               uses: actions/upload-artifact@v7
@@ -388,7 +385,6 @@ jobs:
                       Download `Sortund-${{ env.VERSION_NAME }}.apk` on the phone and open it
                       (allow installing apps from this source).
 
-    # ── Backend ──────────────────────────────────────────────────────────────────────────────
     backend-build:
         needs: changes
         if: github.event_name != 'pull_request' && needs.changes.outputs.backend == 'true'
@@ -478,7 +474,6 @@ jobs:
               if: always()
               run: sudo tailscale logout
 
-    # ── AI worker ────────────────────────────────────────────────────────────────────────────
     worker-build:
         needs: changes
         if: github.event_name != 'pull_request' && needs.changes.outputs.worker == 'true'
