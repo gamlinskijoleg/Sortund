@@ -52,3 +52,5 @@ filenames.txt
 .pytest_cache/
 # Local documents (diploma papers etc.)
 *.docx
+# Notes about the owner's server
+ops/SERVER.md

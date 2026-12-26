@@ -3,6 +3,19 @@
 **Sortund** is a mobile music manager that analyses the user's local music library with machine learning
 and organises it by genre, mood, language, themes, tempo and key.
 
+**[Download the Android app](https://github.com/gamlinskijoleg/Sortund/releases/latest)**: the player and
+the library work offline and without an account; the analysis needs one.
+
+![Library, analysis of a track, filters and listening statistics](docs/screenshots.png)
+
+- **Measured, not guessed**: the analysis is scored on 500 hand-labelled tracks. On the half that no setting
+  was tuned on, the genre is right in 83 %, the year in 91 % and the language in 96 % ([AI models](#ai-models)).
+- **Own genre model** on Discogs-EffNet embeddings, retrained from users' corrections in the admin panel; a
+  new version goes live only if it is not worse than the active one.
+- **Offline first**: the library lives in SQLite on the phone and syncs between devices.
+- **Continuous delivery**: a push to `main` runs the checks, publishes a signed APK and deploys the services
+  with health checks and automatic rollback ([Deployment](#deployment-github-actions)).
+
 ## Architecture
 
 ```
@@ -70,10 +83,24 @@ figures are from its test half, which no setting was tuned on:
 | Themes                     | `bge-m3-zeroshot-v2.0` (MIT, int8) on the lyrics without repeated lines, at most two themes scoring 0.5 or more                                                                                       | top theme right in 48 %                                        |
 | BPM, key                   | DSP (`librosa`)                                                                                                                                                                                       | not measured                                                   |
 
-ONNX files live in `app/ml/model/` (not in git; on the server `~/sortund/models`, mounted read-only):
-`themes_nli/` is built by `uv run python -m scripts.prepare_theme_model`; Discogs-EffNet and its heads are
-downloaded from essentia.upf.edu into `~/.cache/essentia` (a volume) on the first start unless
-`app/ml/model/essentia/` holds them.
+How models reach the worker:
+
+- **ONNX models** (the theme model, Discogs-EffNet with its heads) live in one Hugging Face repository,
+  [gamlinskijoleg/sortund-models](https://huggingface.co/gamlinskijoleg/sortund-models). The worker downloads the
+  version named by `MODELS_REVISION` (`app/ml/models.py`) on the first start and keeps it in its cache volume.
+- **Own small models** (genre, voice gender; under 200 KB) are in git next to the code that uses them. Genre
+  versions trained later in the admin panel are stored in PostgreSQL.
+
+To release new ONNX models, put the complete set into `apps/ai-worker/data/models/` (`themes_nli/` is built by
+`uv run python -m scripts.prepare_theme_model`, `essentia/` comes from essentia.upf.edu), publish it under the
+next tag and set that tag in `MODELS_REVISION`; a normal deploy then ships it, and a rollback brings the old
+version back:
+
+```bash
+cd apps/ai-worker
+uv run hf upload gamlinskijoleg/sortund-models data/models . --delete "*"
+uv run hf repos tag create gamlinskijoleg/sortund-models v2
+```
 
 ### Genre model
 
@@ -156,8 +183,8 @@ sit next to the release APK (`com.sortund`, release key) without uninstalling it
 the Android SDK (`ANDROID_HOME`) with platform-tools, the compileSdk platform, build-tools and the NDK.
 
 Admin access: list the e-mail in `ADMIN_EMAILS` of the backend, register in the app (or sign in) and open
-`http://localhost:3001/admin/` locally, or `https://olegserver.tailc406cc.ts.net:8443/admin/` in production
-(tailnet only: the device must be connected to Tailscale; the public address returns 404 for `/admin`).
+`http://localhost:3001/admin/`. The public port returns 404 for `/admin`, and in production the
+admin port is reachable only over a private network.
 
 ## Deployment (GitHub Actions)
 
@@ -173,8 +200,8 @@ where it only runs the checks):
 
 `.github/scripts/detect-changes.py` decides what changed; for `pnpm-lock.yaml` it compares the
 per-app `importers` blocks, so a backend-only dependency change does not ship a new APK. Builds run in
-parallel with `ci`, but nothing is published or deployed unless `ci` passed. Both deploy jobs connect
-to the tailnet and run `ops/deploy-container.sh` on the server over SSH: it pulls the new image, replaces
+parallel with `ci`, but nothing is published or deployed unless `ci` passed. Both deploy jobs run
+`ops/deploy-container.sh` on the server over SSH: it pulls the new image, replaces
 the container, waits for its health URLs and starts the previous image again if they never answer.
 After a healthy deploy the image is also tagged `:latest`; the server keeps the previous image for rollback. Changing the workflow
 itself rebuilds and redeploys everything. Manual run: _Actions -> CI/CD -> Run workflow_ (choose what to
@@ -213,52 +240,14 @@ the whole workspace. The worker image is `python:3.11-slim` and runs on its syst
 `apps/ai-worker/Dockerfile` and keeps no download cache in the image. It has no system ffmpeg: `.m4a`
 (AAC) is decoded with PyAV, which bundles the FFmpeg libraries.
 
-Server layout (`olegserver`): containers `sortund-backend`, `sortund-postgres` and `ai-worker` share the
-`sortund-net` Docker network (memory limits: backend 1 GB, worker 8 GB, so a leak cannot take the
-whole server down); only the backend is public, through Tailscale Funnel
-(`https://olegserver.tailc406cc.ts.net`). Runtime secrets are kept on the server in
-`~/sortund/{backend,postgres,worker}.env` (chmod 600) and are not stored in GitHub.
+In production the backend, PostgreSQL and the AI worker run as containers on one private Docker network with
+memory limits. Only the app API is public; runtime secrets stay on the server and are not stored in GitHub.
+`ops/` holds what runs next to them:
 
-### Logs and alerts
-
-Containers log to the systemd journal (`--log-driver journald`), so logs survive the container
-re-creation on every deploy and journald rotates them. On the server:
-
-```bash
-journalctl CONTAINER_NAME=sortund-backend --since "-1d"      # one service (or: docker logs sortund-backend)
-journalctl -p err CONTAINER_NAME=sortund-backend --since today   # backend errors only (NestJS writes them to stderr)
-journalctl CONTAINER_NAME=ai-worker -g "ERROR|Traceback" --since "-1d"
-```
-
-The worker writes ERROR/CRITICAL to stderr as well, but uvicorn, ONNX Runtime and Postgres also write
-routine messages there, so `-p err` alone is noisy for them.
-
-`ops/sortund_alerts.py` runs from the user's crontab every 5 minutes
-(`*/5 * * * * /usr/bin/python3 $HOME/sortund/sortund_alerts.py >> $HOME/sortund/alerts.log 2>&1`).
-It sends new error lines of the three containers, and containers that stopped or restarted by
-themselves, to Telegram (bot token and chat id in `~/sortund/alert.env`, chmod 600). It is copied to
-the server by hand: `scp ops/sortund_alerts.py olegserver:sortund/`.
-
-### Database backups
-
-`ops/sortund_backup.py` runs from the same crontab once a day
-(`30 3 * * * /usr/bin/python3 $HOME/sortund/sortund_backup.py >> $HOME/sortund/backups.log 2>&1`).
-It dumps the database with `pg_dump -Fc` inside `sortund-postgres` (credentials come from the
-container's own environment) into `~/sortund/backups/sortund-<UTC time>.dump` (chmod 600), checks the
-dump with `pg_restore --list`, keeps the newest 14 dumps plus the newest dump of each of the last 6
-months, and sends a Telegram message (same bot as the alerts) when a backup fails. It imports helpers
-from `sortund_alerts.py`, so copy both: `scp ops/sortund_backup.py ops/sortund_alerts.py olegserver:sortund/`.
-The dumps stay on the server's disk: they protect against bad migrations and deleted data, not against
-losing the disk.
-
-Restore (stop the backend first so nothing writes during the restore):
-
-```bash
-docker stop sortund-backend
-docker exec -i sortund-postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' \
-    < ~/sortund/backups/sortund-<time>.dump
-docker start sortund-backend
-```
+- `deploy-container.sh` - replaces a container and rolls back when the new one does not become healthy;
+- `sortund_alerts.py` - sends new error lines and unexpected restarts of the containers to Telegram;
+- `sortund_backup.py` - a daily `pg_dump`, checked with `pg_restore --list`: the newest 14 dumps and the
+  newest one of each of the last 6 months are kept, a failed backup is reported to Telegram.
 
 APK signing uses the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`; without them the APK is signed with the debug key.
