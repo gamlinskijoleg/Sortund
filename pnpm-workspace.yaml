@@ -17,5 +17,12 @@ catalog:
     eslint: "^9.39.5"
     prettier: "^3.10.3"
 
+# Patched versions of what the latest Jest and Expo still ask for in vulnerable ones (tests and build
+# tooling only). Drop a line once `pnpm why <package>` shows no parent that needs it.
+overrides:
+    "glob@>=9 <14.0.6": ^14.0.6
+    "minimatch@>=7 <11.0.10": ^11.0.10
+    "parse5@>=7 <8.1.1": ^8.1.1
+
 nodeLinker: hoisted
 virtualStoreDirMaxLength: 60

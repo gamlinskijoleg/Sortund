@@ -52,7 +52,7 @@
         "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@nestjs/cli": "^12.0.15",
+        "@nestjs/cli": "^12.1.0",
         "@nestjs/schematics": "^12.0.17",
         "@nestjs/testing": "^12.7.6",
         "@repo/eslint-config": "workspace:*",
