@@ -32,6 +32,8 @@ PATHS = {
     ),
     "worker": ("apps/ai-worker/",),
 }
+# Frontend files that are not in the APK: a new release would offer phones an "update" that changes nothing.
+NOT_IN_APK = re.compile(r"^apps/frontend/(test/|.*\.md$)")
 # Lockfile importers that affect each JS target ("." is the root package.json).
 IMPORTERS = {
     "frontend": ("apps/frontend", "."),
@@ -83,7 +85,7 @@ def detect(base: str, head: str) -> dict[str, bool]:
     except subprocess.CalledProcessError:  # base not available (force push etc.)
         return dict.fromkeys(ALL, True)
 
-    files = [f for f in git("diff", "--name-only", base, head).splitlines() if f]
+    files = [f for f in git("diff", "--name-only", base, head).splitlines() if f and not NOT_IN_APK.match(f)]
     if WORKFLOW in files or SCRIPT in files:
         return dict.fromkeys(ALL, True)
 

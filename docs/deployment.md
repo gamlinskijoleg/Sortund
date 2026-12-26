@@ -10,7 +10,8 @@ where it only runs the checks):
 | `backend-build` -> `backend-deploy`  | `apps/backend/**`, `packages/**`, backend deps in lockfile   | Image `sortund-backend:<sha>` -> restarted on the server, health-checked, rolled back on failure                                  |
 | `worker-build` -> `worker-deploy`    | `apps/ai-worker/**`                                          | Image `ai-worker:<sha>` -> restarted on the server, health-checked, rolled back on failure                                        |
 
-`.github/scripts/detect-changes.py` decides what changed; for `pnpm-lock.yaml` it compares the
+`.github/scripts/detect-changes.py` decides what changed. The app's tests and `.md` files do not count, as they
+are not in the APK; for `pnpm-lock.yaml` it compares the
 per-app `importers` blocks, so a backend-only dependency change does not ship a new APK. Builds run in
 parallel with `ci`, but nothing is published or deployed unless `ci` passed. Both deploy jobs run
 `ops/deploy-container.sh` on the server over SSH: it pulls the new image, replaces
