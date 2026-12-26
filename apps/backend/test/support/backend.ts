@@ -55,6 +55,7 @@ export async function startBackend() {
         app,
         worker,
         publicApi: `http://127.0.0.1:${running.publicPort}`,
+        adminApi: `http://127.0.0.1:${running.adminPort}`,
         /** A new account; `limit` is its monthly analysis limit. */
         async newUser(limit = 100) {
             const user = await users.create(`test-${randomUUID()}@example.com`, "TestPass123");

@@ -14,7 +14,6 @@ export default defineConfig({
         include: ["test/**/*.spec.ts"],
         clearMocks: true,
         coverage: {
-            enabled: true,
             provider: "v8",
             include: ["src/**/*.ts"],
             reportsDirectory: "coverage",

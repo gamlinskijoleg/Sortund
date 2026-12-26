@@ -17,7 +17,6 @@
         "lint:fix": "eslint --fix",
         "test": "vitest run",
         "test:watch": "vitest",
-        "test:cov": "vitest run --coverage",
         "test:debug": "vitest --inspect-brk --no-file-parallelism",
         "test:e2e": "vitest run --config vitest.e2e.config.mts",
         "check-types": "tsc --noEmit",
