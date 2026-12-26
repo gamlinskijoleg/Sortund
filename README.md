@@ -59,15 +59,16 @@ halves. Accuracy is measured on a golden set of ~1000 real files
 Measured on a hand-labelled benchmark of 500 tracks of the owner's library (see [Benchmark](#benchmark));
 figures are from its test half, which no setting was tuned on:
 
-| Result                     | Source                                                                                                                                  | Measured (test half)                                         |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Year                       | the earlier of Apple Music's (Shazam) and Deezer's date for the ISRC; else Deezer by name; else the file name                           | 80 % exact, 88 % within a year                               |
-| Genre                      | 0.7 x the catalogue's genre (Apple Music, else Deezer) + 0.3 x the own model; the own model alone when the catalogue has no sound genre | 85 % right (main or an equally fitting second genre)         |
-| Vocals                     | Discogs-EffNet's MTG voice head; the gender is MTG's head averaged with the own gender model, both over the patches that hold a voice   | vocal or instrumental 95 %; label 75 %, gender right on 91 % |
-| Styles, moods, instruments | Discogs-EffNet and its MTG heads (Essentia, CC BY-NC-SA 4.0) on 30 s from the middle of the track                                       | not measured yet                                             |
-| Lyrics, language           | LRCLIB, searched under the catalogue's and the app's names, with and without version notes; `langdetect`                                | lyrics for 91 % of sung tracks, language 88 %                |
-| Themes                     | `bge-m3-zeroshot-v2.0` (MIT, int8) on the lyrics without repeated lines, at most two themes scoring 0.5 or more                         | top theme right in 46 %                                      |
-| BPM, key                   | DSP (`librosa`)                                                                                                                         | not measured                                                 |
+| Result                     | Source                                                                                                                                                                                                | Measured (test half)                                           |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Artist, title              | Shazam on the fragment, in the app's own Cyrillic spelling when Shazam transliterates it; else the app's cleaned name, checked against YouTube Music                                                  | 98 % right                                                     |
+| Year                       | the earliest of Apple Music's date (Shazam), Deezer's for the ISRC and the iTunes search's earliest release of the song (live and sped-up releases left out); else Deezer by name; else the file name | 91 % exact, 95 % within a year                                 |
+| Genre                      | 0.7 x the catalogue's genre (Apple Music, else Deezer) + 0.3 x the own model; the own model alone when the catalogue has no sound genre; soundtrack for an instrumental filed as film music           | 83 % right (main or an equally fitting second genre)           |
+| Vocals                     | Discogs-EffNet's MTG voice head, overruled by published lyrics; the gender is MTG's head averaged with the own gender model, both over the patches that hold a voice                                  | vocal or instrumental 99 %; label 78 %, gender right on 90 %   |
+| Styles, moods, instruments | Discogs-EffNet and its MTG heads (Essentia, CC BY-NC-SA 4.0) on 30 s from the middle of the track                                                                                                     | on the tracks labelled by ear: moods F1 0.67, instruments 0.75 |
+| Lyrics, language           | LRCLIB for every track, under the catalogue's and the app's names, with and without version notes; `langdetect`, romaji told by its syllables; no lyrics: the name's letters (kana, і ї є ґ)          | lyrics for 95 % of sung tracks, language 96 %                  |
+| Themes                     | `bge-m3-zeroshot-v2.0` (MIT, int8) on the lyrics without repeated lines, at most two themes scoring 0.5 or more                                                                                       | top theme right in 48 %                                        |
+| BPM, key                   | DSP (`librosa`)                                                                                                                                                                                       | not measured                                                   |
 
 ONNX files live in `app/ml/model/` (not in git; on the server `~/sortund/models`, mounted read-only):
 `themes_nli/` is built by `uv run python -m scripts.prepare_theme_model`; Discogs-EffNet and its heads are
@@ -120,7 +121,8 @@ uv run python -m scripts.score_benchmark base-dev my-change --split dev
 ```
 
 Against the version before December 2026 (AST, Whisper, MusicBrainz) on the test half: year exact 12 % ->
-80 %, genre 45 % -> 85 %, vocal label 40 % -> 75 %, lyrics 73 % -> 91 %, top theme 22 % -> 46 %.
+91 %, genre 43 % -> 83 %, vocal label 40 % -> 78 %, lyrics 74 % -> 95 %, language 74 % -> 96 %, top theme
+22 % -> 48 %.
 
 ## Development
 

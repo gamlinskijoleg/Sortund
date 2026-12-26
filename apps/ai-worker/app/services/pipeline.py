@@ -133,7 +133,7 @@ async def catalogue_details(meta: BaseMetadata, filename: str) -> CatalogueDetai
 
     Apple Music dates the album a recording is on now (often a reissue), Deezer by ISRC the recording's
     own release, and the iTunes search finds the song's earliest release among its other albums. The
-    earliest of them was the labelled year of 87% of the benchmark's tracks, Apple and Deezer alone of 81%.
+    earliest of them was the labelled year of 91% of the benchmark's test half, Apple and Deezer alone of 80%.
     A track Shazam does not know gets Deezer's best match by name.
     """
     genre, year, source = meta.genre, meta.year, "Shazam (Apple Music)" if meta.year else None
