@@ -16,8 +16,8 @@ Before changing files in a folder from this table, read its `AGENTS.md`.
 
 ## Code standards
 
-The codebase is mostly AI-written. Hold it to the bar of a senior big-tech reviewer, and fix awkward code
-next to what you touch.
+The codebase is mostly AI-written. Hold it to the bar of a senior big-tech reviewer. Clean up awkward code
+only in the functions you change; report the rest.
 
 - Smallest change that solves the task: reuse existing helpers, add no speculative options, layers or
   config, delete dead code you touch.
@@ -34,8 +34,8 @@ next to what you touch.
 ## Checks and commits
 
 ```bash
-pnpm check-types && pnpm lint && pnpm test
-cd apps/ai-worker && uv run ruff check . && uv run black . && uv run pytest
+pnpm check-types && pnpm lint && pnpm test   # includes ruff and pytest of the AI worker
+uv run --directory apps/ai-worker black .
 ```
 
 - Conventional Commits: `feat(frontend): ...`, `fix(backend): ...`, `ci: ...`.
