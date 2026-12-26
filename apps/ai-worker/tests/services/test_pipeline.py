@@ -262,3 +262,16 @@ async def test_ukrainian_lyrics_get_themes_too(registry, audio, mocker):
     assert result.language == "uk"
     assert [t.label for t in result.themes] == ["war", "love"]  # at most two, each above the threshold
     assert zero_shot.call_args.args[0] == "Коли настане день\nзакінчиться війна"  # the chorus once
+
+
+@pytest.mark.asyncio
+async def test_recognised_name_keeps_the_apps_cyrillic_spelling(mocker):
+    yt = mocker.patch(
+        "app.services.pipeline.fetch_and_validate_youtube_metadata",
+        new_callable=AsyncMock,
+        return_value=YTMetadata(title="", artist="", album="Птахи"),
+    )
+    recognition = Recognition(artist="Skryabin", title="Mistsia Shchaslyvykh Liudei")
+    meta = await get_base_metadata(recognition, "x.mp3", ("Скрябін", "Місця щасливих людей"))
+    assert (meta.artist, meta.title) == ("Скрябін", "Місця щасливих людей")
+    assert yt.await_args.args[:2] == ("Скрябін", "Місця щасливих людей")

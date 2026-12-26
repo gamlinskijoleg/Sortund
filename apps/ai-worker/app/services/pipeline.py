@@ -11,7 +11,13 @@ import numpy as np
 from app.core.genres import genre_of_catalogue
 from app.core.settings import settings
 from app.core.taxonomy import THEME_HYPOTHESES
-from app.core.utils import UNKNOWN_ARTIST, extract_year_from_filename, is_cover_track, is_known_artist
+from app.core.utils import (
+    UNKNOWN_ARTIST,
+    extract_year_from_filename,
+    is_cover_track,
+    is_known_artist,
+    original_script,
+)
 from app.ml import audio_tags
 from app.ml.features import compute_dsp, embedding_from_features, load_audio
 from app.ml.genre_model import registry
@@ -91,13 +97,15 @@ async def get_base_metadata(
     result as `name_hint`; without one the file name is the title and YouTube Music may name the artist.
     """
     if recognition:
-        yt = await fetch_and_validate_youtube_metadata(
-            recognition.artist, recognition.title, original_filename, may_replace=False
-        )
+        # Shazam spells Ukrainian names in Latin ("Skryabin"); the app's own name keeps the original.
+        hint_artist, hint_title = name_hint or ("", "")
+        artist = original_script(recognition.artist, hint_artist)
+        title = original_script(recognition.title, hint_title)
+        yt = await fetch_and_validate_youtube_metadata(artist, title, original_filename, may_replace=False)
         source = "Shazam (acoustic fingerprint)" + (" + YouTube Music" if yt.album else "")
         return BaseMetadata(
-            recognition.artist,
-            recognition.title,
+            artist,
+            title,
             yt.album,
             recognition.artwork,
             recognition.isrc,

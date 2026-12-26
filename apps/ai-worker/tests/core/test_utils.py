@@ -5,6 +5,7 @@ from app.core.utils import (
     extract_year_from_filename,
     is_cover_track,
     is_known_artist,
+    original_script,
     plain_title,
     year_of_date,
 )
@@ -48,3 +49,20 @@ def test_year_of_date(value, year):
 )
 def test_plain_title(title, plain):
     assert plain_title(title) == plain
+
+
+@pytest.mark.parametrize(
+    ("catalogue", "own", "kept"),
+    [
+        ("Skryabin", "Скрябін", "Скрябін"),
+        ("Taras Chubai", "Тарас Чубай", "Тарас Чубай"),
+        ("Kozak System", "Козак Систем", "Козак Систем"),
+        ("Okean Elzy", "Океан Ельзи", "Океан Ельзи"),
+        ("The Elliens", "Бумбокс", "The Elliens"),  # another artist, not a spelling
+        ("Скрябін", "Кузьма Скрябін", "Скрябін"),  # the catalogue is already Cyrillic
+        ("Arctic Monkeys", "Arctic Monkeys", "Arctic Monkeys"),
+        ("Skryabin", "", "Skryabin"),
+    ],
+)
+def test_original_script_keeps_the_cyrillic_spelling_of_the_same_name(catalogue, own, kept):
+    assert original_script(catalogue, own) == kept

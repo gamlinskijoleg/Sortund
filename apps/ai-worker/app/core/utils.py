@@ -35,6 +35,68 @@ def plain_title(title: str) -> str:
     return _TITLE_NOTES.sub("", title).strip() or title
 
 
+# Ukrainian letters -> Latin, loosely: only to tell that "Skryabin" is "Скрябін", never to display.
+_TO_LATIN = str.maketrans(
+    {
+        "а": "a",
+        "б": "b",
+        "в": "v",
+        "г": "h",
+        "ґ": "g",
+        "д": "d",
+        "е": "e",
+        "є": "ie",
+        "ж": "zh",
+        "з": "z",
+        "и": "y",
+        "і": "i",
+        "ї": "i",
+        "й": "i",
+        "к": "k",
+        "л": "l",
+        "м": "m",
+        "н": "n",
+        "о": "o",
+        "п": "p",
+        "р": "r",
+        "с": "s",
+        "т": "t",
+        "у": "u",
+        "ф": "f",
+        "х": "kh",
+        "ц": "ts",
+        "ч": "ch",
+        "ш": "sh",
+        "щ": "shch",
+        "ь": "",
+        "ю": "iu",
+        "я": "ia",
+        "ы": "y",
+        "э": "e",
+        "ё": "e",
+        "ъ": "",
+    }
+)
+_CYRILLIC = re.compile(r"[\u0400-\u04ff]")
+
+
+def _sound_skeleton(name: str) -> str:
+    """Spelling-independent form of a name: transliterated, letters that systems swap merged."""
+    latin = re.sub(r"[^a-z0-9]", "", name.casefold().translate(_TO_LATIN))
+    for spelling, sound in (("kh", "h"), ("j", "i"), ("y", "i"), ("g", "h"), ("w", "v")):
+        latin = latin.replace(spelling, sound)
+    return re.sub(r"(.)\1+", r"\1", latin)
+
+
+def original_script(catalogue: str, own: str) -> str:
+    """``own`` when it is the Cyrillic original of the catalogue's transliteration ("Скрябін" for
+    Shazam's "Skryabin"), else ``catalogue``."""
+    if not own or not _CYRILLIC.search(own) or _CYRILLIC.search(catalogue):
+        return catalogue
+    skeleton = _sound_skeleton(catalogue)
+    return own if skeleton and skeleton == _sound_skeleton(own) else catalogue
+
+
 _DATE_YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 
 
