@@ -1,4 +1,4 @@
-"""Own genre classifier: a multinomial logistic regression trained on AST + DSP features.
+"""Own genre classifier: a multinomial logistic regression trained on Discogs-EffNet embeddings.
 
 Versions are stored as small ``.npz`` files (weights only — no pickles) in ``GENRE_MODEL_DIR``.
 Every version is evaluated on the same held-out test split of the base dataset, so metrics of

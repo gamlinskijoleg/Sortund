@@ -4,7 +4,7 @@ Deezer's public API needs no key and allows 50 requests per 5 s, so a library of
 labelled in minutes (Shazam throttles bursts). The file name, cleaned of uploader noise ("Official
 Video", "[HD]", "lyrics"), is the search query; the album's genres are the label.
 
-    uv run python -m scripts.label_library_deezer "D:/Users/Oleg/Music" data/library/deezer.jsonl
+    uv run python -m scripts.label_library_deezer <music dir> data/library/deezer.jsonl
 """
 
 from __future__ import annotations

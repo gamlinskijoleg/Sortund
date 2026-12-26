@@ -8,9 +8,9 @@ import { join } from "path";
 import { isPublicPath } from "./common/http/public-surface";
 
 export interface ListenOptions {
-    /** Internet-facing port (Tailscale Funnel); 0 picks a free port. */
+    /** Internet-facing port; 0 picks a free port. */
     publicPort: number;
-    /** Admin panel, admin API and Swagger (tailnet only); 0 picks a free port. */
+    /** Admin panel, admin API and Swagger, for a private network only; 0 picks a free port. */
     adminPort: number;
 }
 
@@ -36,10 +36,10 @@ export async function configureAndListen(
     { publicPort, adminPort }: ListenOptions
 ): Promise<RunningApp> {
     // ── Two listeners, one app ───────────────────────────────────────────────
-    // The public port is exposed to the internet (Tailscale Funnel) and serves only the routes the
-    // mobile app needs. The admin API, the admin panel and Swagger answer only on the admin port,
-    // which is published to the tailnet only (`tailscale serve`). The check is the first middleware,
-    // so blocked requests never reach routing, static files or authentication.
+    // The public port is exposed to the internet and serves only the routes the mobile app needs. The
+    // admin API, the admin panel and Swagger answer only on the admin port, which stays on a private
+    // network. The check is the first middleware, so blocked requests never reach routing, static
+    // files or authentication.
     const adminServer = createServer(app.getHttpAdapter().getInstance());
     app.use((req: Request, res: Response, next: NextFunction) => {
         if (req.socket.localPort === boundPort(adminServer) || isPublicPath(req.path)) {

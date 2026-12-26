@@ -1,4 +1,4 @@
-"""Audio decoding and the AST fbank without transformers/system ffmpeg."""
+"""Audio decoding without a system ffmpeg."""
 
 from pathlib import Path
 

@@ -35,7 +35,7 @@ export const envSchema = z
         ANALYSIS_PROCESSOR_ENABLED: z.stringbool().default(true),
 
         // ── Users ────────────────────────────────────────────────────────────────
-        /** Port of the admin panel, admin API and Swagger; publish it to the tailnet only. */
+        /** Port of the admin panel, admin API and Swagger; keep it on a private network. */
         ADMIN_PORT: port.default(3001),
         DEFAULT_MONTHLY_ANALYSIS_LIMIT: z.coerce.number().int().min(0).default(100),
         /** Comma-separated e-mails that are promoted to admin on startup / registration. */

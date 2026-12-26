@@ -1,6 +1,4 @@
-# Local dev tools and dependency lists
-requirements-dev.txt
-venv
+# Local environment
 .venv
 env
 .env

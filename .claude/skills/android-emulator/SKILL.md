@@ -17,7 +17,7 @@ Everything runs from Git Bash. Scripts live next to this file in `scripts/`; log
 - Dev client `com.sortund.dev` (activity `com.sortund.MainActivity`) is installed on the AVD. It only
   needs Metro, so JS/TS changes need no rebuild. A new native module needs
   `pnpm exec expo run:android` from `apps/frontend` (slow; tell the user first).
-- Test music on the device: `/sdcard/Music/Test`, `/sdcard/Music/Sortund` (copies of `D:/Sortund/temp/*.mp3`).
+- Test music on the device: `/sdcard/Music/Test`, `/sdcard/Music/Sortund` (copies of the git-ignored `temp/*.mp3`).
   After pushing new files run
   `adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/...`.
 - Full stack (`--full`): Docker container `sortund-pg-local` (Postgres), worker on :8000, backend on :3000,

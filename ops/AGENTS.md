@@ -1,7 +1,7 @@
 # Server and ops scripts
 
-What the scripts do: `README.md`, Deployment. The owner's server (access, logs, restore) is described in
-`ops/SERVER.md`, which is git-ignored: keep hosts, addresses and paths of the server out of tracked docs.
+What the scripts do: `README.md`, Deployment. Access, logs and restore: `ops/SERVER.md`,
+which is git-ignored. Keep hosts, addresses and the network setup out of tracked files.
 
 - `sortund_alerts.py` and `sortund_backup.py` run from cron and are copied to the server by hand after a
   change, both together (backup imports alerts).

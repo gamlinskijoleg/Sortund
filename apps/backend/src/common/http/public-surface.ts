@@ -1,9 +1,9 @@
 import { isOneOf } from "../types/narrowing";
 
 /**
- * What the internet-facing port (Tailscale Funnel) may serve. Everything else — the admin API and
- * panel (`/admin`), Swagger (`/api/docs`) and any future internal route — is only reachable on the
- * admin port, which is published to the tailnet only.
+ * What the internet-facing port may serve. Everything else (the admin API and panel at `/admin`, Swagger
+ * at `/api/docs` and any future internal route) is only reachable on the admin port, which stays on a
+ * private network.
  *
  * It is an allowlist on purpose: a new internal controller is private by default.
  */

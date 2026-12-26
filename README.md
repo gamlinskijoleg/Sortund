@@ -137,7 +137,8 @@ uv run python -m scripts.train_genre_model --version v3 --tune
 `apps/ai-worker/data/benchmark` (not in git: it names the owner's files) holds 500 tracks labelled by
 hand: artist, title, year, genre, vocals, language and lyric themes, with the method in its `README.md`.
 Tracks split into a dev half for tuning and a test half for reporting, by a hash of the file name.
-`scripts/benchmark.py` runs the current pipeline on them as the app sends them (30 s from the middle,
+`scripts/benchmark.py` runs the current pipeline on the files in `SORTUND_MUSIC` (default: the user's
+_Music_ folder) as the app sends them (30 s from the middle,
 Shazam's answers cached in `recognition.jsonl`, so a rerun needs no Shazam and takes about 30 minutes per
 half); `scripts/score_benchmark.py` compares runs:
 

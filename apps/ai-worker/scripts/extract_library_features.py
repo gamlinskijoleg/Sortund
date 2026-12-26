@@ -4,7 +4,7 @@ For two 30-second fragments of each track (the first 30 s, which the app sent be
 the middle) it stores the Discogs-EffNet style activations and embedding and the voice probability.
 Every track is cached on its own, so a stopped run goes on where it stopped.
 
-    uv run python -m scripts.extract_library_features "D:/Users/Oleg/Music" data/library/features.npz
+    uv run python -m scripts.extract_library_features <music dir> data/library/features.npz
 """
 
 from __future__ import annotations

@@ -33,7 +33,7 @@ BENCHMARK = Path("data/benchmark")
 LABELS = BENCHMARK / "labels.jsonl"
 RECOGNITION = BENCHMARK / "recognition.jsonl"
 RUNS = BENCHMARK / "runs"
-MUSIC = Path(os.environ.get("SORTUND_MUSIC", "D:/Users/Oleg/Music"))
+MUSIC = Path(os.environ.get("SORTUND_MUSIC", Path.home() / "Music"))
 GOLDEN_NAMES = Path("../frontend/test/fixtures/title-golden.json")
 
 FRAGMENT_SECONDS = 30

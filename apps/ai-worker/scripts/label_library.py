@@ -4,7 +4,7 @@ For each audio file: Shazam recognition (artist, title, Apple Music genre, ISRC)
 instrumental flag, language of the lyrics). Results go to one JSON line per file; files already in
 the output are skipped, so the script can be stopped and run again.
 
-    uv run python -m scripts.label_library "D:/Users/Oleg/Music" data/library/labels.jsonl
+    uv run python -m scripts.label_library <music dir> data/library/labels.jsonl
 """
 
 from __future__ import annotations
