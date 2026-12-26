@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.core.genres import genre_of_catalogue
+from app.core.genres import genre_of_catalogue, is_soundtrack_category
 from app.core.settings import settings
 from app.core.taxonomy import THEME_HYPOTHESES
 from app.core.utils import (
@@ -231,6 +231,10 @@ async def execute_analysis_pipeline(
 
     details = await details_task
     genre, genre_scores = classify_genre(audio.embedding, details.genre, model_version)
+    # The model does not know film and game music. Songs from films sound like pop or rock, but an
+    # instrumental that Apple files there is the score.
+    if not has_vocals and recognition and is_soundtrack_category(recognition.genre):
+        genre = LabelScore(label="soundtrack", confidence=settings.CATALOGUE_GENRE_WEIGHT)
     dsp = await dsp_task
     mean, scale = registry.embedding_stats()
     embedding = embedding_from_features(audio.embedding, mean, scale)

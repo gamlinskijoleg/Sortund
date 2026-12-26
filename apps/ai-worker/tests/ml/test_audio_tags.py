@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from app.core.genres import genre_of_catalogue, genre_of_style
+from app.core.genres import genre_of_catalogue, genre_of_style, is_soundtrack_category
 from app.ml import audio_tags
 from app.ml.effnet import HOP, PATCH_FRAMES, PATCH_HOP, SAMPLE_RATE, EffnetOutput, mel_spectrogram, patches
 
@@ -114,6 +114,21 @@ def test_instruments_drop_low_scores_and_a_generic_parent(monkeypatch):
 )
 def test_catalogue_genres_map_to_the_apps_genres(catalogue, genre):
     assert genre_of_catalogue(catalogue) == genre
+
+
+@pytest.mark.parametrize(
+    ("category", "expected"),
+    [
+        ("Soundtrack", True),
+        ("Original Score", True),
+        ("Video Game", True),
+        ("Anime", False),
+        ("Rock", False),
+        (None, False),
+    ],
+)
+def test_film_and_game_music_categories(category, expected):
+    assert is_soundtrack_category(category) is expected
 
 
 def test_discogs_styles_map_to_the_apps_genres():

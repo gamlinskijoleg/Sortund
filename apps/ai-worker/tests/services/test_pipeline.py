@@ -309,6 +309,27 @@ async def test_published_lyrics_prove_a_voice_the_voice_head_missed(registry, au
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("vocal", "genre"), [("instrumental", "soundtrack"), ("male", "classical")])
+async def test_an_instrumental_filed_as_film_music_is_a_soundtrack(registry, audio, mocker, vocal, genre):
+    mocker.patch("app.services.pipeline.audio_tags.analyse", return_value=tags(hiphop=False, vocal=vocal))
+    mocker.patch(
+        "app.services.pipeline.fetch_and_validate_youtube_metadata",
+        new_callable=AsyncMock,
+        return_value=YTMetadata(title="", artist=""),
+    )
+    mocker.patch(
+        "app.services.pipeline.get_lyrics", new_callable=AsyncMock, return_value=LyricsResult(None, None, None, 0.0)
+    )
+    recognition = Recognition(artist="Christopher Larkin", title="Hornet", shazam_key="9", genre="Soundtrack")
+
+    result = await execute_analysis_pipeline(
+        "t.mp3", "file.mp3", AnalysisOptions(recognition=recognition, skip_recognition=True)
+    )
+
+    assert result.genre == genre  # a song from a film: the own model decides
+
+
+@pytest.mark.asyncio
 async def test_a_song_without_lyrics_gets_the_language_of_its_name(registry, audio, mocker):
     mocker.patch(
         "app.services.pipeline.fetch_and_validate_youtube_metadata",

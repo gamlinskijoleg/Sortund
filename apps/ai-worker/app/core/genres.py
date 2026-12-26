@@ -51,6 +51,14 @@ def genre_of_catalogue(name: str | None) -> str | None:
     return next((genre for pattern, genre in _CATALOGUE if re.search(pattern, low)), None)
 
 
+_SOUNDTRACK_RE = re.compile(r"soundtrack|score|video game", re.IGNORECASE)
+
+
+def is_soundtrack_category(name: str | None) -> bool:
+    """Apple Music's categories for the music of films and games ("Soundtrack", "Original Score")."""
+    return bool(name and _SOUNDTRACK_RE.search(name))
+
+
 _DISCOGS_PARENTS = {
     "Rock": "rock",
     "Pop": "pop",
