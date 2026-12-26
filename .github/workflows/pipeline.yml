@@ -193,6 +193,12 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
+            - name: Require the backend address
+              if: env.EXPO_PUBLIC_API_URL == ''
+              run: |
+                  echo "::error::The repository variable EXPO_PUBLIC_API_URL is not set: the app would have no server"
+                  exit 1
+
             # The old release-android.yml workflow reached run 6, and this workflow's run numbers
             # start again from 1, so we add 100 to keep the versionCode increasing (Android refuses to
             # install a lower one). The tag stays `android-v1.0.<versionCode>`, which is what the in-app
@@ -200,7 +206,6 @@ jobs:
             - name: Compute version
               id: version
               run: |
-                  : "${EXPO_PUBLIC_API_URL:?set the repository variable, or the app has no server}"
                   CODE=$((GITHUB_RUN_NUMBER + 100))
                   echo "SORTUND_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
                   echo "SORTUND_VERSION_NAME=1.0.$CODE" >> "$GITHUB_ENV"
@@ -261,7 +266,8 @@ jobs:
               run: npx expo prebuild --platform android --no-install --clean
 
             # Release key from repository secrets. Without it the APK is signed with the debug key
-            # (still installable, but updates must then keep using the debug key).
+            # (still installable, but updates must then keep using the debug key): with-release-signing.js
+            # switches to the release key only when SORTUND_KEYSTORE_PATH is set.
             # The passwords are passed only to the Gradle step below, not through $GITHUB_ENV, which
             # would expose them to every later step, including third-party actions' post steps.
             - name: Prepare signing key
@@ -270,6 +276,7 @@ jobs:
               run: |
                   if [ -n "$KEYSTORE_BASE64" ]; then
                     echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+                    echo "SORTUND_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
                     echo "Signing with the release key"
                   else
                     echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, signing with the debug key"
@@ -278,8 +285,6 @@ jobs:
             - name: Build release APK
               working-directory: apps/frontend/android
               env:
-                  # with-release-signing.js switches to the release key only when the path is set.
-                  SORTUND_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && format('{0}/release.jks', runner.temp) || '' }}
                   SORTUND_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
                   SORTUND_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
                   SORTUND_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -391,11 +396,17 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
-            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+            - &setup-buildx
+              name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+            - &docker-login
+              name: Log in to Docker Hub
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   username: ${{ secrets.DOCKERHUB_USERNAME }}
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
+
             # Pushed only as :<sha>; :latest is moved after a healthy deploy.
             # Context is the repo root so pnpm workspace deps are available.
             - name: Build and push
@@ -423,54 +434,79 @@ jobs:
               with:
                   sparse-checkout: ops
 
-            - name: Connect to Tailscale
+            - &connect-tailscale
+              name: Connect to Tailscale
               uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
               with:
                   oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
                   oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
                   tags: tag:ci
 
-            - name: Set up SSH
+            - &setup-ssh
+              name: Set up SSH
               env:
                   SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-                  SERVER: ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}
+                  SERVER_IP: ${{ secrets.SERVER_IP }}
+                  SERVER_USER: ${{ secrets.SERVER_USER }}
               run: |
                   install -m 700 -d ~/.ssh
                   install -m 600 /dev/stdin ~/.ssh/id_deploy <<<"$SSH_PRIVATE_KEY"
-                  printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking accept-new\n  ConnectTimeout 20\n  ConnectionAttempts 3\n' \
-                      "${SERVER#*@}" "${SERVER%@*}" > ~/.ssh/config
+                  cat > ~/.ssh/config <<EOF
+                  Host server
+                      HostName $SERVER_IP
+                      User $SERVER_USER
+                      IdentityFile ~/.ssh/id_deploy
+                      StrictHostKeyChecking accept-new
+                      ConnectTimeout 20
+                      ConnectionAttempts 3
+                  EOF
 
-            # Runtime secrets are env files on the server, never in GitHub.
+            # Sets the database up on a new server; on a running one it does nothing. Runtime secrets are env
+            # files on the server, never in GitHub.
             - name: Start Postgres if it is not running
               run: |
-                  ssh server 'docker ps --format "{{.Names}}" | grep -qx sortund-postgres || {
-                    docker network create sortund-net 2>/dev/null
-                    docker rm sortund-postgres 2>/dev/null
-                    docker run -d --name sortund-postgres --network sortund-net --log-driver journald \
-                      --env-file ~/sortund/postgres.env -v sortund-pgdata:/var/lib/postgresql/data \
-                      --restart unless-stopped postgres:17-alpine
-                    until docker exec sortund-postgres pg_isready -U postgres >/dev/null 2>&1; do sleep 2; done
-                  }'
+                  ssh server bash -s <<'EOF'
+                  if [ -z "$(docker ps --quiet --filter name=^sortund-postgres$)" ]; then
+                      docker network create sortund-net
+                      docker rm sortund-postgres
+                      docker run -d \
+                          --name sortund-postgres \
+                          --network sortund-net \
+                          --log-driver journald \
+                          --restart unless-stopped \
+                          --env-file ~/sortund/postgres.env \
+                          -v sortund-pgdata:/var/lib/postgresql/data \
+                          postgres:17-alpine || exit 1
+                      until docker exec sortund-postgres pg_isready -U postgres; do sleep 2; done
+                  fi
+                  EOF
 
             # Migrations run on startup; if the new image is unhealthy the previous one is started
             # again, with the new migrations already applied (keep them backward compatible).
             # Port 3000 = app API, 3001 = admin panel and Swagger; both bound to localhost.
             - name: Deploy the backend
               run: |
-                  ssh server "bash -s -- sortund-backend $REPO:$GITHUB_SHA \
-                    'http://127.0.0.1:3000/ http://127.0.0.1:3001/admin/' 120 \
-                    -e NO_COLOR=1 -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 \
-                    --memory 1g --env-file ~/sortund/backend.env" < ops/deploy-container.sh
+                  ssh server "
+                    NAME=sortund-backend \
+                    IMAGE=$REPO:$GITHUB_SHA \
+                    HEALTH_URLS='http://127.0.0.1:3000/ http://127.0.0.1:3001/admin/' \
+                    TIMEOUT_SECONDS=120 \
+                    bash -s -- \
+                      -e NO_COLOR=1 \
+                      -p 127.0.0.1:3000:3000 \
+                      -p 127.0.0.1:3001:3001 \
+                      --memory 1g \
+                      --env-file ~/sortund/backend.env
+                  " < ops/deploy-container.sh
 
-            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-              with:
-                  username: ${{ secrets.DOCKERHUB_USERNAME }}
-                  password: ${{ secrets.DOCKERHUB_TOKEN }}
-            - name: Tag the deployed image as latest
+            - *setup-buildx
+            - *docker-login
+            - &tag-latest
+              name: Tag the deployed image as latest
               run: docker buildx imagetools create -t "$REPO:latest" "$REPO:$GITHUB_SHA"
 
-            - name: Disconnect Tailscale
+            - &disconnect-tailscale
+              name: Disconnect Tailscale
               if: always()
               run: sudo tailscale logout
 
@@ -480,11 +516,8 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
-            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-              with:
-                  username: ${{ secrets.DOCKERHUB_USERNAME }}
-                  password: ${{ secrets.DOCKERHUB_TOKEN }}
+            - *setup-buildx
+            - *docker-login
             - name: Build and push
               uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
               with:
@@ -507,40 +540,28 @@ jobs:
               with:
                   sparse-checkout: ops
 
-            - name: Connect to Tailscale
-              uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
-              with:
-                  oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-                  oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-                  tags: tag:ci
+            - *connect-tailscale
 
-            - name: Set up SSH
-              env:
-                  SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-                  SERVER: ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}
-              run: |
-                  install -m 700 -d ~/.ssh
-                  install -m 600 /dev/stdin ~/.ssh/id_deploy <<<"$SSH_PRIVATE_KEY"
-                  printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking accept-new\n  ConnectTimeout 20\n  ConnectionAttempts 3\n' \
-                      "${SERVER#*@}" "${SERVER%@*}" > ~/.ssh/config
+            - *setup-ssh
 
             # The ONNX models are downloaded into the cache volume when their version changes, hence the
             # timeout.
             - name: Deploy the AI worker
               run: |
-                  ssh server "bash -s -- ai-worker $REPO:$GITHUB_SHA \
-                    http://127.0.0.1:8000/health 600 \
-                    -p 127.0.0.1:8000:8000 --memory 8g --env-file ~/sortund/worker.env \
-                    -v sortund-worker-cache:/home/user/.cache" < ops/deploy-container.sh
+                  ssh server "
+                    NAME=ai-worker \
+                    IMAGE=$REPO:$GITHUB_SHA \
+                    HEALTH_URLS=http://127.0.0.1:8000/health \
+                    TIMEOUT_SECONDS=600 \
+                    bash -s -- \
+                      -p 127.0.0.1:8000:8000 \
+                      --memory 8g \
+                      --env-file ~/sortund/worker.env \
+                      -v sortund-worker-cache:/home/user/.cache
+                  " < ops/deploy-container.sh
 
-            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-              with:
-                  username: ${{ secrets.DOCKERHUB_USERNAME }}
-                  password: ${{ secrets.DOCKERHUB_TOKEN }}
-            - name: Tag the deployed image as latest
-              run: docker buildx imagetools create -t "$REPO:latest" "$REPO:$GITHUB_SHA"
+            - *setup-buildx
+            - *docker-login
+            - *tag-latest
 
-            - name: Disconnect Tailscale
-              if: always()
-              run: sudo tailscale logout
+            - *disconnect-tailscale
