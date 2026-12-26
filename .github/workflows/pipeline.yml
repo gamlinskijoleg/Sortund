@@ -230,7 +230,7 @@ jobs:
             # and "basic" keys the entry by the build files only, so it is written once and never
             # updated (the build cache inside it stays as old as the first run).
             - name: Setup Gradle
-              uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+              uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
               with:
                   cache-provider: external
 
@@ -373,7 +373,7 @@ jobs:
                   path: dist
 
             - name: Publish GitHub release
-              uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+              uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
               with:
                   tag_name: android-v${{ env.VERSION_NAME }}
                   name: Sortund ${{ env.VERSION_NAME }}
