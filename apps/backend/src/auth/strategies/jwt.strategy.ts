@@ -10,7 +10,7 @@ export interface JwtPayload {
     /** User UUID */
     sub: string;
     email: string;
-    /** Session UUID — present in the access token so logout can target a session. */
+    /** Session UUID, present in the access token so logout can target a session. */
     sessionId: string;
 }
 

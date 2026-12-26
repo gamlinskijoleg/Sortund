@@ -7,7 +7,7 @@ const required = {
 };
 
 describe("validateEnv", () => {
-    it("converts strings and fills defaults like the previous Joi schema", () => {
+    it("converts strings and fills defaults", () => {
         const config = validateEnv({
             ...required,
             PORT: "3005",

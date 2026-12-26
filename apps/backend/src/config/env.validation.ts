@@ -8,6 +8,8 @@ export const envSchema = z
     .looseObject({
         NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
         PORT: port.default(3000),
+        /** Port of the admin panel, admin API and Swagger; keep it on a private network. */
+        ADMIN_PORT: port.default(3001),
 
         DATABASE_URL: z
             .string({ error: "DATABASE_URL is required" })
@@ -26,7 +28,6 @@ export const envSchema = z
             .min(32, "JWT_REFRESH_SECRET must be at least 32 characters long"),
         JWT_REFRESH_EXPIRES_IN: z.string().regex(DURATION_PATTERN).default("90d"),
 
-        // ── AI worker ────────────────────────────────────────────────────────────
         AI_WORKER_URL: z.url().default("http://localhost:8000"),
         AI_WORKER_TOKEN: z.string().default(""),
         ANALYSIS_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
@@ -34,14 +35,10 @@ export const envSchema = z
         /** Disable the in-process queue consumer (e.g. in tests). */
         ANALYSIS_PROCESSOR_ENABLED: z.stringbool().default(true),
 
-        // ── Users ────────────────────────────────────────────────────────────────
-        /** Port of the admin panel, admin API and Swagger; keep it on a private network. */
-        ADMIN_PORT: port.default(3001),
         DEFAULT_MONTHLY_ANALYSIS_LIMIT: z.coerce.number().int().min(0).default(100),
         /** Comma-separated e-mails that are promoted to admin on startup / registration. */
         ADMIN_EMAILS: z.string().default(""),
 
-        // ── Push notifications (Expo) ────────────────────────────────────────────
         EXPO_PUSH_URL: z.url().default("https://exp.host/--/api/v2/push/send"),
         EXPO_ACCESS_TOKEN: z.string().default(""),
     })

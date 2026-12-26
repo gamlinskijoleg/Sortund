@@ -15,7 +15,7 @@ export class LibraryItem {
     @Column({ type: "jsonb" })
     data!: Record<string, unknown>;
 
-    /** Client-side modification time (ms since epoch) — the last write wins. */
+    /** Client-side modification time (ms since epoch): the last write wins. */
     @Column({
         name: "updated_at",
         type: "bigint",

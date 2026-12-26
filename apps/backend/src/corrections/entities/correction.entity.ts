@@ -11,7 +11,7 @@ export enum CorrectionStatus {
     Rejected = "rejected",
 }
 
-/** A user's manual fix of an automatically assigned genre or mood — training data for the model. */
+/** A user's manual fix of an automatically assigned genre or mood: training data for the model. */
 @Entity("corrections")
 @Index("IDX_corrections_status", ["status", "createdAt"])
 export class Correction {

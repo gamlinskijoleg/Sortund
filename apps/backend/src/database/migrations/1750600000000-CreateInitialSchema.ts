@@ -4,7 +4,6 @@ export class CreateInitialSchema1750600000000 implements MigrationInterface {
     name = "CreateInitialSchema1750600000000";
 
     public async up(queryRunner: QueryRunner): Promise<void> {
-        // ── users ──────────────────────────────────────────────────────────────
         await queryRunner.query(`
             CREATE TABLE "users" (
                 "id"            UUID         NOT NULL DEFAULT gen_random_uuid(),
@@ -21,7 +20,6 @@ export class CreateInitialSchema1750600000000 implements MigrationInterface {
             CREATE INDEX "IDX_users_email" ON "users" ("email")
         `);
 
-        // ── sessions ───────────────────────────────────────────────────────────
         // One row per active refresh token (one per device / browser tab).
         await queryRunner.query(`
             CREATE TABLE "sessions" (

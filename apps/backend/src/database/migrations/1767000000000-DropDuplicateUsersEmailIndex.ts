@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
- * Removes the duplicate non-unique B-tree index on `users(email)` — `UQ_users_email` already
+ * Removes the duplicate non-unique B-tree index on `users(email)`: `UQ_users_email` already
  * creates the exact same index. Backward-compatible with earlier releases.
  */
 export class DropDuplicateUsersEmailIndex1767000000000 implements MigrationInterface {

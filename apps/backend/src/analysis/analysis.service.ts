@@ -99,8 +99,6 @@ export class AnalysisService {
         private readonly dataSource: DataSource
     ) {}
 
-    // ── Limits ───────────────────────────────────────────────────────────────
-
     async usage(userId: string): Promise<Usage> {
         const { start, end } = monthBounds();
         const { used, pending, limit } = await this.limitState(userId, this.jobs);
@@ -127,8 +125,6 @@ export class AnalysisService {
         ]);
         return { used, pending, limit: user.monthlyAnalysisLimit };
     }
-
-    // ── Queue ────────────────────────────────────────────────────────────────
 
     async enqueue(
         userId: string,
@@ -228,8 +224,6 @@ export class AnalysisService {
         return this.toDto(entity);
     }
 
-    // ── Reading ──────────────────────────────────────────────────────────────
-
     async getJobs(userId: string, ids: string[]): Promise<JobDto[]> {
         if (ids.length === 0) return [];
         const jobs = await this.jobs.find({ where: { userId, id: In(ids) } });
@@ -281,8 +275,6 @@ export class AnalysisService {
             labels: active?.metrics?.labels ?? [],
         };
     }
-
-    // ── Similar tracks ───────────────────────────────────────────────────────
 
     /** The user's own analysed tracks ranked by similarity to `fingerprint`, one of them. */
     async similar(userId: string, fingerprint: string, candidates: string[], limit: number) {

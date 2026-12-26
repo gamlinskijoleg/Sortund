@@ -42,7 +42,7 @@ export class JwtRefreshStrategy extends PassportStrategy(Strategy, "jwt-refresh"
 
         const tokenMatches = refreshTokenMatches(rawToken, session.refreshTokenHash);
         if (!tokenMatches) {
-            // Possible token reuse — invalidate the session for security
+            // A rotated-out token may come from a thief: end the session.
             await this.sessionsService.delete(payload.sessionId);
             throw new UnauthorizedException("Refresh token reuse detected");
         }

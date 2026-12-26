@@ -1,14 +1,14 @@
+/* The palette is the app's (apps/frontend/src/theme/app-theme.ts): states differ by wording, not hue. */
 :root {
-    --bg: #f5f6f8;
-    --card: #ffffff;
-    --text: #17181c;
-    --muted: #6b7280;
-    --border: #e3e5ea;
-    --accent: #5b4db3;
-    --accent-soft: #c9c2f0;
-    --danger: #c0392b;
-    --ok: #1f8a4c;
-    --warn: #b7791f;
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --surface: #f2f2f2;
+    --surface-strong: #e6e6e6;
+    --text: #0a0a0a;
+    --muted: #525252;
+    --faint: #a3a3a3;
+    --border: #e5e5e5;
+    --inverse-text: #ffffff;
     font-family:
         system-ui,
         -apple-system,
@@ -21,13 +21,14 @@
 
 @media (prefers-color-scheme: dark) {
     :root {
-        --bg: #111216;
-        --card: #1b1c22;
-        --text: #eceef2;
-        --muted: #9aa0ab;
-        --border: #2c2e36;
-        --accent: #8f82e8;
-        --accent-soft: #4a4380;
+        --bg: #000000;
+        --surface: #111111;
+        --surface-strong: #1f1f1f;
+        --text: #fafafa;
+        --muted: #a3a3a3;
+        --faint: #6b6b6b;
+        --border: #1f1f1f;
+        --inverse-text: #000000;
     }
 }
 
@@ -56,7 +57,6 @@ h3 {
     color: var(--muted);
 }
 .error {
-    color: var(--danger);
     min-height: 1.2em;
 }
 
@@ -68,31 +68,29 @@ select {
 }
 button {
     cursor: pointer;
-    border: 1px solid var(--border);
-    background: var(--card);
-    border-radius: 8px;
-    padding: 6px 12px;
+    border: none;
+    background: var(--surface-strong);
+    border-radius: 20px;
+    padding: 7px 14px;
 }
 button:disabled {
     opacity: 0.5;
     cursor: default;
 }
 button.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
+    background: var(--text);
+    color: var(--inverse-text);
+    font-weight: 600;
 }
 button.ghost {
     background: transparent;
-}
-button.danger {
-    color: var(--danger);
+    box-shadow: inset 0 0 0 1px var(--surface-strong);
 }
 input,
 select {
     border: 1px solid var(--border);
-    background: var(--card);
-    border-radius: 8px;
+    background: var(--bg);
+    border-radius: 12px;
     padding: 6px 10px;
 }
 
@@ -119,7 +117,7 @@ select {
     align-items: center;
     gap: 16px;
     padding: 10px 20px;
-    background: var(--card);
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
     position: sticky;
     top: 0;
@@ -132,11 +130,11 @@ select {
     flex-wrap: wrap;
 }
 .topbar nav button {
-    border: none;
     background: transparent;
 }
 .topbar nav button.active {
-    background: var(--accent-soft);
+    background: var(--text);
+    color: var(--inverse-text);
 }
 .spacer {
     flex: 1;
@@ -164,9 +162,8 @@ main > section {
     gap: 6px;
 }
 .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 12px;
+    background: var(--surface);
+    border-radius: 16px;
     padding: 16px;
     overflow-x: auto;
 }
@@ -182,13 +179,12 @@ main > section {
     gap: 12px;
 }
 .kpi {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 12px;
+    background: var(--surface);
+    border-radius: 16px;
     padding: 14px;
 }
 .kpis.small .kpi {
-    padding: 10px;
+    padding: 0;
 }
 .kpi .label {
     color: var(--muted);
@@ -210,7 +206,7 @@ main > section {
 .table td {
     text-align: left;
     padding: 8px 10px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--surface-strong);
     vertical-align: top;
 }
 .table th {
@@ -229,7 +225,6 @@ main > section {
     max-width: 380px;
     white-space: pre-wrap;
     word-break: break-word;
-    color: var(--danger);
     font-size: 13px;
 }
 
@@ -238,23 +233,16 @@ main > section {
     padding: 1px 8px;
     border-radius: 999px;
     font-size: 12px;
-    border: 1px solid var(--border);
-}
-.badge.ok {
-    color: var(--ok);
-    border-color: currentColor;
+    border: 1px solid var(--faint);
 }
 .badge.bad {
-    color: var(--danger);
-    border-color: currentColor;
-}
-.badge.warn {
-    color: var(--warn);
-    border-color: currentColor;
+    background: var(--text);
+    border-color: var(--text);
+    color: var(--inverse-text);
 }
 .badge.accent {
-    color: var(--accent);
-    border-color: currentColor;
+    background: var(--surface-strong);
+    border-color: var(--surface-strong);
 }
 
 .pager {
@@ -272,10 +260,10 @@ main > section {
     display: block;
 }
 .chart .bar-a {
-    fill: var(--accent);
+    fill: var(--text);
 }
 .chart .bar-b {
-    fill: var(--accent-soft);
+    fill: var(--faint);
 }
 .chart text {
     fill: var(--muted);
@@ -295,10 +283,10 @@ main > section {
     border-radius: 2px;
 }
 .sw-a {
-    background: var(--accent);
+    background: var(--text);
 }
 .sw-b {
-    background: var(--accent-soft);
+    background: var(--faint);
 }
 
 .hbar {
@@ -310,12 +298,12 @@ main > section {
     margin-bottom: 6px;
 }
 .hbar .track {
-    background: var(--bg);
+    background: var(--surface-strong);
     border-radius: 4px;
     height: 12px;
 }
 .hbar .fill {
-    background: var(--accent);
+    background: var(--text);
     height: 12px;
     border-radius: 4px;
 }
@@ -349,12 +337,6 @@ main > section {
     font-size: 18px;
     font-variant-numeric: tabular-nums;
 }
-.delta-up {
-    color: var(--ok);
-}
-.delta-down {
-    color: var(--danger);
-}
 .confusion {
     border-collapse: collapse;
     font-size: 12px;
@@ -364,14 +346,19 @@ main > section {
 .confusion td {
     padding: 4px 6px;
     text-align: center;
-    border: 1px solid var(--border);
+    border: 1px solid var(--surface-strong);
+}
+.confusion td {
+    background: color-mix(in srgb, var(--text) var(--shade), transparent);
+}
+.confusion td.right {
+    font-weight: 700;
 }
 .confusion th.row {
     text-align: right;
 }
 details summary {
     cursor: pointer;
-    color: var(--accent);
     font-size: 14px;
 }
 

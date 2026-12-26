@@ -4,7 +4,6 @@ export class AddAnalysisLibraryAdmin1764000000000 implements MigrationInterface 
     name = "AddAnalysisLibraryAdmin1764000000000";
 
     public async up(queryRunner: QueryRunner): Promise<void> {
-        // ── users: role, limit, blocking, push token ──────────────────────────
         await queryRunner.query(`
             ALTER TABLE "users"
                 ADD COLUMN "role"                   VARCHAR(16)  NOT NULL DEFAULT 'user',
@@ -13,7 +12,6 @@ export class AddAnalysisLibraryAdmin1764000000000 implements MigrationInterface 
                 ADD COLUMN "push_token"             VARCHAR(255)
         `);
 
-        // ── analysis cache ────────────────────────────────────────────────────
         await queryRunner.query(`
             CREATE TABLE "track_analyses" (
                 "id"            UUID         NOT NULL DEFAULT gen_random_uuid(),
@@ -35,7 +33,6 @@ export class AddAnalysisLibraryAdmin1764000000000 implements MigrationInterface 
             `CREATE INDEX "IDX_track_analyses_genre" ON "track_analyses" ("genre")`
         );
 
-        // ── analysis queue ────────────────────────────────────────────────────
         await queryRunner.query(`
             CREATE TABLE "analysis_jobs" (
                 "id"                  UUID         NOT NULL DEFAULT gen_random_uuid(),
@@ -71,7 +68,6 @@ export class AddAnalysisLibraryAdmin1764000000000 implements MigrationInterface 
             `CREATE INDEX "IDX_analysis_jobs_user_created" ON "analysis_jobs" ("user_id", "created_at")`
         );
 
-        // ── genre model versions ──────────────────────────────────────────────
         await queryRunner.query(`
             CREATE TABLE "model_versions" (
                 "id"               UUID        NOT NULL DEFAULT gen_random_uuid(),
@@ -87,7 +83,6 @@ export class AddAnalysisLibraryAdmin1764000000000 implements MigrationInterface 
             )
         `);
 
-        // ── user corrections ──────────────────────────────────────────────────
         await queryRunner.query(`
             CREATE TABLE "corrections" (
                 "id"              UUID         NOT NULL DEFAULT gen_random_uuid(),
@@ -108,7 +103,6 @@ export class AddAnalysisLibraryAdmin1764000000000 implements MigrationInterface 
             `CREATE INDEX "IDX_corrections_status" ON "corrections" ("status", "created_at")`
         );
 
-        // ── cross-device sync ─────────────────────────────────────────────────
         await queryRunner.query(`
             CREATE TABLE "library_items" (
                 "user_id"    UUID         NOT NULL,

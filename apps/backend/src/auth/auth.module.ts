@@ -11,7 +11,7 @@ import { JwtRefreshStrategy } from "./strategies/jwt-refresh.strategy";
 @Module({
     imports: [
         PassportModule,
-        // Registered without defaults — secrets & expiry are passed per-call
+        // Registered without defaults: secrets and expiry are passed per call
         // in AuthService to support distinct access vs. refresh token configs.
         JwtModule.register({}),
         UsersModule,

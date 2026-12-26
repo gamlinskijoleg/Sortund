@@ -65,8 +65,6 @@ export class AuthService {
         private readonly configService: ConfigService
     ) {}
 
-    // ── Public methods ───────────────────────────────────────────────────────
-
     async register(dto: RegisterDto, req: ClientRequest): Promise<TokenPair> {
         const user = await this.usersService.create(dto.email, dto.password);
         return this.issueSession(user, req);
@@ -76,10 +74,7 @@ export class AuthService {
         return this.issueSession(user, req);
     }
 
-    /**
-     * Validates email + password. Returns the User if valid, null otherwise.
-     * Called by AuthController.login.
-     */
+    /** The user with this e-mail and password, or null; throws while the account is locked or blocked. */
     async validateUser(email: string, password: string): Promise<User | null> {
         const user = await this.usersService.findByEmail(email.trim().toLowerCase());
         if (!user) {
@@ -133,7 +128,7 @@ export class AuthService {
             this.signRefresh(user.id, sessionId, refreshExpiresIn),
         ]);
 
-        // Rotate atomically — only succeeds if the session still holds `expectedRefreshToken`.
+        // Succeeds only if the session still holds `expectedRefreshToken`.
         const rotated = await this.sessionsService.rotate(
             sessionId,
             userId,
@@ -192,8 +187,6 @@ export class AuthService {
         return this.sessionsService.deleteOthers(userId, currentSessionId);
     }
 
-    // ── Private helpers ──────────────────────────────────────────────────────
-
     /** Refuses with 403 SESSION_TOO_NEW while the current session is younger than a day. */
     private async assertMayManage(currentSessionId: string): Promise<void> {
         const current = await this.sessionsService.findById(currentSessionId);
@@ -208,11 +201,7 @@ export class AuthService {
         }
     }
 
-    /**
-     * Create a brand-new session and return the initial token pair.
-     * We pre-generate the sessionId so we can embed it in both JWTs and the
-     * session row in a single step (no two-round-trip DB dance).
-     */
+    /** Opens a session. Its id is generated here because both JWTs carry it. */
     private async issueSession(user: User, req: ClientRequest): Promise<TokenPair> {
         const sessionId = randomUUID();
         const refreshExpiresIn = this.configService.getOrThrow<string>("JWT_REFRESH_EXPIRES_IN");

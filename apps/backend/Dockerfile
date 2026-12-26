@@ -1,4 +1,3 @@
-# ─── Stage 1: Build ───────────────────────────────────────────────────────────
 FROM node:26-alpine AS builder
 
 WORKDIR /app
@@ -19,11 +18,9 @@ COPY apps/backend/package.json ./apps/backend/
 # Without the filter the hoisted linker installs every importer in the lockfile, frontend included.
 RUN pnpm install --frozen-lockfile --filter backend...
 
-# Copy source
 COPY packages/ ./packages/
 COPY apps/backend/ ./apps/backend/
 
-# Compile
 WORKDIR /app/apps/backend
 RUN pnpm run build && \
     test -f dist/src/main.js || (echo "ERROR: dist/src/main.js was not produced by the build!" && exit 1)
@@ -33,7 +30,6 @@ RUN pnpm run build && \
 WORKDIR /app
 RUN pnpm --filter backend deploy --prod --legacy /out
 
-# ─── Stage 2: Production ──────────────────────────────────────────────────────
 FROM node:26-alpine AS runner
 
 # Same layout as in the repository: dist/src next to public/
@@ -42,7 +38,7 @@ WORKDIR /app/apps/backend
 COPY --from=builder /out/node_modules           ./node_modules
 COPY --from=builder /out/package.json           ./package.json
 
-# Compiled output (rootDir="./" means tsc outputs src/ → dist/src/)
+# Compiled output (rootDir="./" means tsc outputs src/ to dist/src/)
 COPY --from=builder /app/apps/backend/dist/src  ./dist/src
 COPY --from=builder /app/apps/backend/public    ./public
 

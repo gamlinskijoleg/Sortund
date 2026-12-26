@@ -1,4 +1,4 @@
-/* Sortund admin panel — plain JS client of the REST API (served by the backend at /admin). */
+/* Admin panel: a client of the REST API, served by the backend at /admin. */
 (function () {
     "use strict";
 
@@ -14,7 +14,7 @@
         rejected: "Відхилено",
     };
 
-    // ── Helpers ─────────────────────────────────────────────────────────────
+    // Helpers
 
     const $ = (sel) => document.querySelector(sel);
     const esc = (value) =>
@@ -22,10 +22,10 @@
             /[&<>"']/g,
             (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
         );
-    const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString("uk-UA") : "—");
-    const fmtPct = (v) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
+    const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString("uk-UA") : "-");
+    const fmtPct = (v) => (v == null ? "-" : `${(v * 100).toFixed(1)}%`);
     const fmtMs = (ms) =>
-        ms == null ? "—" : ms >= 1000 ? `${(ms / 1000).toFixed(1)} с` : `${ms} мс`;
+        ms == null ? "-" : ms >= 1000 ? `${(ms / 1000).toFixed(1)} с` : `${ms} мс`;
 
     function toast(message) {
         const el = $("#toast");
@@ -43,7 +43,7 @@
         };
     }
 
-    // ── Auth & API ──────────────────────────────────────────────────────────
+    // Auth & API
 
     const tokens = {
         get access() {
@@ -115,7 +115,7 @@
         const me = await api("/users/me");
         if (me.role !== "admin") {
             showLogin();
-            $("#login-error").textContent = "Цей обліковий запис не має ролі адміністратора.";
+            $("#login-error").textContent = "Цей акаунт не має ролі адміністратора.";
             return;
         }
         $("#whoami").textContent = me.email;
@@ -138,7 +138,7 @@
             if (!res.ok) {
                 $("#login-error").textContent =
                     res.status === 403
-                        ? "Обліковий запис заблоковано."
+                        ? "Акаунт заблоковано."
                         : res.status === 429
                           ? `Забагато спроб. Спробуйте через ${Math.ceil((data.retryAfterSeconds || 60) / 60)} хв.`
                           : "Невірна пошта або пароль.";
@@ -160,7 +160,7 @@
         showLogin();
     });
 
-    // ── Tabs ────────────────────────────────────────────────────────────────
+    // Tabs
 
     const loaders = {};
     function switchTab(name) {
@@ -181,15 +181,15 @@
     function renderPager(el, page, total, onPage) {
         const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
         el.innerHTML = `<span class="muted">Усього: ${total}</span>
-            <button ${page <= 1 ? "disabled" : ""} data-p="${page - 1}">‹</button>
+            <button ${page <= 1 ? "disabled" : ""} data-p="${page - 1}">Назад</button>
             <span>${page} / ${pages}</span>
-            <button ${page >= pages ? "disabled" : ""} data-p="${page + 1}">›</button>`;
+            <button ${page >= pages ? "disabled" : ""} data-p="${page + 1}">Далі</button>`;
         el.querySelectorAll("button").forEach((b) =>
             b.addEventListener("click", () => onPage(Number(b.dataset.p)))
         );
     }
 
-    // ── Overview ────────────────────────────────────────────────────────────
+    // Overview
 
     function kpi(label, value) {
         return `<div class="kpi"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div></div>`;
@@ -266,7 +266,7 @@
         loaders.overview().catch((e) => toast(e.message))
     );
 
-    // ── Users ───────────────────────────────────────────────────────────────
+    // Users
 
     let usersPage = 1;
     loaders.users = async () => {
@@ -284,10 +284,10 @@
                 </select></td>
                 <td><input data-f="limit" type="number" min="0" max="100000" value="${u.monthlyAnalysisLimit}" /></td>
                 <td class="num">${u.usedThisMonth}</td>
-                <td>${u.isBlocked ? '<span class="badge bad">заблоковано</span>' : '<span class="badge ok">активний</span>'}</td>
+                <td>${u.isBlocked ? '<span class="badge bad">заблоковано</span>' : '<span class="badge">активний</span>'}</td>
                 <td>${fmtDate(u.createdAt)}</td>
                 <td><button data-a="save">Зберегти</button>
-                    <button data-a="block" class="${u.isBlocked ? "" : "danger"}">${u.isBlocked ? "Розблокувати" : "Заблокувати"}</button></td>
+                    <button data-a="block">${u.isBlocked ? "Розблокувати" : "Заблокувати"}</button></td>
             </tr>`
             )
             .join("");
@@ -339,7 +339,7 @@
         }, 300)
     );
 
-    // ── Queue ───────────────────────────────────────────────────────────────
+    // Queue
 
     let jobsPage = 1;
     loaders.queue = async () => {
@@ -353,7 +353,7 @@
                     (j) => `<tr data-id="${esc(j.id)}">
                 <td>${esc(j.filename)}</td>
                 <td>${esc(j.email)}</td>
-                <td><span class="badge ${j.status === "failed" ? "bad" : j.status === "done" ? "ok" : "warn"}">${esc(STATUS_UA[j.status] || j.status)}</span>${j.fromCache ? ' <span class="badge accent">кеш</span>' : ""}</td>
+                <td><span class="badge ${j.status === "failed" ? "bad" : ""}">${esc(STATUS_UA[j.status] || j.status)}</span>${j.fromCache ? ' <span class="badge accent">кеш</span>' : ""}</td>
                 <td class="num">${j.attempts}</td>
                 <td class="num">${fmtMs(j.durationMs)}</td>
                 <td>${fmtDate(j.createdAt)}</td>
@@ -395,7 +395,7 @@
         }
     });
 
-    // ── Corrections ─────────────────────────────────────────────────────────
+    // Corrections
 
     let corrPage = 1;
     loaders.corrections = async () => {
@@ -403,21 +403,21 @@
         const field = $("#corr-field").value;
         const qs = `page=${corrPage}&pageSize=${PAGE_SIZE}${status ? `&status=${status}` : ""}${field ? `&field=${field}` : ""}`;
         const data = await api(`/admin/corrections?${qs}`);
-        $("#corr-labels").textContent = data.labels.join(", ") || "—";
+        $("#corr-labels").textContent = data.labels.join(", ") || "-";
         $("#corr-body").innerHTML =
             data.items
                 .map(
                     (c) => `<tr data-id="${esc(c.id)}">
                 <td>${esc(c.track || c.fingerprint)}</td>
                 <td>${c.field === "genre" ? "жанр" : "настрій"}</td>
-                <td>${esc(c.oldValue || "—")}</td>
+                <td>${esc(c.oldValue || "-")}</td>
                 <td><b>${esc(c.newValue)}</b></td>
                 <td>${esc(c.email)}</td>
                 <td>${fmtDate(c.createdAt)}</td>
-                <td>${c.usableForTraining ? '<span class="badge ok">так</span>' : '<span class="badge">ні</span>'}</td>
+                <td>${c.usableForTraining ? '<span class="badge">так</span>' : '<span class="badge">ні</span>'}</td>
                 <td>${esc(STATUS_UA[c.status])}${c.usedInVersion ? ` <span class="badge accent">${esc(c.usedInVersion)}</span>` : ""}</td>
                 <td>${c.status !== "approved" ? '<button data-s="approved">Відібрати</button>' : ""}
-                    ${c.status !== "rejected" ? '<button data-s="rejected" class="danger">Відхилити</button>' : ""}</td>
+                    ${c.status !== "rejected" ? '<button data-s="rejected">Відхилити</button>' : ""}</td>
             </tr>`
                 )
                 .join("") || `<tr><td colspan="9" class="muted">Немає виправлень</td></tr>`;
@@ -449,12 +449,11 @@
         })
     );
 
-    // ── Models ──────────────────────────────────────────────────────────────
+    // Models
 
     function delta(v) {
         if (v == null) return "";
-        const cls = v >= 0 ? "delta-up" : "delta-down";
-        return ` <span class="${cls}">(${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)} п.п.)</span>`;
+        return ` <span class="muted">(${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)} п.п.)</span>`;
     }
 
     function confusionTable(metrics) {
@@ -466,12 +465,8 @@
                 (row, i) =>
                     `<tr><th class="row">${esc(labels[i])}</th>${row
                         .map((v, j) => {
-                            const alpha = v / max;
-                            const color =
-                                i === j
-                                    ? `rgba(31,138,76,${alpha})`
-                                    : `rgba(192,57,43,${alpha * 0.8})`;
-                            return `<td style="background:${v ? color : "transparent"}">${v}</td>`;
+                            const shade = Math.round((v / max) * 40);
+                            return `<td class="${i === j ? "right" : ""}" style="--shade:${shade}%">${v}</td>`;
                         })
                         .join("")}</tr>`
             )
@@ -518,7 +513,7 @@
         const versions = await api("/admin/models");
         if (!versions.length) {
             $("#models-list").innerHTML =
-                `<div class="card muted">Версій ще немає — бекенд імпортує їх з AI-воркера під час запуску.</div>`;
+                `<div class="card muted">Версій ще немає. Бекенд імпортує їх з AI-воркера під час запуску.</div>`;
             return;
         }
         $("#models-list").innerHTML = versions
@@ -528,7 +523,7 @@
                 return `<div class="card model" data-id="${esc(v.id)}">
                 <div class="model-head">
                     <h3 style="margin:0">${esc(v.version)}</h3>
-                    ${v.isActive ? '<span class="badge ok">активна</span>' : ""}
+                    ${v.isActive ? '<span class="badge">активна</span>' : ""}
                     <span class="muted">${fmtDate(v.createdAt)}</span>
                     <span class="muted">Виправлень у навчанні: ${v.correctionsUsed}</span>
                     <span class="spacer"></span>
@@ -545,7 +540,7 @@
                         ? `<div class="metric-row">
                         <span>Точність (accuracy): <b>${fmtPct(m.accuracy)}</b>${c ? delta(c.accuracyDelta) : ""}</span>
                         <span>Macro-F1: <b>${m.macro_f1.toFixed(3)}</b>${c ? delta(c.macroF1Delta) : ""}</span>
-                        <span class="muted">тестових прикладів: ${m.test_samples ?? "—"}, навчальних: ${m.train_samples ?? "—"}</span>
+                        <span class="muted">тестових прикладів: ${m.test_samples ?? "-"}, навчальних: ${m.train_samples ?? "-"}</span>
                     </div>
                     ${datasetInfo(m.dataset)}
                     <details><summary>F1 за жанрами та матриця помилок</summary>
@@ -575,15 +570,15 @@
     $("#train").addEventListener("click", async () => {
         const button = $("#train");
         button.disabled = true;
-        $("#train-status").textContent = "Навчання триває…";
+        $("#train-status").textContent = "Навчання триває...";
         try {
             const r = await api("/admin/models/train", { method: "POST" });
             $("#train-status").textContent =
                 `Створено ${r.version}: точність ${fmtPct(r.metrics.accuracy)}, macro-F1 ${r.metrics.macro_f1.toFixed(3)}, ` +
                 `виправлень використано: ${r.correctionsUsed}. ` +
                 (r.comparison.canActivate
-                    ? "Метрики не гірші — версію можна активувати."
-                    : "Метрики гірші за активну — активація недоступна.");
+                    ? "Метрики не гірші, версію можна активувати."
+                    : "Метрики гірші за активну, активація недоступна.");
             await loaders.models();
         } catch (e) {
             $("#train-status").textContent = "";
@@ -593,7 +588,7 @@
         }
     });
 
-    // ── Start ───────────────────────────────────────────────────────────────
+    // Start
 
     if (tokens.access) {
         showApp().catch(() => showLogin());

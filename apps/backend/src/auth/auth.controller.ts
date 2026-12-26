@@ -32,8 +32,6 @@ const AUTH_THROTTLE = { default: { limit: 10, ttl: 60_000 } };
 export class AuthController {
     constructor(private readonly authService: AuthService) {}
 
-    // ── Public endpoints ─────────────────────────────────────────────────────
-
     @Public()
     @Throttle(AUTH_THROTTLE)
     @Post("register")
@@ -69,8 +67,6 @@ export class AuthController {
         return this.authService.refresh(user.id, user.sessionId, user.refreshToken, req);
     }
 
-    // ── Protected endpoints ──────────────────────────────────────────────────
-
     @Get("me")
     @ApiBearerAuth()
     @ApiOperation({ summary: "Get the current authenticated user" })
@@ -85,7 +81,7 @@ export class AuthController {
     @ApiOperation({ summary: "Logout current session" })
     async logout(@CurrentUser() user: AuthenticatedUser) {
         await this.authService.logout(user.sessionId);
-        return { message: "Logged out successfully" };
+        return { message: "Signed out" };
     }
 
     @Get("sessions")

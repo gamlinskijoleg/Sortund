@@ -5,7 +5,7 @@ import { WorkerError } from "../src/ai-worker/ai-worker.client";
 import { ModelsService } from "../src/models/models.service";
 import { startBackend, type Backend } from "./support/backend";
 
-/** Genre model versions: activation only without regressions (REQ 75), restore on the worker. */
+/** Genre model versions: activation only without regressions, restore on the worker. */
 describe("genre models (PostgreSQL)", () => {
     let backend: Backend;
     let models: ModelsService;

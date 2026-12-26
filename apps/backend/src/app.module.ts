@@ -20,14 +20,12 @@ import { MIGRATIONS } from "./database/migrations";
 
 @Module({
     imports: [
-        // ── Config ────────────────────────────────────────────────────────────
         ConfigModule.forRoot({
             isGlobal: true,
             envFilePath: ".env",
             validate: validateEnv,
         }),
 
-        // ── Database ──────────────────────────────────────────────────────────
         TypeOrmModule.forRootAsync({
             imports: [ConfigModule],
             inject: [ConfigService],
@@ -37,19 +35,15 @@ import { MIGRATIONS } from "./database/migrations";
                 // Entities come from the modules' TypeOrmModule.forFeature() lists.
                 autoLoadEntities: true,
                 migrations: MIGRATIONS,
-                // Migrations run automatically on every startup — no manual step needed.
                 migrationsRun: true,
-                // Never auto-synchronize in any environment; always use migrations.
                 synchronize: false,
                 logging: config.get("NODE_ENV") === "development" ? true : ["error", "migration"],
             }),
         }),
 
-        // ── Rate limiting ─────────────────────────────────────────────────────
         // Default: 100 requests / 60 s. Auth routes override this to 10 / 60 s.
         ThrottlerModule.forRoot([{ name: "default", ttl: 60_000, limit: 100 }]),
 
-        // ── Feature modules ───────────────────────────────────────────────────
         AuthModule,
         UsersModule,
         SessionsModule,

@@ -120,8 +120,6 @@ export class AdminController {
         private readonly modelsService: ModelsService
     ) {}
 
-    // ── Users ────────────────────────────────────────────────────────────────
-
     @Get("users")
     @ApiOperation({ summary: "List users with e-mail search" })
     listUsers(@Query() q: UsersQuery) {
@@ -137,8 +135,6 @@ export class AdminController {
     ) {
         return this.adminService.updateUser(actor.id, id, dto);
     }
-
-    // ── Queue ────────────────────────────────────────────────────────────────
 
     @Get("queue")
     @ApiOperation({ summary: "Number of analysis jobs per status" })
@@ -166,8 +162,6 @@ export class AdminController {
         return this.adminService.retryAllFailed();
     }
 
-    // ── Statistics ───────────────────────────────────────────────────────────
-
     @Get("stats")
     @ApiOperation({
         summary: "Service statistics: users, analyses per day, cache ratio, timing, genres",
@@ -177,8 +171,6 @@ export class AdminController {
         const n = Math.min(Math.max(parseInt(days ?? "14", 10) || 14, 1), 365);
         return this.adminService.stats(n);
     }
-
-    // ── Corrections & model ──────────────────────────────────────────────────
 
     @Get("corrections")
     @ApiOperation({ summary: "User corrections of genre / mood" })

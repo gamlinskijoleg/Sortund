@@ -35,7 +35,6 @@ export async function configureAndListen(
     app: NestExpressApplication,
     { publicPort, adminPort }: ListenOptions
 ): Promise<RunningApp> {
-    // ── Two listeners, one app ───────────────────────────────────────────────
     // The public port is exposed to the internet and serves only the routes the mobile app needs. The
     // admin API, the admin panel and Swagger answer only on the admin port, which stays on a private
     // network. The check is the first middleware, so blocked requests never reach routing, static
@@ -49,35 +48,26 @@ export async function configureAndListen(
         res.status(404).json({ statusCode: 404, message: "Not Found" });
     });
 
-    // ── Body size ─────────────────────────────────────────────────────────────
     // Express defaults to 100 KB, which rejects large /sync and /analysis/similar payloads.
     app.useBodyParser("json", { limit: "5mb" });
 
-    // ── Security headers ──────────────────────────────────────────────────────
     app.use(helmet());
 
     // Trust the first proxy hop so req.ip resolves correctly behind nginx / Docker.
     app.getHttpAdapter().getInstance().set("trust proxy", 1);
 
-    // ── CORS ──────────────────────────────────────────────────────────────────
     app.enableCors();
 
-    // ── Validation ────────────────────────────────────────────────────────────
     app.useGlobalPipes(
         new ValidationPipe({
-            // Strip unknown properties from incoming DTOs.
             whitelist: true,
-            // Reject requests that contain properties not in the DTO.
             forbidNonWhitelisted: true,
-            // Auto-transform plain objects to DTO class instances.
             transform: true,
         })
     );
 
-    // ── Admin web panel (static files, talks to the same REST API) ───────────
     app.useStaticAssets(join(__dirname, "..", "..", "public", "admin"), { prefix: "/admin" });
 
-    // ── Swagger ───────────────────────────────────────────────────────────────
     const swaggerConfig = new DocumentBuilder()
         .setTitle("Sortund API")
         .setDescription("REST API documentation")

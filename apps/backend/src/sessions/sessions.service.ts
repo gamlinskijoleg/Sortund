@@ -65,13 +65,6 @@ export class SessionsService {
         });
     }
 
-    findAllByUser(userId: string): Promise<Session[]> {
-        return this.sessionsRepository.find({
-            where: { userId },
-            order: { createdAt: "DESC" },
-        });
-    }
-
     /** Sessions that can still be refreshed, newest first. */
     findActiveByUser(userId: string, now: Date): Promise<Session[]> {
         return this.sessionsRepository.find({
