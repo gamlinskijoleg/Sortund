@@ -16,7 +16,6 @@ function track(assetId: string, fingerprint?: string): MusicTrack {
         artist: "A",
         duration: 100,
         sourceUri: `file://${assetId}`,
-        color: "#000",
         fingerprint,
     };
 }

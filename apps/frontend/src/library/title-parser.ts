@@ -4,8 +4,8 @@
  * their tags are never changed; manual edits and confirmed analysis results take priority.
  *
  * The rules come from a review of a real library of ~1000 downloaded files (see
- * test/fixtures/title-golden.json). The guiding principle: remove only what is known to be
- * noise; anything unrecognised stays, because cutting part of a real title is worse than
+ * test/fixtures/title-golden.json). Only what is known to be
+ * noise is removed; anything unrecognised stays, because cutting part of a real title is worse than
  * leaving a stray word. Where artist and title cannot be told apart offline, `needsLookup`
  * asks for an online check (signed-in users only).
  *
@@ -60,7 +60,7 @@ function groups(match: RegExpExecArray | null): Groups | null {
     return match && [match[0], match[1] ?? "", match[2] ?? "", match[3] ?? ""];
 }
 
-// ── Vocabulary ─────────────────────────────────────────────────────────────
+// Vocabulary
 
 const JUNK_WORDS = [
     "official",
@@ -286,7 +286,7 @@ const SCRIPT_SPLIT = re(
     "^((?:[\\p{Script=Latin}\\p{N}][\\p{Script=Latin}\\p{N}.'!&-]*\\s+){0,2}[\\p{Script=Latin}\\p{N}][\\p{Script=Latin}\\p{N}.'!&-]*)\\s+([\\p{Script=Cyrillic}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Han}].*)$"
 );
 
-// ── Helpers ────────────────────────────────────────────────────────────────
+// Helpers
 
 const OPEN = "([{【「『（［";
 const CLOSE = ")]}】」』）］";
@@ -556,7 +556,7 @@ function afterOpening(text: string): string | undefined {
     return rest;
 }
 
-// ── Main ───────────────────────────────────────────────────────────────────
+// Main
 
 function stemOf(filename: string | undefined): string {
     if (!filename) return "";

@@ -12,7 +12,6 @@ const track = (assetId: string, path: string, contentHash?: string, addedAt = 0)
     sourceUri: `file:///storage/emulated/0/${path}`,
     title: assetId,
     artist: "",
-    color: "#000",
     duration: 0,
     contentHash,
     addedAt,

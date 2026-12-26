@@ -1,7 +1,7 @@
 import type { MusicTrack } from "../../src/data/types";
 import { startLibrarySync, syncMusicLibrary } from "../../src/data/music";
 
-// ── expo-media-library mock: albums hold assets; inspection/queries can be made to fail ───────────
+// expo-media-library mock: albums hold assets; inspection/queries can be made to fail
 
 type FakeAsset = { id: string; uri: string; filename: string; modificationTime: number };
 type FakeAlbum = {
@@ -140,7 +140,6 @@ function cachedFrom(albums: FakeAlbum[]): MusicTrack[] {
             filename: a.filename,
             title: a.filename,
             artist: "A",
-            color: "x",
             duration: 1,
             modificationTime: a.modificationTime,
             contentHash: "hash",

@@ -4,6 +4,7 @@ import {
     evaluateSmartPlaylist,
     isConditionSet,
     matchesCondition,
+    parsePlaylistLimit,
     rangeCondition,
 } from "../../src/library/smart";
 import { withLibraryValues } from "../../src/library/taxonomy";
@@ -13,7 +14,6 @@ const t = (over: Partial<MusicTrack>): MusicTrack => ({
     sourceUri: `file:///music/${over.assetId}.mp3`,
     title: "Song",
     artist: "Artist",
-    color: "#000",
     duration: 180000,
     ...over,
 });
@@ -153,5 +153,18 @@ describe("withLibraryValues", () => {
             "pop",
             "shoegaze",
         ]);
+    });
+});
+
+describe("parsePlaylistLimit", () => {
+    it("parses only positive integers and returns undefined for empty or invalid input", () => {
+        expect(parsePlaylistLimit("")).toBeUndefined();
+        expect(parsePlaylistLimit("   ")).toBeUndefined();
+        expect(parsePlaylistLimit("0")).toBeUndefined();
+        expect(parsePlaylistLimit("-5")).toBeUndefined();
+        expect(parsePlaylistLimit("abc")).toBeUndefined();
+        expect(parsePlaylistLimit("12.5")).toBeUndefined();
+        expect(parsePlaylistLimit("25")).toBe(25);
+        expect(parsePlaylistLimit(" 100 ")).toBe(100);
     });
 });

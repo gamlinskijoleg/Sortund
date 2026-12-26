@@ -8,7 +8,6 @@ const tracks: MusicTrack[] = ["1", "2", "3", "4"].map((id) => ({
     artist: "Artist",
     duration: 1000,
     sourceUri: `file://${id}`,
-    color: "#000",
 }));
 
 beforeEach(() => {

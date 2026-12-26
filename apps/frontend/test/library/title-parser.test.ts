@@ -110,6 +110,22 @@ describe("parseTrackName", () => {
         ).toBe(false);
         expect(parse("Ado-FREEDOM.mp3").needsLookup).toBe(true);
     });
+
+    it("does not suffer catastrophic backtracking on repeated spaces and punctuation", () => {
+        const gap = " ".repeat(61); // 250 characters in all, about the longest file name Android allows
+        const evil = `${gap}-${gap}Song${gap}-${gap}`;
+        const started = Date.now();
+        const parsed = parseTrackName({ filename: `${evil}.mp3` });
+        const elapsed = Date.now() - started;
+        expect(parsed.title).toBe("Song");
+        // Takes about 2 ms; backtracking would take minutes. The rest is room for a busy CI machine.
+        expect(elapsed).toBeLessThan(2000);
+    });
+
+    it("keeps $ sequences of the name as they are", () => {
+        const { title } = parse("Track (A$AP $& $$ $' Rocky).mp3");
+        expect(title).toContain("A$AP $& $$ $' Rocky");
+    });
 });
 
 describe("cleanServiceTitle", () => {
@@ -124,6 +140,10 @@ describe("cleanServiceTitle", () => {
         expect(cleanServiceTitle("Symptom of the Universe - 2009 Remaster")).toBe(
             "Symptom of the Universe"
         );
+    });
+
+    it("keeps $ sequences of the title as they are", () => {
+        expect(cleanServiceTitle("Song ($& $$ $' Mix)")).toBe("Song ($& $$ $' Mix)");
     });
 });
 

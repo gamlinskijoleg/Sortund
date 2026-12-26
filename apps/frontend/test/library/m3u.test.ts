@@ -6,7 +6,6 @@ const t = (assetId: string, path: string, over: Partial<MusicTrack> = {}): Music
     sourceUri: `file://${path}`,
     title: assetId,
     artist: "Artist",
-    color: "#000",
     duration: 0,
     ...over,
 });

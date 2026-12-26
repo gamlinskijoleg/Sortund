@@ -9,8 +9,6 @@ type AppScreenProps = {
     backgroundColor?: string;
     edges?: Edge[];
     style?: ViewStyle;
-    /** @deprecated the status bar follows the theme in the root layout */
-    statusBarStyle?: "light" | "dark";
 };
 
 export function AppScreen({

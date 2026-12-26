@@ -121,7 +121,6 @@ function track(id: string, extra: Partial<MusicTrack> = {}): MusicTrack {
         sourceUri: `file:///music/${id}.mp3`,
         title: id,
         artist: "A",
-        color: "#000",
         duration: 200_000,
         analysisStatus: "none",
         ...extra,

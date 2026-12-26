@@ -6,7 +6,6 @@ import {
 } from "../../src/store/usePlayerStore";
 import type { MusicTrack } from "../../src/data/music";
 
-// Mock the tracks data
 const mockTracks: MusicTrack[] = [
     {
         assetId: "1",
@@ -14,7 +13,6 @@ const mockTracks: MusicTrack[] = [
         artist: "Artist 1",
         duration: 100,
         sourceUri: "file://1",
-        color: "#000",
     },
     {
         assetId: "2",
@@ -22,7 +20,6 @@ const mockTracks: MusicTrack[] = [
         artist: "Artist 2",
         duration: 200,
         sourceUri: "file://2",
-        color: "#000",
     },
     {
         assetId: "3",
@@ -30,13 +27,11 @@ const mockTracks: MusicTrack[] = [
         artist: "Artist 3",
         duration: 300,
         sourceUri: "file://3",
-        color: "#000",
     },
 ];
 
 describe("usePlayerStore", () => {
     beforeEach(() => {
-        // Reset the store state before each test
         usePlayerStore.setState({
             queue: [],
             currentIndex: -1,

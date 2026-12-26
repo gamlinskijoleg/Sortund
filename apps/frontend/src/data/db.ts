@@ -22,10 +22,10 @@ import { isOneOf } from "../utils/guards";
 
 const connection = openDatabaseSync("music_player.db");
 
-// ── Schema & migrations ────────────────────────────────────────────────────
+// Schema & migrations
 
 const MIGRATIONS: string[] = [
-    // v1 — original schema
+    // v1 - original schema
     `CREATE TABLE IF NOT EXISTS tracks (
         assetId TEXT PRIMARY KEY NOT NULL,
         sourceUri TEXT NOT NULL,
@@ -34,7 +34,7 @@ const MIGRATIONS: string[] = [
         isAnalyzed INTEGER DEFAULT 0, color TEXT NOT NULL, modificationTime INTEGER DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_tracks_analyzed ON tracks(isAnalyzed);`,
-    // v2 — analysis details, user edits, favourites, playlists, listening history, settings
+    // v2 - analysis details, user edits, favourites, playlists, listening history, settings
     `ALTER TABLE tracks ADD COLUMN filename TEXT;
     ALTER TABLE tracks ADD COLUMN addedAt INTEGER;
     ALTER TABLE tracks ADD COLUMN fingerprint TEXT;
@@ -79,20 +79,23 @@ const MIGRATIONS: string[] = [
     );
     CREATE INDEX IF NOT EXISTS idx_listens_started ON listens(startedAt);
     CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY NOT NULL, value TEXT);`,
-    // v3 — signature of the audio data, used to find identical files in different folders
+    // v3 - signature of the audio data, used to find identical files in different folders
     `ALTER TABLE tracks ADD COLUMN contentHash TEXT;
     CREATE INDEX IF NOT EXISTS idx_tracks_content_hash ON tracks(contentHash);`,
-    // v4 — where the lyrics came from ("lrclib" = published text, "whisper" = fragment transcript)
+    // v4 - where the lyrics came from ("lrclib" = published text, "whisper" = fragment transcript)
     `ALTER TABLE tracks ADD COLUMN lyricsSource TEXT;`,
-    // v5 — a missing artist is stored empty (shown translated) instead of the English placeholder;
+    // v5 - a missing artist is stored empty (shown translated) instead of the English placeholder;
     // syncKey() still maps it to the old key, which the server data is keyed by.
     `UPDATE tracks SET artist = NULL WHERE artist = 'Unknown Artist';`,
-    // v6 — time-synced lyrics (LRC from LRCLIB) for the full-screen lyrics view
+    // v6 - time-synced lyrics (LRC from LRCLIB) for the full-screen lyrics view
     `ALTER TABLE tracks ADD COLUMN syncedLyrics TEXT;`,
-    // v7 — pending online check of a messy file name (JSON request; NULL when not needed)
+    // v7 - pending online check of a messy file name (JSON request; NULL when not needed)
     `ALTER TABLE tracks ADD COLUMN nameLookup TEXT;`,
     // v8 - custom playlist cover picked by the user (local file URI; not synchronised)
     `ALTER TABLE playlists ADD COLUMN coverUri TEXT;`,
+    // v9 - columns no screen reads any more
+    `ALTER TABLE tracks DROP COLUMN color;
+    ALTER TABLE tracks DROP COLUMN rating;`,
 ];
 
 let migrated = false;
@@ -148,7 +151,7 @@ export function runInTransaction<T>(fn: () => T): T {
     return result;
 }
 
-// ── Key-value settings ─────────────────────────────────────────────────────
+// Key-value settings
 
 export function kvGet(key: string): string | null {
     const db = database();
@@ -164,7 +167,7 @@ export function kvSet(key: string, value: string | null) {
     else db.runSync("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", key, value);
 }
 
-// ── Tracks ─────────────────────────────────────────────────────────────────
+// Tracks
 
 type TrackRow = {
     assetId: string;
@@ -177,11 +180,9 @@ type TrackRow = {
     duration: number | null;
     genre: string | null;
     date: string | null;
-    rating: string | null;
     analysis_source: string | null;
     tags: string | null;
     isAnalyzed: number | null;
-    color: string;
     modificationTime: number | null;
     addedAt: number | null;
     fingerprint: string | null;
@@ -229,11 +230,9 @@ const TRACK_COLUMNS = new Set(
         duration: true,
         genre: true,
         date: true,
-        rating: true,
         analysis_source: true,
         tags: true,
         isAnalyzed: true,
-        color: true,
         modificationTime: true,
         addedAt: true,
         fingerprint: true,
@@ -295,11 +294,9 @@ function rowToTrack(r: ListRow): MusicTrack {
         duration: r.duration ?? 0,
         genre: opt(r.genre),
         date: opt(r.date),
-        rating: r.rating ? Number(r.rating) : undefined,
         analysis_source: opt(r.analysis_source),
         tags: parseJson(r.tags, stringListSchema),
         isAnalyzed: !!r.isAnalyzed,
-        color: r.color,
         modificationTime: opt(r.modificationTime),
         addedAt: opt(r.addedAt),
         fingerprint: opt(r.fingerprint),
@@ -421,10 +418,10 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
     transaction(db, () => {
         const statement = db.prepareSync(`
             INSERT INTO tracks (assetId, sourceUri, filename, title, artist, album, artwork, duration,
-                                color, modificationTime, addedAt, analysisStatus, isAnalyzed, contentHash,
+                                modificationTime, addedAt, analysisStatus, isAnalyzed, contentHash,
                                 nameLookup)
             VALUES ($assetId, $sourceUri, $filename, $title, $artist, $album, $artwork, $duration,
-                    $color, $modificationTime, $addedAt, 'none', 0, $contentHash, $nameLookup)
+                    $modificationTime, $addedAt, 'none', 0, $contentHash, $nameLookup)
             ON CONFLICT(assetId) DO UPDATE SET
                 sourceUri = excluded.sourceUri,
                 contentHash = COALESCE(excluded.contentHash, tracks.contentHash),
@@ -454,7 +451,6 @@ export async function upsertScannedTracksAsync(tracks: MusicTrack[]) {
                     $album: t.album || null,
                     $artwork: t.artwork || null,
                     $duration: t.duration || null,
-                    $color: t.color,
                     $modificationTime: t.modificationTime || 0,
                     $addedAt: t.addedAt ?? now,
                     $contentHash: t.contentHash ?? null,
@@ -528,7 +524,6 @@ export function updateTrack(assetId: string, changes: TrackChanges) {
         if (value === undefined || value === null) values.push(null);
         else if (JSON_COLUMNS.has(key)) values.push(JSON.stringify(value));
         else if (BOOL_COLUMNS.has(key)) values.push(value === true ? 1 : 0);
-        else if (key === "rating" && typeof value === "number") values.push(String(value));
         else if (typeof value === "string" || typeof value === "number") values.push(value);
         else values.push(JSON.stringify(value));
     }
@@ -546,7 +541,7 @@ export function getTracksByStatus(statuses: AnalysisStatus[]): MusicTrack[] {
         .map(rowToTrack);
 }
 
-// ── Playlists ──────────────────────────────────────────────────────────────
+// Playlists
 
 type PlaylistRow = {
     id: string;
@@ -665,7 +660,7 @@ export function setPlaylistCover(id: string, coverUri: string | null) {
     db.runSync("UPDATE playlists SET coverUri = ? WHERE id = ?", coverUri, id);
 }
 
-// ── Listening history ──────────────────────────────────────────────────────
+// Listening history
 
 export function insertListen(assetId: string, startedAt: number, durationMs: number): number {
     const db = database();
@@ -708,7 +703,7 @@ export function getListenAggregates(since: number): ListenAggregate[] {
     );
 }
 
-// ── Analysis status (bulk) ─────────────────────────────────────────────────
+// Analysis status (bulk)
 
 /**
  * Sets the analysis status of many tracks in one transaction and forgets their job id and error:

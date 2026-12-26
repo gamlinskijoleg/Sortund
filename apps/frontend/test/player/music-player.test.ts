@@ -118,7 +118,6 @@ const track = (id: string, extra: Partial<MusicTrack> = {}): MusicTrack => ({
     artist: "Artist",
     duration: 1000,
     sourceUri: `file://${id}`,
-    color: "#000",
     artwork: "file:///art.png",
     ...extra,
 });
@@ -305,8 +304,10 @@ describe("music-player: media notification", () => {
         status(60); // seek
         expect(mockUpdatePlaybackState).toHaveBeenCalledTimes(2);
         expect(mockUpdatePlaybackState).toHaveBeenLastCalledWith(2, 60, 1);
+        expect(store.getState().isPlaying).toBe(true);
 
         status(60, false); // pause
+        expect(store.getState().isPlaying).toBe(false);
         expect(mockUpdatePlaybackState).toHaveBeenCalledTimes(3);
         expect(mockUpdatePlaybackState).toHaveBeenLastCalledWith(3, 60, 1);
     });

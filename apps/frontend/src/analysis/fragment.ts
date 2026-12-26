@@ -1,6 +1,6 @@
 /**
  * Cuts a ≤ 30-second fragment out of an audio file without decoding it, so only a small
- * part of the track is uploaded (from the middle where the container allows it). Pure functions over bytes — I/O lives in fragment-io.ts.
+ * part of the track is uploaded (from the middle where the container allows it). Reading and writing files is in fragment-io.ts.
  */
 
 import { ascii, setU32, syncsafe, u16, u24, u32, u8 } from "../utils/bytes";
@@ -112,30 +112,6 @@ export function wavDataLength(layout: WavLayout, seconds = FRAGMENT_SECONDS): nu
     const wanted = layout.byteRate * seconds;
     const length = Math.min(layout.dataSize, wanted);
     return length - (length % layout.blockAlign);
-}
-
-/**
- * FLAC: keeps "fLaC" + STREAMINFO (marked as the last metadata block) and drops the other blocks
- * (cover art can be large). Returns the offset where audio frames start.
- */
-export function flacLayout(
-    header: Uint8Array
-): { streamInfo: Uint8Array; audioStart: number } | null {
-    if (ascii(header, 0, 4) !== "fLaC") return null;
-    let offset = 4;
-    let streamInfo: Uint8Array | null = null;
-    for (;;) {
-        if (offset + 4 > header.length) return null;
-        const { isLast, type, length } = flacBlockHeader(header.subarray(offset, offset + 4));
-        if (type === 0) {
-            if (offset + 4 + length > header.length) return null;
-            streamInfo = header.slice(offset, offset + 4 + length);
-            streamInfo[0] = 0x80; // last-metadata-block flag, type 0
-        }
-        offset += 4 + length;
-        if (isLast) break;
-    }
-    return streamInfo ? { streamInfo, audioStart: offset } : null;
 }
 
 /** A FLAC metadata block header: last-block flag, block type and body length. */

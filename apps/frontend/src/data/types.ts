@@ -29,7 +29,6 @@ export type MusicTrack = {
     filename?: string;
     title: string;
     artist: string;
-    color: string;
     /** Duration in milliseconds. */
     duration: number;
     album?: string;
@@ -38,7 +37,6 @@ export type MusicTrack = {
     /** Release date as text (usually the year). */
     date?: string;
     year?: number;
-    rating?: number;
     analysis_source?: string;
     /** Effective tag labels: AI tags minus removed ones plus the user's own tags. */
     tags?: string[];
@@ -64,11 +62,11 @@ export type MusicTrack = {
     userTags?: string[];
     removedTags?: string[];
     isFavourite?: boolean;
-    /** Last manual change (edits, tags, favourite) — used for "last write wins" sync. */
+    /** Last manual change (edits, tags, favourite), used for "last write wins" sync. */
     userUpdatedAt?: number;
     /** Signature of the audio data; equal values mean identical files (see library/duplicates.ts). */
     contentHash?: string;
-    /** "lrclib" — published lyrics; "whisper" — transcript of the analysed fragment only. */
+    /** "lrclib": published lyrics; "whisper": transcript of the fragment, in older analyses only. */
     lyricsSource?: string;
     /**
      * Set by the scan when the file name could not be split with confidence; stored in SQLite

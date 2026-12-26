@@ -28,7 +28,7 @@ interface PlayerState {
     setIsPlaying: (playing: boolean) => void;
     setQueue: (tracks: MusicTrack[], startIndex: number) => void;
     playNext: () => void;
-    /** Called when a track ends by itself — honours "repeat one" and "repeat off". */
+    /** Called when a track ends by itself; honours "repeat one" and "repeat off". */
     handleTrackFinished: () => "replay" | "next" | "stop";
     /**
      * "Previous" button. `positionSeconds` is how far the current track has played: past a few

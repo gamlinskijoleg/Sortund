@@ -2,8 +2,8 @@ import { useColorScheme } from "react-native";
 import { useSettingsStore } from "../store/useSettingsStore";
 
 /**
- * Monochrome palette: black, white and greys only. Status colours (success/danger/warning)
- * intentionally equal the text colour; states are told apart by icons and wording, not hue.
+ * Monochrome palette: black, white and greys only. States are told apart by icons and wording,
+ * not hue.
  */
 const light = {
     background: "#ffffff",
@@ -17,13 +17,9 @@ const light = {
     border: "#e5e5e5",
     accent: "#0a0a0a",
     accentSoft: "#e6e6e6",
-    accentStrong: "#000000",
     inverseText: "#ffffff",
     inverseTextMuted: "#d4d4d4",
     shadow: "#000000",
-    success: "#0a0a0a",
-    danger: "#0a0a0a",
-    warning: "#0a0a0a",
     navBackground: "#ffffff",
     overlay: "rgba(0,0,0,0.35)",
     // Darkens artwork under a white "now playing" indicator; the same in both themes.
@@ -43,13 +39,9 @@ const dark: typeof light = {
     border: "#1f1f1f",
     accent: "#fafafa",
     accentSoft: "#262626",
-    accentStrong: "#ffffff",
     inverseText: "#000000",
     inverseTextMuted: "#525252",
     shadow: "#000000",
-    success: "#fafafa",
-    danger: "#fafafa",
-    warning: "#fafafa",
     navBackground: "#000000",
     overlay: "rgba(0,0,0,0.6)",
     coverScrim: "rgba(0,0,0,0.45)",

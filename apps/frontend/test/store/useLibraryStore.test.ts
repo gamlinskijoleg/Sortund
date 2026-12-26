@@ -9,7 +9,6 @@ function track(assetId: string, over: Partial<MusicTrack> = {}): MusicTrack {
         artist: "Artist",
         duration: 100,
         sourceUri: `file:///storage/emulated/0/Music/${assetId}.mp3`,
-        color: "#000",
         ...over,
     };
 }

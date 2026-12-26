@@ -1,5 +1,5 @@
 import type { MusicTrack } from "../../src/data/types";
-import { readId3Text } from "../../src/library/id3";
+import { readId3Text } from "./read-id3";
 import { ensureWriteAccess, shareTaggedCopy, writeTagsToFile } from "../../src/library/tag-writer";
 import { shareAsync } from "expo-sharing";
 
@@ -75,7 +75,6 @@ function track(over: Partial<MusicTrack> = {}): MusicTrack {
         filename: "My Song.mp3",
         title: "Song",
         artist: "Queen",
-        color: "c",
         duration: 1000,
         year: 1977,
         ...over,

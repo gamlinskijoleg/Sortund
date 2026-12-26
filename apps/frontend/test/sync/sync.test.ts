@@ -109,7 +109,6 @@ function track(id: string, extra: Partial<MusicTrack> = {}): MusicTrack {
         sourceUri: `file:///${id}.mp3`,
         title: `Title ${id}`,
         artist: "Artist",
-        color: "#000",
         duration: 1000,
         addedAt: 0,
         ...extra,
@@ -344,7 +343,7 @@ describe("sync on one device", () => {
         expect(useLastSyncStore.getState().at).toBeNull();
     });
 
-    it("syncs explicitly cleared user-edited fields (3.22)", async () => {
+    it("syncs explicitly cleared user-edited fields", async () => {
         A.tracks = [
             track("a", {
                 fingerprint: "fp-a",

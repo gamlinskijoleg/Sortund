@@ -1,4 +1,4 @@
-/** Pure helpers for the in-app updater (no React Native imports, unit-tested). */
+/** Reads GitHub releases for the in-app updater. */
 import { z } from "zod";
 
 export type ReleaseInfo = {

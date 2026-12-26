@@ -38,14 +38,6 @@ function isSupportedFile(filename: string): boolean {
     );
 }
 
-function colorFromName(value: string) {
-    let hash = 0;
-    for (let index = 0; index < value.length; index += 1) {
-        hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
-    }
-    return `hsl(${hash % 360} 52% 46%)`;
-}
-
 /** react-native-audio-metadata reports the duration in milliseconds on Android and iOS. */
 function durationMs(value: unknown): number {
     const ms = Number(value);
@@ -132,7 +124,7 @@ export type SyncOptions = {
 
 /**
  * Scans the device's Music folder with all its subfolders. Only new and modified files are read again;
- * records of deleted files are removed — unless the scan was incomplete, because a removed record also loses
+ * records of deleted files are removed unless the scan was incomplete, because a removed record also loses
  * favourites, manual edits and playlist membership.
  */
 export async function syncMusicLibrary(
@@ -141,7 +133,7 @@ export async function syncMusicLibrary(
     options: SyncOptions = {}
 ): Promise<boolean> {
     if (isSyncingLibrary) {
-        log.debug("Synchronization is already running. Skipping...");
+        log.debug("A library scan is already running");
         return false;
     }
     isSyncingLibrary = true;
@@ -284,7 +276,6 @@ export async function syncMusicLibrary(
                             album: metadata.album?.trim() || name.album || undefined,
                             artwork,
                             duration: durationMs(metadata.duration),
-                            color: colorFromName(filename),
                             modificationTime: fileModTime,
                             contentHash: computeContentHash(uri, filename),
                             nameLookup: name.lookup

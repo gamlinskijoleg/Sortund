@@ -17,7 +17,6 @@ const t = (over: Partial<MusicTrack>): MusicTrack => ({
     sourceUri: `file:///music/${over.assetId}.mp3`,
     title: "Song",
     artist: "Artist",
-    color: "#000",
     duration: 180000,
     ...over,
 });

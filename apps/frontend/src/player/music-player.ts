@@ -77,7 +77,7 @@ let reported: { state: PlaybackState; position: number; rate: number; at: number
 /** Error of the current source already shown to the user (ExoPlayer repeats it in later updates). */
 let reportedError: string | null = null;
 
-/** Updates the notification on play/pause/buffering, rate changes and seeks — not on every tick. */
+/** Updates the notification on play/pause/buffering, rate changes and seeks, not on every tick. */
 function reportPlaybackState(status: AudioStatus) {
     const state = status.isBuffering
         ? PlaybackState.BUFFERING
@@ -244,7 +244,7 @@ export function initPlayer() {
     player.addListener("playbackStatusUpdate", (status) => onStatus(player, status));
     addListener(onMediaCommand);
 
-    // Every play request starts the active track from the beginning — also re-selecting the
+    // Every play request starts the active track from the beginning, also re-selecting the
     // current track, repeat "all" in a one-track queue and "previous" there. Edits of track
     // data (re-scan, shuffle) change `activeTrack` without a request and do not interrupt it.
     usePlayerStore.subscribe((state, prev) => {

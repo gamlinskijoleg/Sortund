@@ -33,7 +33,7 @@ function writeUint32(n: number): number[] {
     return [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
 }
 
-/** UTF-16 with BOM — supported by both v2.3 and v2.4, handles Cyrillic. */
+/** UTF-16 with BOM: supported by both v2.3 and v2.4, handles Cyrillic. */
 function encodeUtf16(text: string): number[] {
     const out = [0xff, 0xfe];
     for (let i = 0; i < text.length; i++) {
@@ -180,38 +180,4 @@ export function writeId3(bytes: Uint8Array, fields: Id3Fields): Uint8Array {
     offset += body.length + PADDING; // padding bytes are already zero
     out.set(audio, offset);
     return out;
-}
-
-/** Reads text frames back (used by tests and for verification after writing). */
-export function readId3Text(bytes: Uint8Array): Record<string, string> {
-    const parsed = parseId3(bytes);
-    const result: Record<string, string> = {};
-    for (const f of parsed?.frames ?? []) {
-        const body = f.bytes.subarray(10);
-        if (f.id === "TXXX") {
-            const enc = body[0];
-            const rest = body.subarray(1);
-            if (enc === 1 || enc === 2) {
-                // description \0\0 value
-                let i = 0;
-                while (i + 1 < rest.length && !(rest[i] === 0 && rest[i + 1] === 0)) i += 2;
-                const defaultLe = enc !== 2;
-                result[`TXXX:${decodeUtf16(rest.subarray(0, i), defaultLe)}`] = decodeUtf16(
-                    rest.subarray(i + 2),
-                    defaultLe
-                );
-            }
-        } else if (f.id.startsWith("T")) {
-            const enc = body[0];
-            const rest = body.subarray(1);
-            result[f.id] =
-                enc === 1 || enc === 2
-                    ? decodeUtf16(rest, enc !== 2)
-                    : Array.from(rest)
-                          .filter((b) => b !== 0)
-                          .map((b) => String.fromCharCode(b))
-                          .join("");
-        }
-    }
-    return result;
 }

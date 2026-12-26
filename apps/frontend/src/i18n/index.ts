@@ -107,7 +107,7 @@ const VALUE_LABELS: Record<Language, Record<string, string>> = {
         society: "суспільство",
         loneliness: "самотність",
         "self-confidence": "впевненість",
-        // Instruments (apps/ai-worker/app/core/taxonomy.py)
+        // Instruments (apps/ai-worker/app/ml/audio_tags.py) and those only older analyses hold
         guitar: "гітара",
         "electric guitar": "електрогітара",
         "bass guitar": "бас-гітара",
@@ -147,7 +147,7 @@ const VALUE_LABELS: Record<Language, Record<string, string>> = {
         accordion: "акордеон",
         bagpipes: "волинка",
         scratching: "скретч",
-        // Extra styles (STYLE_AUDIOSET)
+        // More genres (apps/ai-worker/app/core/genres.py) and styles only older analyses hold
         electronic: "електроніка",
         house: "хаус",
         techno: "техно",
@@ -175,7 +175,7 @@ function ownLookup(dict: Record<string, string>, key: string): string | undefine
     return Object.hasOwn(dict, key) ? dict[key] : undefined;
 }
 
-/** Human-readable label of a tag value (mood, theme, instrument, style, language code…). */
+/** Human-readable label of a tag value (mood, theme, instrument, style, language code). */
 export function formatValueLabel(language: Language, value: string | undefined): string {
     if (!value) return "";
     const lower = value.toLowerCase();
@@ -188,7 +188,7 @@ export function formatValueLabel(language: Language, value: string | undefined):
     );
 }
 
-/** Human-readable label of a tag value (mood, theme, language code…). */
+/** `formatValueLabel` in the interface language. */
 export function useValueLabel() {
     const language = useSettingsStore((s) => s.language);
     return useCallback(

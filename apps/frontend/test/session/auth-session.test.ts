@@ -213,7 +213,7 @@ describe("useAuthStore session lifecycle", () => {
         authApi.me.mockReset();
     });
 
-    it("signs out locally right away without waiting for a slow server logout (3.20)", async () => {
+    it("signs out locally right away without waiting for a slow server logout", async () => {
         authApi.me.mockResolvedValueOnce(user);
         await auth.useAuthStore.getState().restore();
 

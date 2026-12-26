@@ -79,12 +79,12 @@ function StatusIcon({ status }: { status: AnalysisStatus }) {
     );
 }
 
-const CHECK_SLOT = 34;
+const CHECK_SLOT = 34; // check (22) + the row's gap (12)
 /**
  * The selection bar has a fixed height like a tab bar, so its labels grow with the system font
  * only a little instead of wrapping into several lines.
  */
-const BAR_FONT_SCALE = 1.15; // check (22) + the row's gap (12)
+const BAR_FONT_SCALE = 1.15;
 
 /**
  * Selection check that slides in from the left and pushes the row content aside. It is always

@@ -12,7 +12,6 @@ const track = (id: string, extra: Partial<MusicTrack> = {}): MusicTrack => ({
     artist: "Artist",
     duration: 1000,
     sourceUri: `file://${id}`,
-    color: "#000",
     ...extra,
 });
 

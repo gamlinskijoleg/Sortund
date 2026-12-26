@@ -132,7 +132,6 @@ function AnalysisState({ track }: { track: MusicTrack }) {
     );
 }
 
-/** Round icon action next to the play button (favourite, playlist, similar). */
 /** Track card: short summary up front, the full analysis on request. */
 export default function TrackCardScreen() {
     const bottomSpace = useBottomSpace();

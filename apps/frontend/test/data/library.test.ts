@@ -53,7 +53,6 @@ async function addTrack(over: Partial<MusicTrack> = {}): Promise<MusicTrack> {
             filename: "1.mp3",
             title: "Song",
             artist: "Queen",
-            color: "c",
             duration: 1000,
             ...over,
         },

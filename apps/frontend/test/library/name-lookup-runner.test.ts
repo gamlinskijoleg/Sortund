@@ -34,7 +34,6 @@ function waiting(assetId: string, query: string, track: Partial<MusicTrack> = {}
         title: query,
         artist: "",
         duration: 1,
-        color: "c",
         ...track,
     });
     mockPending.push({ assetId, title: query, artist: "", lookup: { query } });

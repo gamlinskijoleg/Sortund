@@ -1,35 +1,12 @@
 import { computeContentHash } from "../../src/data/file-signature";
+import { fakeFiles } from "./fake-files";
 
 // Node APIs without @types/node in the app's tsconfig (see test/data/fake-sqlite.ts).
 declare const __dirname: string;
 const { readFileSync } = jest.requireActual<{ readFileSync: (path: string) => Uint8Array }>("fs");
 const { join } = jest.requireActual<{ join: (...parts: string[]) => string }>("path");
 
-/** In-memory files by URI, read through the subset of the expo-file-system API the code uses. */
-const mockFiles = new Map<string, Uint8Array>();
-jest.mock("expo-file-system", () => ({
-    FileMode: { ReadOnly: "r" },
-    File: jest.fn().mockImplementation((uri: string) => {
-        const bytes = mockFiles.get(uri);
-        return {
-            exists: bytes !== undefined,
-            size: bytes?.length ?? 0,
-            open: () => {
-                if (uri.includes("unreadable")) throw new Error("permission denied");
-                const handle = {
-                    offset: 0,
-                    readBytesSync: (length: number) => {
-                        const chunk = bytes!.slice(handle.offset, handle.offset + length);
-                        handle.offset += chunk.length;
-                        return chunk;
-                    },
-                    close: jest.fn(),
-                };
-                return handle;
-            },
-        };
-    }),
-}));
+jest.mock("expo-file-system", () => jest.requireActual<object>("./fake-files"));
 jest.mock("@/utils/logger", () => ({ log: { warn: jest.fn() } }));
 
 const audio = (seed: number, length = 200_000) =>
@@ -49,12 +26,12 @@ const concat = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap((p) => 
 
 function hashOf(bytes: Uint8Array, filename: string): string | undefined {
     const uri = `file:///music/${filename}`;
-    mockFiles.set(uri, bytes);
+    fakeFiles.set(uri, bytes);
     return computeContentHash(uri, filename);
 }
 
 describe("computeContentHash", () => {
-    beforeEach(() => mockFiles.clear());
+    beforeEach(() => fakeFiles.clear());
 
     it("matches MP3 copies whose tags differ", () => {
         const plain = hashOf(audio(1), "a.mp3");

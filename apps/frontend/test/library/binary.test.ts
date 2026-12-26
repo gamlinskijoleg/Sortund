@@ -1,10 +1,10 @@
-import { parseId3, readId3Text, writeId3 } from "../../src/library/id3";
+import { Id3Error, parseId3, writeId3 } from "../../src/library/id3";
+import { readId3Text } from "./read-id3";
 import {
     compressedRange,
     middleRange,
     concatBytes,
     containerOf,
-    flacLayout,
     mp3AudioStart,
     parseWavHeader,
     wavDataLength,
@@ -86,6 +86,50 @@ describe("ID3 writer", () => {
         expect(out[3]).toBe(4);
         expect(readId3Text(out).TDRC).toBe("2001");
     });
+
+    it("throws Id3Error when declared tag size exceeds file length", () => {
+        // Header claims size = 2000 bytes, but file is only 20 bytes long.
+        const truncated = new Uint8Array(20);
+        truncated.set([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0x0f, 0x50], 0);
+        expect(() => parseId3(truncated)).toThrow(Id3Error);
+        expect(() => writeId3(truncated, { title: "New" })).toThrow(Id3Error);
+    });
+
+    it("throws Id3Error on ID3v2.4 non-syncsafe frame sizes instead of silently dropping frames", () => {
+        // v2.4 header with a frame whose size byte has bit 7 set (0x80 = non-syncsafe uint32 = 128).
+        const body = new Uint8Array(128).fill(0x41);
+        const frame = concatBytes(
+            new Uint8Array([0x41, 0x50, 0x49, 0x43, 0, 0, 0, 0x80, 0, 0]),
+            body
+        );
+        const tagSize = frame.length;
+        const header = new Uint8Array([
+            0x49,
+            0x44,
+            0x33,
+            4,
+            0,
+            0,
+            (tagSize >> 21) & 0x7f,
+            (tagSize >> 14) & 0x7f,
+            (tagSize >> 7) & 0x7f,
+            tagSize & 0x7f,
+        ]);
+        const file = concatBytes(header, frame, audio);
+        expect(() => parseId3(file)).toThrow(Id3Error);
+        expect(() => writeId3(file, { title: "Keep Cover" })).toThrow(Id3Error);
+    });
+
+    it("replaces a mood frame that another program wrote in UTF-16BE", () => {
+        const utf16be = (text: string) => Array.from(text).flatMap((c) => [0, c.charCodeAt(0)]);
+        const body = [2, ...utf16be("MOOD"), 0, 0, ...utf16be("calm")];
+        const mood = new Uint8Array([0x54, 0x58, 0x58, 0x58, 0, 0, 0, body.length, 0, 0, ...body]);
+        const header = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, mood.length]);
+
+        const out = writeId3(concatBytes(header, mood, audio), { mood: "happy" });
+        expect(parseId3(out)!.frames.filter((f) => f.description === "MOOD")).toHaveLength(1);
+        expect(readId3Text(out)["TXXX:MOOD"]).toBe("happy");
+    });
 });
 
 describe("fragment cutting", () => {
@@ -160,25 +204,5 @@ describe("fragment cutting", () => {
 
     it("rejects a WAV header read that ends inside the fmt chunk", () => {
         expect(parseWavHeader(wav(1).subarray(0, 30))).toBeNull();
-    });
-
-    it("finds FLAC audio start and keeps only STREAMINFO", () => {
-        const streamInfo = new Uint8Array(4 + 34);
-        streamInfo[0] = 0x00;
-        streamInfo[3] = 34;
-        const picture = new Uint8Array(4 + 10);
-        picture[0] = 0x80 | 6;
-        picture[3] = 10;
-        const file = concatBytes(
-            new Uint8Array([0x66, 0x4c, 0x61, 0x43]),
-            streamInfo,
-            picture,
-            new Uint8Array([0xff, 0xf8])
-        );
-        const layout = flacLayout(file)!;
-        expect(layout.audioStart).toBe(4 + 38 + 14);
-        expect(layout.streamInfo[0]).toBe(0x80);
-        expect(layout.streamInfo.length).toBe(38);
-        expect(flacLayout(new Uint8Array([1, 2, 3, 4]))).toBeNull();
     });
 });

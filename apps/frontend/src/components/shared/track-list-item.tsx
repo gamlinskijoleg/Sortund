@@ -84,7 +84,6 @@ export const TrackListItem = React.memo(
         showDuration?: boolean;
         /** Analysis-status icon in the subtitle line (off where the screen shows status itself). */
         showStatus?: boolean;
-        /** Adds a "more" button that opens the track card. */
         /** Opens the row's "⋮" menu; gets the tap's pageY to anchor it. */
         onMore?: (anchorY: number) => void;
     }) => {

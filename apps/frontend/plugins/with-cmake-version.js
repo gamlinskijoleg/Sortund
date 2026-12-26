@@ -6,7 +6,7 @@
 // CMake 3.31.x ships ninja 1.12, which supports long paths.
 //
 // Requires: `sdkmanager "cmake;3.31.6"` and Windows LongPathsEnabled=1.
-// Applied on Windows only — Linux CI runners do not have this problem (or this CMake version).
+// Applied on Windows only: Linux CI runners do not have this problem (or this CMake version).
 const { withAppBuildGradle } = require("expo/config-plugins");
 
 const CMAKE_VERSION = "3.31.6";

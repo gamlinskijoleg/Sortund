@@ -33,7 +33,6 @@ function scanned(over: Partial<MusicTrack> & { assetId: string }): MusicTrack {
         filename: `${over.assetId}.mp3`,
         title: "Title",
         artist: "Artist",
-        color: "c",
         duration: 1000,
         modificationTime: 1,
         ...over,
@@ -59,6 +58,7 @@ describe("schema upgrades", () => {
             isFavourite: false,
         });
         expect(track!.addedAt).toEqual(expect.any(Number));
+        expect(track).not.toHaveProperty("color");
     });
 
     it("drops the English placeholder stored for tracks without an artist", () => {

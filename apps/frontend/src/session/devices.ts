@@ -1,6 +1,6 @@
 /**
  * Device list helpers: what this phone reports about itself to the server, and how a
- * signed-in session is shown in the list. Pure logic, tested in test/session/devices.test.ts.
+ * signed-in session is shown in the list.
  */
 
 export type DeviceType = "phone" | "tablet" | "desktop" | "unknown";

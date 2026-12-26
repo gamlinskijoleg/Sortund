@@ -50,7 +50,7 @@ export function AppButton({
     label: string;
     onPress: () => void;
     icon?: IconName;
-    variant?: "primary" | "secondary" | "ghost" | "danger";
+    variant?: "primary" | "secondary" | "ghost";
     disabled?: boolean;
     loading?: boolean;
     compact?: boolean;
@@ -75,7 +75,7 @@ export function AppButton({
                 styles.button,
                 compact && styles.buttonCompact,
                 { backgroundColor: bg, opacity: disabled ? 0.4 : 1 },
-                (variant === "ghost" || variant === "danger") && {
+                variant === "ghost" && {
                     borderWidth: 1,
                     borderColor: theme.surfaceStrong,
                 },
@@ -886,9 +886,8 @@ function EqBar({ height, color }: { height: SharedValue<number>; color: string }
 }
 
 /**
- * Equaliser marking the track that is playing. Steps at ~22 fps (`equalizer-pattern.ts`) along
- * three smooth coprime waves using `SharedValue` updates only (0 React re-renders), isolated in a
- * hardware layer on Android and paused automatically when hidden or backgrounded.
+ * Equaliser marking the track that is playing. A timer moves the bars in steps (why not every
+ * frame: `equalizer-pattern.ts`); it stops while paused and while the app is in the background.
  */
 export function Equalizer({ paused, color }: { paused?: boolean; color?: string }) {
     const theme = useAppTheme();
