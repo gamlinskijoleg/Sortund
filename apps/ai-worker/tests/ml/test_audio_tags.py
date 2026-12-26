@@ -163,3 +163,10 @@ def test_own_gender_model_is_averaged_with_the_mtg_head(monkeypatch):
     tags = audio_tags.analyse(np.zeros(SAMPLE_RATE))
     assert tags.vocal == "female"
     assert tags.vocal_confidence == pytest.approx(0.7)
+
+
+def test_an_instrumental_verdict_still_carries_the_voice_label_lyrics_may_need(monkeypatch):
+    fake_models(monkeypatch, styles=[1.0, 0.0, 0.0, 0.0], voice=0.2, gender=0.9)
+    tags = audio_tags.analyse(np.zeros(SAMPLE_RATE))
+    assert tags.vocal == "instrumental"
+    assert (tags.sung_vocal, tags.sung_vocal_confidence) == ("male", pytest.approx(0.9))

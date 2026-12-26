@@ -226,12 +226,8 @@ def detect_text_language(text: str) -> tuple[str | None, float]:
     return best.lang, round(float(best.prob), 3)
 
 
-async def get_lyrics(
-    artist: str, title: str, *, has_vocals: bool, alternatives: Sequence[tuple[str, str]] = ()
-) -> LyricsResult:
-    """LRCLIB's lyrics of a vocal track and their language; nothing for an instrumental one."""
-    if not has_vocals:
-        return LyricsResult(None, None, None, 0.0)
+async def get_lyrics(artist: str, title: str, alternatives: Sequence[tuple[str, str]] = ()) -> LyricsResult:
+    """LRCLIB's lyrics of the track and their language; nothing for an instrumental or unknown one."""
     found = await fetch_lyrics_lrclib(artist, title, alternatives)
     if found is None or not found.text:
         return LyricsResult(None, None, None, 0.0)

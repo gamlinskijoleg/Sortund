@@ -197,7 +197,13 @@ async def execute_analysis_pipeline(
     audio = await audio_task
     # The app's own name for the file, in case the catalogue's spelling is not LRCLIB's.
     alternatives = [options.name_hint] if options.name_hint else []
-    lyrics = await get_lyrics(meta.artist, meta.title, has_vocals=audio.has_vocals, alternatives=alternatives)
+    lyrics = await get_lyrics(meta.artist, meta.title, alternatives=alternatives)
+    # Published lyrics prove a voice the voice head missed: growls, whispers, a fragment that falls on a
+    # solo. On the benchmark these were 18 of 428 sung tracks, all left without lyrics and language.
+    has_vocals = audio.has_vocals or bool(lyrics.text)
+    vocal, vocal_confidence = (
+        (audio.sung_vocal, audio.sung_vocal_confidence) if has_vocals else (audio.vocal, audio.vocal_confidence)
+    )
 
     themes = []
     if lyrics.text:
@@ -207,7 +213,7 @@ async def execute_analysis_pipeline(
         themes = ranked(theme_scores, threshold=settings.THEME_THRESHOLD, limit=MAX_THEMES)
     moods = ranked(audio.moods, threshold=MOOD_MIN_CONFIDENCE, limit=3)
 
-    if audio.has_vocals:
+    if has_vocals:
         language = lyrics.language
         language_conf = lyrics.language_confidence if language else None
     else:
@@ -228,7 +234,7 @@ async def execute_analysis_pipeline(
             styles=styles,
             moods=moods,
             instruments=instruments,
-            vocal=LabelScore(label=audio.vocal, confidence=audio.vocal_confidence),
+            vocal=LabelScore(label=vocal, confidence=vocal_confidence),
             language=language_tag,
             themes=themes,
         )
@@ -252,8 +258,8 @@ async def execute_analysis_pipeline(
         mood_confidence=moods[0].confidence if moods else None,
         moods=moods,
         instruments=instruments,
-        vocal=audio.vocal,
-        vocal_confidence=audio.vocal_confidence,
+        vocal=vocal,
+        vocal_confidence=vocal_confidence,
         language=language,
         language_confidence=language_conf,
         lyrics=lyrics.text,

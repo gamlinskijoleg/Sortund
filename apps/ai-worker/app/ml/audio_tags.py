@@ -89,6 +89,9 @@ class AudioTags:
     """"male", "female", "vocal" (gender unsure), "rap" or "instrumental"."""
     vocal_confidence: float
     has_vocals: bool
+    sung_vocal: str
+    """What ``vocal`` would be if the track has a voice, for when published lyrics prove it does."""
+    sung_vocal_confidence: float
     moods: dict[str, float]
     instruments: list[tuple[str, float]]
 
@@ -187,6 +190,17 @@ def _female_probability(output: EffnetOutput, voice: np.ndarray) -> float:
     return (mtg + _Models.gender.female_probability(voiced_embedding(output, voice))) / 2
 
 
+def _sung_vocal(output: EffnetOutput, voice: np.ndarray, genre_scores: dict[str, float]) -> tuple[str, float]:
+    """Rap, the voice gender, or just "vocal" when the gender is unsure; with its certainty."""
+    if genre_scores["hiphop"] >= RAP_THRESHOLD:
+        return "rap", genre_scores["hiphop"]
+    female = _female_probability(output, voice)
+    label, confidence = ("female", female) if female >= 1 - female else ("male", 1 - female)
+    if confidence < GENDER_THRESHOLD:
+        return "vocal", float(voice.mean())
+    return label, confidence
+
+
 def _instruments(probs: dict[str, float]) -> list[tuple[str, float]]:
     found = {_INSTRUMENTS[k]: p for k, p in probs.items() if k in _INSTRUMENTS and p >= settings.INSTRUMENT_THRESHOLD}
     for parent, children in _INSTRUMENT_PARENTS.items():
@@ -208,15 +222,8 @@ def analyse(y: np.ndarray) -> AudioTags:
     voice_patches = voice_per_patch(output)
     voice = float(voice_patches.mean())
     has_vocals = voice >= VOICE_THRESHOLD
-    if not has_vocals:
-        vocal, vocal_confidence = "instrumental", 1 - voice
-    elif genre_scores["hiphop"] >= RAP_THRESHOLD:
-        vocal, vocal_confidence = "rap", genre_scores["hiphop"]
-    else:
-        female = _female_probability(output, voice_patches)
-        vocal, vocal_confidence = ("female", female) if female >= 1 - female else ("male", 1 - female)
-        if vocal_confidence < GENDER_THRESHOLD:
-            vocal, vocal_confidence = "vocal", voice
+    sung_vocal, sung_confidence = _sung_vocal(output, voice_patches, genre_scores)
+    vocal, vocal_confidence = (sung_vocal, sung_confidence) if has_vocals else ("instrumental", 1 - voice)
 
     styles = [
         (effnet.styles[i].partition("---")[2], float(output.styles[i]))
@@ -230,6 +237,8 @@ def analyse(y: np.ndarray) -> AudioTags:
         vocal=vocal,
         vocal_confidence=round(float(vocal_confidence), 3),
         has_vocals=has_vocals,
+        sung_vocal=sung_vocal,
+        sung_vocal_confidence=round(float(sung_confidence), 3),
         moods={mood: heads[mood][positive] for mood, (_, positive) in _MOOD_HEADS.items()},
         instruments=_instruments(heads["instrument"]),
     )

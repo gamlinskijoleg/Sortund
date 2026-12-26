@@ -18,15 +18,6 @@ def test_detect_text_language():
 
 
 @pytest.mark.asyncio
-async def test_no_vocals_skips_everything(mocker):
-    lrclib = mocker.patch("app.services.lyrics.fetch_lyrics_lrclib", new_callable=AsyncMock)
-    result = await get_lyrics("A", "T", has_vocals=False)
-    assert result.text is None
-    assert result.language is None
-    lrclib.assert_not_called()
-
-
-@pytest.mark.asyncio
 async def test_lrclib_lyrics_used_first(mocker):
     mocker.patch(
         "app.services.lyrics.fetch_lyrics_lrclib",
@@ -36,7 +27,7 @@ async def test_lrclib_lyrics_used_first(mocker):
             "[00:01.00] I will always love you\n[00:04.00] and I will never leave you alone tonight",
         ),
     )
-    result = await get_lyrics("A", "T", has_vocals=True)
+    result = await get_lyrics("A", "T")
     assert result.source == "lrclib"
     assert result.language == "en"
     assert result.synced.startswith("[00:01.00]")
@@ -45,7 +36,7 @@ async def test_lrclib_lyrics_used_first(mocker):
 @pytest.mark.asyncio
 async def test_no_lyrics_found_means_no_text_and_no_language(mocker):
     mocker.patch("app.services.lyrics.fetch_lyrics_lrclib", new_callable=AsyncMock, return_value=None)
-    result = await get_lyrics("A", "T", has_vocals=True)
+    result = await get_lyrics("A", "T")
     assert (result.text, result.source, result.language) == (None, None, None)
 
 
@@ -102,7 +93,7 @@ async def test_lrclib_instrumental_has_no_text(mocker):
     mocker.patch(
         "app.services.lyrics.fetch_lyrics_lrclib", new_callable=AsyncMock, return_value=lyrics.LrclibLyrics("")
     )
-    result = await get_lyrics("Artist", "Track", has_vocals=True)
+    result = await get_lyrics("Artist", "Track")
     assert result.text is None
     assert result.source is None
 
@@ -114,7 +105,7 @@ async def test_short_lrclib_text_keeps_the_text_without_a_language(mocker):
         new_callable=AsyncMock,
         return_value=lyrics.LrclibLyrics("La la la"),
     )
-    result = await get_lyrics("Artist", "Short", has_vocals=True)
+    result = await get_lyrics("Artist", "Short")
     assert (result.text, result.source) == ("La la la", "lrclib")
     assert result.language is None
 

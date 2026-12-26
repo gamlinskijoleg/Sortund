@@ -36,7 +36,9 @@ def registry(tmp_path, mocker):
     return reg
 
 
-def tags(*, hiphop: bool, vocal: str = "rap", moods: dict[str, float] | None = None) -> AudioTags:
+def tags(
+    *, hiphop: bool, vocal: str = "rap", moods: dict[str, float] | None = None, sung_vocal: str = "male"
+) -> AudioTags:
     embedding = np.zeros(FEATURE_SIZE, dtype=np.float32)
     embedding[0] = 5.0 if hiphop else -5.0
     return AudioTags(
@@ -46,6 +48,8 @@ def tags(*, hiphop: bool, vocal: str = "rap", moods: dict[str, float] | None = N
         vocal=vocal,
         vocal_confidence=0.9,
         has_vocals=vocal != "instrumental",
+        sung_vocal=vocal if vocal != "instrumental" else sung_vocal,
+        sung_vocal_confidence=0.8,
         moods=moods or {"energetic": 0.8, "calm": 0.1},
         instruments=[("drum machine", 0.7)] if hiphop else [("piano", 0.8)],
     )
@@ -262,6 +266,34 @@ async def test_ukrainian_lyrics_get_themes_too(registry, audio, mocker):
     assert result.language == "uk"
     assert [t.label for t in result.themes] == ["war", "love"]  # at most two, each above the threshold
     assert zero_shot.call_args.args[0] == "Коли настане день\nзакінчиться війна"  # the chorus once
+
+
+@pytest.mark.asyncio
+async def test_published_lyrics_prove_a_voice_the_voice_head_missed(registry, audio, mocker):
+    mocker.patch(
+        "app.services.pipeline.audio_tags.analyse",
+        return_value=tags(hiphop=False, vocal="instrumental", sung_vocal="male"),  # growls read as no voice
+    )
+    mocker.patch(
+        "app.services.pipeline.fetch_and_validate_youtube_metadata",
+        new_callable=AsyncMock,
+        return_value=YTMetadata(title="Raining Blood", artist="Slayer"),
+    )
+    mocker.patch(
+        "app.services.pipeline.get_lyrics",
+        new_callable=AsyncMock,
+        return_value=LyricsResult("Trapped in purgatory, a lifeless object", "lrclib", "en", 0.99),
+    )
+    mocker.patch("app.services.pipeline.zero_shot", return_value={})
+    recognition = Recognition(artist="Slayer", title="Raining Blood", shazam_key="7")
+
+    result = await execute_analysis_pipeline(
+        "t.mp3", "file.mp3", AnalysisOptions(recognition=recognition, skip_recognition=True)
+    )
+
+    assert (result.vocal, result.vocal_confidence) == ("male", 0.8)
+    assert result.language == "en"
+    assert result.lyrics_source == "lrclib"
 
 
 @pytest.mark.asyncio
