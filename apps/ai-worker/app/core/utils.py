@@ -26,6 +26,24 @@ def extract_year_from_filename(filename: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+ARTIST_SEPARATORS = re.compile(r",|&|;|/|\s+(?:feat\.?|ft\.?|x|with)\s+", re.IGNORECASE)
+
+
+def name_key(value: str | None) -> str:
+    """Case- and punctuation-insensitive form of a name, to compare names."""
+    return re.sub(r"[\W_]+", "", (value or "").casefold())
+
+
+def same_artist(wanted: str, found: str) -> bool:
+    """Same artist, or one of the credited artists ("Ado, Vaundy", "A feat. B")."""
+    target = name_key(wanted)
+    if not target:
+        return False
+    if name_key(found) == target:
+        return True
+    return any(name_key(part) == target for part in ARTIST_SEPARATORS.split(found or ""))
+
+
 # Version notes and featured artists in a title: "(Remastered 2009)", "[LP Version]", "feat. X".
 _TITLE_NOTES = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]|\s+(?:feat\.?|ft\.?)\s.*$", re.IGNORECASE)
 

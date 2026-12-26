@@ -63,6 +63,7 @@ def audio(mocker):
         "app.services.pipeline.compute_dsp", return_value=DspSummary(bpm=95.0, key="A minor", key_confidence=0.4)
     )
     mocker.patch("app.services.pipeline.fetch_year_by_isrc", new_callable=AsyncMock, return_value=None)
+    mocker.patch("app.services.pipeline.fetch_earliest_year", new_callable=AsyncMock, return_value=None)
     return mocker.patch("app.services.pipeline.fetch_release", new_callable=AsyncMock, return_value=None)
 
 
@@ -80,6 +81,17 @@ async def test_recognised_track_gets_the_earlier_catalogue_year(audio, mocker, d
     assert (details.year, details.year_source) == expected
     assert details.genre == "pop"
     audio.assert_not_called()  # genre and year are known: no search by name
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("itunes_year", "expected"), [(1966, (1966, "iTunes")), (2010, (2008, "Shazam (Apple Music)"))]
+)
+async def test_itunes_finds_the_original_release_of_a_reissue(audio, mocker, itunes_year, expected):
+    itunes = mocker.patch("app.services.pipeline.fetch_earliest_year", new_callable=AsyncMock, return_value=itunes_year)
+    details = await catalogue_details(meta("Frank Sinatra", "Strangers in the Night", genre="jazz", year=2008), "x.mp3")
+    assert (details.year, details.year_source) == expected
+    assert itunes.await_args.args == ("Frank Sinatra", "Strangers in the Night")
 
 
 @pytest.mark.asyncio

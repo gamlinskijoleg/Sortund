@@ -12,7 +12,8 @@
   dev half, report on the test half. Anything trained on benchmark labels (`scripts/train_gender_model.py`)
   uses the dev half only, or the test half stops being a fair check.
 - LRCLIB (HTTP 429) and Deezer (error code 4) rate-limit, and a batch analysis hits the limits: wait
-  them out instead of treating the answer as "not found".
+  them out instead of treating the answer as "not found". The iTunes search allows about 20 requests a
+  minute (HTTP 403 past that); its year only corrects Apple's and Deezer's, so a refused search is skipped.
 - Results are cached per (fingerprint, model version): a format change leaves old cache rows without the
   new fields.
 - Not in git: `data/` (GTZAN, the labelled library) and `app/ml/model/` (ONNX models; on the server

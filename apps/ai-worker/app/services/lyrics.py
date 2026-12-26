@@ -17,7 +17,7 @@ import aiohttp
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 
 from app.core.settings import settings
-from app.core.utils import is_known_artist, plain_title
+from app.core.utils import ARTIST_SEPARATORS, is_known_artist, name_key, plain_title, same_artist
 
 logger = logging.getLogger("sortund-ai-pipeline")
 
@@ -68,24 +68,6 @@ def distinct_lines(text: str) -> str:
     return "\n".join(lines)
 
 
-def _norm(value: str) -> str:
-    """Case- and punctuation-insensitive form used to compare artist names."""
-    return re.sub(r"[\W_]+", "", (value or "").casefold())
-
-
-_ARTIST_SEPARATORS = re.compile(r",|&|;|/|\s+(?:feat\.?|ft\.?|x|with)\s+", re.IGNORECASE)
-
-
-def _same_artist(wanted: str, found: str) -> bool:
-    """Same artist, or one of the credited artists ("Ado, Vaundy", "A feat. B")."""
-    target = _norm(wanted)
-    if not target:
-        return False
-    if _norm(found) == target:
-        return True
-    return any(_norm(part) == target for part in _ARTIST_SEPARATORS.split(found or ""))
-
-
 def _item_lyrics(item: dict) -> LrclibLyrics | None:
     if item.get("instrumental"):
         return LrclibLyrics("")
@@ -111,7 +93,7 @@ def _script_class(text: str) -> str:
 
 def _same_title(wanted: str, found: str) -> bool:
     """Matches titles in the same script by substring or word overlap; allows cross-script aliases."""
-    w_norm, f_norm = _norm(wanted), _norm(found)
+    w_norm, f_norm = name_key(wanted), name_key(found)
     if not w_norm or not f_norm:
         return False
     if w_norm in f_norm or f_norm in w_norm:
@@ -137,7 +119,7 @@ def pick_lrclib(
     """
     instrumental = None
     for item in results or []:
-        if require_artist and not _same_artist(artist, item.get("artistName") or ""):
+        if require_artist and not same_artist(artist, item.get("artistName") or ""):
             continue
         if require_artist and title and not _same_title(title, item.get("trackName") or ""):
             continue
@@ -159,7 +141,7 @@ def search_names(artist: str, title: str, alternatives: Sequence[tuple[str, str]
     for name_artist, name_title in [(artist, title), *alternatives]:
         if not is_known_artist(name_artist) or not name_title:
             continue
-        main_artist = _ARTIST_SEPARATORS.split(name_artist)[0].strip() or name_artist
+        main_artist = ARTIST_SEPARATORS.split(name_artist)[0].strip() or name_artist
         for pair in ((name_artist, name_title), (main_artist, plain_title(name_title))):
             if pair not in names:
                 names.append(pair)
