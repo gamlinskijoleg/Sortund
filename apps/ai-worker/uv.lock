@@ -42,7 +42,7 @@ dev = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.9" },
     { name = "av", specifier = ">=18.1.1" },
-    { name = "fastapi", specifier = ">=0.168.3" },
+    { name = "fastapi", specifier = ">=0.168.4" },
     { name = "huggingface-hub" },
     { name = "langdetect", specifier = ">=1.0.9" },
     { name = "librosa", specifier = ">=0.10.0" },
@@ -56,7 +56,7 @@ requires-dist = [
     { name = "soundfile" },
     { name = "tokenizers", specifier = ">=0.23.3" },
     { name = "uvicorn", specifier = ">=0.58.0" },
-    { name = "ytmusicapi", specifier = ">=1.12.4" },
+    { name = "ytmusicapi", specifier = ">=1.12.5" },
 ]
 
 [package.metadata.requires-dev]
@@ -341,7 +341,7 @@ wheels = [
 
 [[package]]
 name = "fastapi"
-version = "0.168.3"
+version = "0.168.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
@@ -352,9 +352,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "typing-inspection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/10/90/26e35edac22d795c259f9c54dc97c28a08b53ec03c35225bfc5426974341/fastapi-0.168.3.tar.gz", hash = "sha256:cf94ae7ed632d1aefcd67c57367eef87550e553be913298775648f731fcc6c02", size = 569014, upload-time = "2026-12-17T21:44:07.009Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/22/6c/d99381b3fdd5762e1bde4242d4a1e104be4c5914f0f1d2acd841febc50ab/fastapi-0.168.4.tar.gz", hash = "sha256:20f79c987662b83fffef28c71b4893335f5019638e05ab99d9da7c836bed107a", size = 569264, upload-time = "2026-12-21T14:34:56.817Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5e/96/f77bb3a0a3fdaa6877bbe4cebf2b9792e495a267c3ded1483fe73f296b58/fastapi-0.168.3-py3-none-any.whl", hash = "sha256:8e53f25ff06f116f30b2478938bce798b8456b2c0ae0d3ef91939ae423226fcb", size = 165471, upload-time = "2026-12-17T21:44:05.508Z" },
+    { url = "https://files.pythonhosted.org/packages/39/36/29dcafbb49f78f9aa9b421c2f3594de4490cff8e69edeb464cdf4ce4b2ae/fastapi-0.168.4-py3-none-any.whl", hash = "sha256:93a769d406576581ac037d6f4b6a16f065b6a010f4749175a11a20506cafaf66", size = 165487, upload-time = "2026-12-21T14:34:55.367Z" },
 ]
 
 [[package]]
@@ -1367,12 +1367,12 @@ wheels = [
 
 [[package]]
 name = "ytmusicapi"
-version = "1.12.4"
+version = "1.12.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1a/32/f43664949ae6f56dc8cae7a66724fbc49eae192488c6acf78f9a673d351f/ytmusicapi-1.12.4.tar.gz", hash = "sha256:bb9e827aba9f9dac956583c9c9bb6de738a810721d449ab9fd4bb58457fd6d59", size = 683463, upload-time = "2026-11-17T14:55:22.618Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/47/44/9a028621df690790fe9e9dc511bfa7501439367232e6cac08d0cf5a9fcfa/ytmusicapi-1.12.5.tar.gz", hash = "sha256:b31c4b485d47915ef478e46f158dff057f28ca317861b835520e4028ccaad158", size = 687023, upload-time = "2026-12-23T16:29:59.067Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ac/36/dcd31faf354db266171a869ddc0026d568c801312f5fea790ebfb2e9bf68/ytmusicapi-1.12.4-py3-none-any.whl", hash = "sha256:6f2dd849f76850c8053cd40ecd7ae26e1195c0874463784a5203158a1ac453b0", size = 111615, upload-time = "2026-11-17T14:55:20.883Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/e6/8a3cd8d47cd0825fc7232c4339b9251285051b0b89656a6db8d16b15fc0a/ytmusicapi-1.12.5-py3-none-any.whl", hash = "sha256:3a73c98667ebbf57dd3d00f3026c531e27cc4b753bf7faf7c7e69236180b60e1", size = 112612, upload-time = "2026-12-23T16:29:57.902Z" },
 ]
