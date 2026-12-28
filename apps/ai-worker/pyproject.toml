@@ -18,7 +18,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "langdetect>=1.0.9",
     "aiohttp>=3.9",
-    "tokenizers>=0.23.3",
+    "tokenizers>=1.0.1",
     "av>=18.1.1",
     "scikit-learn>=1.9.1",
 ]
