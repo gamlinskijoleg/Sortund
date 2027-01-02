@@ -125,7 +125,6 @@
             "./plugins/with-release-signing",
             "./plugins/with-dev-variant",
             "./plugins/with-media-control-strings",
-            "./plugins/with-media-control-icons",
             "./plugins/with-locale-filters"
         ],
         "experiments": {
