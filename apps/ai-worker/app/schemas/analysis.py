@@ -72,7 +72,8 @@ class AnalyzeResult(BaseModel):
     lyrics_source: str | None = None
     # LRC with line timestamps when the published lyrics are time-synced (LRCLIB).
     synced_lyrics: str | None = None
-    themes: list[LabelScore] = Field(default_factory=list)
+    # None: the lyrics' themes were not asked for yet (skip_themes), /v1/themes finds them.
+    themes: list[LabelScore] | None = Field(default_factory=list)
     bpm: float | None = None
     key: str | None = None
     key_confidence: float | None = None
@@ -119,8 +120,17 @@ class AnalyzeForm(BaseModel):
     fingerprint: str | None = None
     recognition: str | None = Field(default=None, description="Recognition JSON from /v1/fingerprint")
     skip_recognition: bool = False
+    skip_themes: bool = Field(default=False, description="Leave the slow theme step to /v1/themes")
     artist_hint: str | None = Field(default=None, description="The app's cleaned artist")
     title_hint: str | None = Field(default=None, description="The app's cleaned title")
+
+
+class ThemesRequest(BaseModel):
+    lyrics: str
+
+
+class ThemesResult(BaseModel):
+    themes: list[LabelScore]
 
 
 class ModelExport(BaseModel):

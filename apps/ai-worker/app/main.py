@@ -27,6 +27,8 @@ from app.schemas.analysis import (
     ModelInfo,
     ModelStored,
     Recognition,
+    ThemesRequest,
+    ThemesResult,
     TrainRequest,
     TrainResponse,
     UploadModelRequest,
@@ -37,6 +39,7 @@ from app.services.pipeline import (
     AnalysisOptions,
     GenreModelMissingError,
     execute_analysis_pipeline,
+    find_themes,
     fingerprint_track,
 )
 from app.services.shazam import close_shazam
@@ -140,6 +143,7 @@ async def analyze_track(form: Annotated[AnalyzeForm, Form()]) -> AnalyzeResult:
                     model_version=form.model_version,
                     recognition=parsed_recognition,
                     skip_recognition=form.skip_recognition or parsed_recognition is not None,
+                    skip_themes=form.skip_themes,
                     fingerprint=form.fingerprint,
                     name_hint=(form.artist_hint or "", form.title_hint) if form.title_hint else None,
                 ),
@@ -156,6 +160,12 @@ async def analyze_track(form: Annotated[AnalyzeForm, Form()]) -> AnalyzeResult:
         except Exception as e:
             logger.exception("Analysis of %s failed", filename)
             raise HTTPException(status_code=500, detail="An internal error occurred during track analysis.") from e
+
+
+@app.post("/v1/themes", dependencies=Authorized)
+async def lyrics_themes(request: ThemesRequest) -> ThemesResult:
+    """Themes of the lyrics, for an analysis made with ``skip_themes``."""
+    return ThemesResult(themes=await find_themes(request.lyrics))
 
 
 @app.post("/v1/lookup-names", dependencies=Authorized)

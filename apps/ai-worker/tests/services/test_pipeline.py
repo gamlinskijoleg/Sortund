@@ -281,6 +281,28 @@ async def test_ukrainian_lyrics_get_themes_too(registry, audio, mocker):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("lyrics", "themes"), [("All you need is love", None), (None, [])])
+async def test_skipped_themes_are_none_only_when_there_are_lyrics_to_read(registry, audio, mocker, lyrics, themes):
+    mocker.patch(
+        "app.services.pipeline.get_base_metadata", new_callable=AsyncMock, return_value=meta("The Beatles", "Love")
+    )
+    mocker.patch(
+        "app.services.pipeline.get_lyrics",
+        new_callable=AsyncMock,
+        return_value=LyricsResult(lyrics, "lrclib" if lyrics else None, "en" if lyrics else None, 0.9),
+    )
+    zero_shot = mocker.patch("app.services.pipeline.zero_shot")
+
+    result = await execute_analysis_pipeline(
+        "t.mp3", "file.mp3", AnalysisOptions(skip_recognition=True, skip_themes=True)
+    )
+
+    assert result.themes == themes
+    assert "theme" not in {tag.category for tag in result.tags}
+    zero_shot.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_published_lyrics_prove_a_voice_the_voice_head_missed(registry, audio, mocker):
     mocker.patch(
         "app.services.pipeline.audio_tags.analyse",

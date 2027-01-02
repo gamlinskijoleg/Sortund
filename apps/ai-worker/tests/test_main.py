@@ -92,6 +92,26 @@ def test_analyze_track_reuses_recognition(client, sample_audio_content, mocker):
     assert options.skip_recognition is True
 
 
+def test_analyze_track_leaves_the_themes_out_when_asked(client, sample_audio_content, mocker):
+    pipeline = mocker.patch(
+        "app.main.execute_analysis_pipeline", new_callable=AsyncMock, return_value=_result(themes=None)
+    )
+    response = client.post(
+        "/v1/analyze-track",
+        files={"file": ("a.mp3", sample_audio_content, "audio/mpeg")},
+        data={"skip_themes": "true"},
+    )
+    assert response.json()["themes"] is None
+    assert pipeline.call_args.args[2].skip_themes is True
+
+
+def test_themes_of_lyrics(client, mocker):
+    mocker.patch("app.services.pipeline.zero_shot", return_value={"love": 0.9, "war": 0.1})
+    response = client.post("/v1/themes", json={"lyrics": "All you need is love"})
+    assert response.status_code == 200
+    assert response.json() == {"themes": [{"label": "love", "confidence": 0.9}]}
+
+
 def test_analyze_track_missing_genre_model(client, sample_audio_content, mocker):
     mocker.patch("app.main.execute_analysis_pipeline", new_callable=AsyncMock, side_effect=GenreModelMissingError("v9"))
     tmp_dir = Path(tempfile.gettempdir())

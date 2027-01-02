@@ -56,6 +56,8 @@ class AnalysisOptions:
     # Recognition from an earlier /v1/fingerprint call, so Shazam is not asked twice.
     recognition: Recognition | None = None
     skip_recognition: bool = False
+    # Leaves `themes` None when there are lyrics: the caller asks for them separately.
+    skip_themes: bool = False
     fingerprint: str | None = None
     # The app's cleaned (artist, title) for tracks Shazam does not know.
     name_hint: tuple[str, str] | None = None
@@ -182,6 +184,12 @@ async def fingerprint_track(temp_file_path: str, original_filename: str) -> Fing
     return FingerprintResult(fingerprint=fingerprint_for(recognition, y), recognition=recognition)
 
 
+async def find_themes(lyrics: str) -> list[LabelScore]:
+    """What the song is about. The model reads the lyrics once per theme, the slowest step of an analysis."""
+    scores = await asyncio.to_thread(zero_shot, distinct_lines(lyrics), THEME_HYPOTHESES, "This song is about {}.")
+    return ranked(scores, threshold=settings.THEME_THRESHOLD, limit=MAX_THEMES)
+
+
 async def execute_analysis_pipeline(
     temp_file_path: str, original_filename: str, options: AnalysisOptions | None = None
 ) -> AnalyzeResult:
@@ -213,12 +221,9 @@ async def execute_analysis_pipeline(
         (audio.sung_vocal, audio.sung_vocal_confidence) if has_vocals else (audio.vocal, audio.vocal_confidence)
     )
 
-    themes = []
+    themes: list[LabelScore] | None = []
     if lyrics.text:
-        theme_scores = await asyncio.to_thread(
-            zero_shot, distinct_lines(lyrics.text), THEME_HYPOTHESES, "This song is about {}."
-        )
-        themes = ranked(theme_scores, threshold=settings.THEME_THRESHOLD, limit=MAX_THEMES)
+        themes = None if options.skip_themes else await find_themes(lyrics.text)
     moods = ranked(audio.moods, threshold=MOOD_MIN_CONFIDENCE, limit=3)
 
     if not has_vocals:
@@ -250,7 +255,7 @@ async def execute_analysis_pipeline(
             instruments=instruments,
             vocal=LabelScore(label=vocal, confidence=vocal_confidence),
             language=language_tag,
-            themes=themes,
+            themes=themes or [],
         )
     )
 
