@@ -1,8 +1,10 @@
 import * as SecureStore from "expo-secure-store";
+import { fetch as streamingFetch } from "expo/fetch";
 import { File, UploadType } from "expo-file-system";
 import { z } from "zod";
 
 import { isRecord } from "../utils/guards";
+import { createSseParser, type ServerEvent } from "../utils/sse";
 import { deviceHeaders } from "./device";
 
 const ACCESS_KEY = "sortund.accessToken";
@@ -12,6 +14,8 @@ const REFRESH_KEY = "sortund.refreshToken";
 const REQUEST_TIMEOUT_MS = 30_000;
 /** Fragments are up to 12 MB; this leaves room for a slow mobile uplink. */
 const UPLOAD_TIMEOUT_MS = 5 * 60_000;
+/** The server pings every 25 s: an event stream silent for longer has lost its connection. */
+const STREAM_SILENCE_MS = 60_000;
 
 export class ApiError extends Error {
     constructor(
@@ -253,6 +257,57 @@ export async function api<S extends z.ZodType>(
         return request(path, { method, headers, body: payload }, timeoutMs);
     });
     return parseResponse(path, schema, res);
+}
+
+/**
+ * Listens to a server-sent event stream until the server ends it, the connection is lost or `signal`
+ * aborts. `onOpen` runs once the server has subscribed this client, so nothing that changes after it
+ * is missed. Rejects when the stream cannot be opened or a callback fails.
+ */
+export async function listenToEvents(
+    path: string,
+    signal: AbortSignal,
+    { onOpen, onEvent }: { onOpen: () => Promise<void>; onEvent: (event: ServerEvent) => void }
+): Promise<void> {
+    const connection = new AbortController();
+    const disconnect = () => connection.abort();
+    signal.addEventListener("abort", disconnect);
+    let silence = setTimeout(disconnect, STREAM_SILENCE_MS);
+    try {
+        const opened = await withAuthRetry(true, async (token) => {
+            const headers: Record<string, string> = { Accept: "text/event-stream" };
+            if (token) headers.Authorization = `Bearer ${token}`;
+            try {
+                const response = await streamingFetch(`${apiBaseUrl()}${path}`, {
+                    headers,
+                    signal: connection.signal,
+                });
+                const body = isOk(response.status) ? null : parseBody(await response.text());
+                return { status: response.status, body, stream: response.body };
+            } catch (error) {
+                throw new NetworkError(String(error));
+            }
+        });
+        if (!isOk(opened.status) || !opened.stream) throw toApiError(opened);
+        await onOpen();
+
+        const reader = opened.stream.getReader();
+        const decoder = new TextDecoder();
+        const parse = createSseParser();
+        for (;;) {
+            // A lost connection ends the stream like the server's own end: the caller opens a new one.
+            const chunk = await reader.read().catch(() => null);
+            if (!chunk || chunk.done) return;
+            clearTimeout(silence);
+            silence = setTimeout(disconnect, STREAM_SILENCE_MS);
+            for (const event of parse(decoder.decode(chunk.value, { stream: true })))
+                onEvent(event);
+        }
+    } finally {
+        clearTimeout(silence);
+        signal.removeEventListener("abort", disconnect);
+        disconnect();
+    }
 }
 
 /** Multipart upload of a local file with extra form fields (used for analysis fragments). */

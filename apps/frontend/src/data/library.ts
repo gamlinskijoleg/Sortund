@@ -127,7 +127,13 @@ const cleanTitle = (title: string | undefined) => (title ? cleanServiceTitle(tit
 export function applyAnalysisResult(
     track: MusicTrack,
     result: AnalysisResult,
-    meta: { fingerprint: string | null; modelVersion: string | null; artwork?: string | null }
+    meta: {
+        fingerprint: string | null;
+        modelVersion: string | null;
+        artwork?: string | null;
+        /** The server still works out the themes: the track stays "processing" until they arrive. */
+        partial?: boolean;
+    }
 ) {
     const edited = new Set(track.userEdited ?? []);
     const keep = <T>(field: EditableField, current: T, next: T | null | undefined): T =>
@@ -164,7 +170,7 @@ export function applyAnalysisResult(
         syncedLyrics: result.synced_lyrics ?? undefined,
         tagDetails,
         isAnalyzed: true,
-        analysisStatus: "done",
+        analysisStatus: meta.partial ? "processing" : "done",
         analysisError: undefined,
     });
 }

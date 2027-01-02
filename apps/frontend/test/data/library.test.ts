@@ -77,6 +77,22 @@ describe("applyAnalysisResult", () => {
         expect(getTrack("1")).toMatchObject({ artist: "Queen", title: "Song", genre: "rock" });
     });
 
+    it("keeps a partial result in progress until the themes arrive", async () => {
+        const track = await addTrack();
+        const meta = { fingerprint: "fp", modelVersion: "v1" };
+
+        applyAnalysisResult(track, result({ themes: [] }), { ...meta, partial: true });
+        expect(getTrack("1")).toMatchObject({
+            title: "Recognised",
+            isAnalyzed: true,
+            analysisStatus: "processing",
+        });
+
+        const themes = [{ label: "love", confidence: 0.9 }];
+        applyAnalysisResult(getTrack("1")!, result({ themes }), meta);
+        expect(getTrack("1")).toMatchObject({ themes: ["love"], analysisStatus: "done" });
+    });
+
     it("leaves the artist empty when neither the file nor the service knows it", async () => {
         const track = await addTrack({ artist: "" });
 

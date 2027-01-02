@@ -12,8 +12,8 @@ import { artworkDirectory } from "@/utils/file-utils";
 import { log } from "@/utils/logger";
 import { createPoller, type PollOutcome } from "@/utils/poller";
 
-const POLL_INTERVAL_MS = 3000;
-const POLL_MAX_BACKOFF_MS = 60_000;
+const RECONNECT_DELAY_MS = 1000;
+const RECONNECT_MAX_BACKOFF_MS = 60_000;
 const UPLOAD_CONCURRENCY = 2;
 /** The server answers at most 200 job ids per request. */
 const JOBS_PER_REQUEST = 100;
@@ -105,6 +105,9 @@ async function uploadOne(track: MusicTrack, force: boolean): Promise<UploadOutco
             analysisJobId: job.id,
             analysisError: undefined,
         });
+        followJobs();
+        const early = earlyJobs.get(track.assetId);
+        if (early?.id === job.id) void receiveJob(early);
         return "ok";
     } catch (error) {
         const stop = stopReasonOf(error);
@@ -118,6 +121,7 @@ async function uploadOne(track: MusicTrack, force: boolean): Promise<UploadOutco
         });
         return "failed";
     } finally {
+        earlyJobs.delete(track.assetId);
         fragment?.cleanup();
     }
 }
@@ -133,7 +137,7 @@ export async function analyzeTracks(tracks: MusicTrack[], options: { force?: boo
     if (batch.length === 0) return;
     useAnalysisStore.setState({ stopReason: null });
     for (const t of batch) awaitingUpload.add(t.assetId);
-    // Also forgets the previous job, so polling cannot apply its old result meanwhile.
+    // Also forgets the previous job, so its old result cannot be applied meanwhile.
     resetAnalysisStatus(ids(batch), "queued");
     reloadTracks(batch);
 
@@ -160,7 +164,7 @@ export async function analyzeTracks(tracks: MusicTrack[], options: { force?: boo
     reloadTracks(notSent);
     if (stop.by !== "signedOut") useAnalysisStore.setState({ stopReason: stop.by });
     void useAnalysisStore.getState().refreshUsage();
-    startPolling();
+    closeStreamWhenIdle();
 }
 
 /** Retries failed tracks: server-side retry when the fragment is still stored, re-upload otherwise. */
@@ -181,7 +185,7 @@ export async function retryFailed(tracks: MusicTrack[]) {
                 // Uploading the fragments again would fail the same way.
                 useAnalysisStore.setState({ stopReason: stop });
                 reloadTracks(tracks);
-                startPolling();
+                followJobs();
                 return;
             }
             // 410: the server no longer stores the fragment; 404/400: the job is gone or not failed.
@@ -190,7 +194,7 @@ export async function retryFailed(tracks: MusicTrack[]) {
     }
     reloadTracks(tracks);
     if (reupload.length) await analyzeTracks(reupload);
-    else startPolling();
+    else followJobs();
 }
 
 async function downloadArtwork(url: string, assetId: string): Promise<string | null> {
@@ -216,12 +220,18 @@ function markJobFailed(assetId: string, detail: unknown) {
     updateTrack(assetId, { analysisStatus: "failed", analysisError: t("ai.error.server") });
 }
 
+/** Jobs whose first stage is already applied: the next event only brings the themes. */
+const appliedInPart = new Set<string>();
+
 async function handleJob(job: Job) {
     const track = getTrack(job.trackId);
     if (!track || track.analysisJobId !== job.id) return;
 
-    if (job.status === "done" && job.result) {
-        const url = job.result.artwork;
+    if (job.result && (job.status === "done" || job.status === "processing")) {
+        const partial = job.status === "processing";
+        const repeated = appliedInPart.has(job.id);
+        if (partial && repeated) return;
+        const url = repeated ? null : job.result.artwork;
         const artwork = url?.startsWith("http") ? await downloadArtwork(url, track.assetId) : null;
         // The user may have edited the track or started another analysis during the download.
         const current = getTrack(job.trackId);
@@ -230,7 +240,10 @@ async function handleJob(job: Job) {
             fingerprint: job.fingerprint,
             modelVersion: job.modelVersion,
             artwork,
+            partial,
         });
+        if (partial) appliedInPart.add(job.id);
+        else appliedInPart.delete(job.id);
     } else if (job.status === "failed" || job.status === "done") {
         markJobFailed(track.assetId, job.error ?? "finished without a result");
     } else if (job.status !== track.analysisStatus) {
@@ -238,63 +251,113 @@ async function handleJob(job: Job) {
     }
 }
 
+/** Jobs that changed before the answer to their upload arrived, by track. */
+const earlyJobs = new Map<string, Job>();
+
+/** Jobs are applied one at a time, so an older state never overwrites a newer one. */
+let applying: Promise<void> = Promise.resolve();
+
+function receiveJob(job: Job): Promise<void> {
+    if (awaitingUpload.has(job.trackId) && getTrack(job.trackId)?.analysisJobId !== job.id) {
+        earlyJobs.set(job.trackId, job);
+        return applying;
+    }
+    applying = applying
+        .then(() => handleJob(job))
+        // e.g. a cached result in an old format: this track fails, the others go on.
+        .catch((error: unknown) => markJobFailed(job.trackId, error))
+        .then(() => {
+            refreshTracks([job.trackId]);
+            closeStreamWhenIdle();
+        })
+        // A rejected chain would skip every later job.
+        .catch((error: unknown) => log.error(`Job ${job.id} was not applied`, error));
+    return applying;
+}
+
 const hasJob = (t: MusicTrack): t is MusicTrack & { analysisJobId: string } => !!t.analysisJobId;
 
-/** One poll: applies finished jobs; "done" once nothing is pending (or the session ended). */
-async function pollJobs(): Promise<PollOutcome> {
-    if (!hasSession()) return "done";
-    const pending = getTracksByStatus(["queued", "processing"]);
-    // Queued, but neither uploaded nor being uploaded: the app was closed during a batch.
-    const interrupted = pending.filter((t) => !t.analysisJobId && !awaitingUpload.has(t.assetId));
-    restorePreviousStatus(interrupted);
-    reloadTracks(interrupted);
-    const withJob = pending.filter(hasJob);
-    if (withJob.length === 0) {
-        void useAnalysisStore.getState().refreshUsage();
-        return "done";
-    }
+const pendingTracks = () => getTracksByStatus(["queued", "processing"]);
 
+/** Applies what changed while no stream was open. */
+async function catchUp() {
+    const withJob = pendingTracks().filter(hasJob);
     for (let i = 0; i < withJob.length; i += JOBS_PER_REQUEST) {
         const chunk = withJob.slice(i, i + JOBS_PER_REQUEST);
         const jobs = await analysisApi.jobs(chunk.map((t) => t.analysisJobId));
-        for (const job of jobs) {
-            try {
-                await handleJob(job);
-            } catch (error) {
-                // e.g. a cached result in an old format: this track fails, the others go on.
-                markJobFailed(job.trackId, error);
-            }
-        }
         // Jobs the server does not return do not exist for this account (e.g. they were sent
         // while another account was signed in): the tracks can be analysed again.
         const known = new Set(jobs.map((j) => j.id));
-        restorePreviousStatus(chunk.filter((t) => !known.has(t.analysisJobId)));
-        reloadTracks(chunk);
+        const unknown = chunk.filter((t) => !known.has(t.analysisJobId));
+        restorePreviousStatus(unknown);
+        reloadTracks(unknown);
+        // Jobs still in the queue have nothing to apply.
+        await Promise.all(jobs.filter((j) => j.status !== "queued").map(receiveJob));
     }
-    return hasSession() ? "continue" : "done";
+    closeStreamWhenIdle();
 }
 
-/** Polls job statuses; errors back off up to 60 s, nothing runs in the background. */
-const jobPoller = createPoller({
-    intervalMs: POLL_INTERVAL_MS,
-    maxBackoffMs: POLL_MAX_BACKOFF_MS,
-    firstDelayMs: 500,
+let closeStream: (() => void) | null = null;
+
+/** The stream is open only while the server works for this phone. */
+function closeStreamWhenIdle() {
+    if (awaitingUpload.size === 0 && !pendingTracks().some(hasJob)) closeStream?.();
+}
+
+/** Receives job changes from the server until nothing is pending ("done") or the stream ends. */
+async function followPendingJobs(signal: AbortSignal): Promise<PollOutcome> {
+    if (!hasSession()) return "done";
+    // Queued, but neither uploaded nor being uploaded: the app was closed during a batch.
+    const interrupted = pendingTracks().filter(
+        (t) => !t.analysisJobId && !awaitingUpload.has(t.assetId)
+    );
+    restorePreviousStatus(interrupted);
+    reloadTracks(interrupted);
+
+    if (pendingTracks().some(hasJob)) {
+        const stream = new AbortController();
+        closeStream = () => stream.abort();
+        signal.addEventListener("abort", closeStream);
+        try {
+            await analysisApi.jobEvents(stream.signal, {
+                onOpen: catchUp,
+                onJob: (job) => void receiveJob(job),
+            });
+        } catch (error) {
+            // Closed on purpose while it was still opening.
+            if (!stream.signal.aborted) throw error;
+        } finally {
+            closeStream = null;
+        }
+        await applying;
+        if (!hasSession()) return "done";
+        if (pendingTracks().some(hasJob)) return "continue";
+    }
+    void useAnalysisStore.getState().refreshUsage();
+    return "done";
+}
+
+/** Keeps the event stream open while jobs are pending; errors back off up to 60 s. */
+const jobFollower = createPoller({
+    intervalMs: RECONNECT_DELAY_MS,
+    maxBackoffMs: RECONNECT_MAX_BACKOFF_MS,
+    firstDelayMs: 0,
     resumeDelayMs: 500,
-    tick: pollJobs,
-    onError: (error) => log.warn("Polling failed", error),
+    tick: followPendingJobs,
+    onError: (error) => log.warn("Job event stream failed", error),
 });
 
-/** Starts polling until nothing is pending or the session ends; safe to call repeatedly. */
-export function startPolling() {
-    if (hasSession()) jobPoller.start();
+/** Follows the pending jobs until they finish or the session ends; safe to call repeatedly. */
+export function followJobs() {
+    if (hasSession()) jobFollower.start();
 }
 
-export function stopPolling() {
-    jobPoller.stop();
+export function stopFollowingJobs() {
+    jobFollower.stop();
 }
 
-/** Checks the jobs right away (e.g. a push said they are finished). */
-export function pollNow() {
-    startPolling();
-    jobPoller.poke();
+/** Reconnects right away instead of waiting for the next attempt (e.g. a push said jobs are finished). */
+export function followJobsNow() {
+    followJobs();
+    jobFollower.poke();
 }

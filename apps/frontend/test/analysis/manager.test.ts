@@ -35,6 +35,7 @@ jest.mock("../../src/api/endpoints", () => ({
     analysisApi: {
         enqueue: jest.fn(),
         jobs: jest.fn(() => Promise.resolve([])),
+        jobEvents: jest.fn(),
         retry: jest.fn(),
         usage: jest.fn(() => Promise.resolve({ used: 0, limit: 10 })),
         model: jest.fn(() => Promise.resolve({ version: "v1" })),
@@ -101,13 +102,13 @@ const client = jest.requireMock<{
     __state: { session: boolean };
 }>("../../src/api/client");
 const { analysisApi } = jest.requireMock<{
-    analysisApi: { enqueue: jest.Mock; jobs: jest.Mock; retry: jest.Mock };
+    analysisApi: { enqueue: jest.Mock; jobs: jest.Mock; jobEvents: jest.Mock; retry: jest.Mock };
 }>("../../src/api/endpoints");
 const { createFragment } = jest.requireMock<{
     createFragment: jest.Mock;
 }>("../../src/analysis/fragment-io");
 const { applyAnalysisResult } = jest.requireMock<{
-    applyAnalysisResult: jest.Mock<void, [MusicTrack, ...unknown[]]>;
+    applyAnalysisResult: jest.Mock<void, [MusicTrack, unknown, { partial?: boolean }]>;
 }>("../../src/data/library");
 const { File } = jest.requireMock<{ File: { downloadFileAsync: jest.Mock } }>("expo-file-system");
 const { translate } = jest.requireActual<typeof import("../../src/i18n")>("../../src/i18n");
@@ -148,9 +149,27 @@ function deferred<T>() {
     return { promise, resolve };
 }
 
+/** The open event stream: `send` delivers a job the way the server announces it. */
+let stream: { send: (job: unknown) => void; signal: AbortSignal };
+
 beforeEach(() => {
     jest.useFakeTimers();
     mockTracks.clear();
+    analysisApi.jobEvents
+        .mockReset()
+        .mockImplementation(
+            async (
+                signal: AbortSignal,
+                on: { onOpen: () => Promise<void>; onJob: (job: unknown) => void }
+            ) => {
+                stream = { send: on.onJob, signal };
+                const closed = new Promise<void>((resolve) => {
+                    signal.addEventListener("abort", () => resolve());
+                });
+                await on.onOpen();
+                await closed;
+            }
+        );
     client.__state.session = true;
     analysisApi.enqueue.mockReset();
     analysisApi.jobs.mockReset().mockResolvedValue([]);
@@ -161,7 +180,7 @@ beforeEach(() => {
     manager.useAnalysisStore.setState({ stopReason: null });
 });
 afterEach(() => {
-    manager.stopPolling();
+    manager.stopFollowingJobs();
     jest.clearAllTimers();
     jest.useRealTimers();
 });
@@ -248,7 +267,7 @@ describe("analyzeTracks", () => {
         expect(analysisApi.enqueue).toHaveBeenCalledTimes(2);
     });
 
-    it("forgets the previous job, so polling cannot apply it while the new upload runs", async () => {
+    it("forgets the previous job, so its result is not applied while the new upload runs", async () => {
         track("old", { analysisStatus: "queued", analysisJobId: "j-other" });
         const a = track("a", { analysisStatus: "failed", analysisJobId: "j-old" });
         analysisApi.jobs.mockImplementation((ids: string[]) =>
@@ -259,9 +278,9 @@ describe("analyzeTracks", () => {
         const upload = deferred<unknown>();
         analysisApi.enqueue.mockReturnValue(upload.promise);
 
-        manager.startPolling();
+        manager.followJobs();
         const running = manager.analyzeTracks([a]);
-        await jest.advanceTimersByTimeAsync(500); // a poll tick while "a" is being uploaded
+        await jest.advanceTimersByTimeAsync(500); // the stream opens while "a" is being uploaded
         expect(status("a")).toBe("queued");
         expect(analysisApi.jobs.mock.calls.flat(2)).not.toContain("j-old");
 
@@ -295,11 +314,11 @@ describe("retryFailed", () => {
     });
 });
 
-describe("job polling", () => {
+describe("job results", () => {
     it("gives back tracks whose upload was interrupted (app closed during a batch)", async () => {
         track("a", { analysisStatus: "queued" }); // queued, but never uploaded
         track("b", { analysisStatus: "queued", isAnalyzed: true });
-        manager.startPolling();
+        manager.followJobs();
         await jest.advanceTimersByTimeAsync(500);
         expect(status("a")).toBe("none");
         expect(status("b")).toBe("done");
@@ -308,7 +327,7 @@ describe("job polling", () => {
     it("gives back tracks whose job the server does not know (e.g. another account)", async () => {
         track("a", { analysisStatus: "queued", analysisJobId: "j-foreign" });
         analysisApi.jobs.mockResolvedValue([]);
-        manager.startPolling();
+        manager.followJobs();
         await jest.advanceTimersByTimeAsync(500);
         expect(status("a")).toBe("none");
         expect(mockTracks.get("a")!.analysisJobId).toBeUndefined();
@@ -328,7 +347,7 @@ describe("job polling", () => {
             if (t.assetId === "a") throw new TypeError("result.themes is undefined");
             mockTracks.set(t.assetId, { ...t, analysisStatus: "done", isAnalyzed: true });
         });
-        manager.startPolling();
+        manager.followJobs();
         await jest.advanceTimersByTimeAsync(500);
         expect(status("b")).toBe("done");
         expect(status("a")).toBe("failed");
@@ -339,7 +358,7 @@ describe("job polling", () => {
         analysisApi.jobs.mockResolvedValue([
             job("j-a", "a", { status: "failed", error: "WorkerError: 500 Internal Server Error" }),
         ]);
-        manager.startPolling();
+        manager.followJobs();
         await jest.advanceTimersByTimeAsync(500);
         expect(status("a")).toBe("failed");
         expect(mockTracks.get("a")!.analysisError).toBe(translate("uk", "ai.error.server"));
@@ -355,7 +374,7 @@ describe("job polling", () => {
                 result: { ...result, artwork: "https://covers.test/a.jpg" },
             }),
         ]);
-        manager.startPolling();
+        manager.followJobs();
         await jest.advanceTimersByTimeAsync(500);
         // The user renames the track while the cover is downloading.
         mockTracks.set("a", { ...mockTracks.get("a")!, title: "Mine", userEdited: ["title"] });
@@ -364,5 +383,104 @@ describe("job polling", () => {
         expect(applyAnalysisResult).toHaveBeenCalledTimes(1);
         const [applied] = applyAnalysisResult.mock.calls[0] ?? [];
         expect(applied).toMatchObject({ userEdited: ["title"] });
+    });
+
+    describe("sent by the server", () => {
+        const withCover = { ...result, artwork: "https://covers.test/a.jpg" };
+        beforeEach(() => {
+            File.downloadFileAsync.mockResolvedValue({ uri: "file:///art.jpg" });
+            applyAnalysisResult.mockImplementation((t, _result, meta) => {
+                mockTracks.set(t.assetId, {
+                    ...t,
+                    isAnalyzed: true,
+                    analysisStatus: meta.partial ? "processing" : "done",
+                });
+            });
+        });
+
+        it("shows the first stage, then completes it without loading the cover again", async () => {
+            track("a", { analysisStatus: "queued", analysisJobId: "j-a" });
+            analysisApi.jobs.mockResolvedValue([job("j-a", "a")]);
+            manager.followJobs();
+            await jest.advanceTimersByTimeAsync(0);
+
+            stream.send(job("j-a", "a", { status: "processing" }));
+            stream.send(job("j-a", "a", { status: "processing", result: withCover }));
+            await jest.advanceTimersByTimeAsync(0);
+            expect(applyAnalysisResult.mock.lastCall?.[2]).toMatchObject({
+                partial: true,
+                artwork: "file:///art.jpg",
+            });
+            expect(stream.signal.aborted).toBe(false);
+
+            stream.send(job("j-a", "a", { status: "done", result: withCover }));
+            await jest.advanceTimersByTimeAsync(0);
+            expect(applyAnalysisResult).toHaveBeenCalledTimes(2);
+            expect(applyAnalysisResult.mock.lastCall?.[2]).toMatchObject({ partial: false });
+            expect(File.downloadFileAsync).toHaveBeenCalledTimes(1);
+            expect(status("a")).toBe("done");
+            // Nothing is pending any more: the connection is closed.
+            expect(stream.signal.aborted).toBe(true);
+        });
+
+        it("applies stages in order even when the first one waits for its cover", async () => {
+            track("a", { analysisStatus: "processing", analysisJobId: "j-a" });
+            analysisApi.jobs.mockResolvedValue([job("j-a", "a", { status: "processing" })]);
+            const cover = deferred<{ uri: string }>();
+            File.downloadFileAsync.mockReturnValue(cover.promise);
+            manager.followJobs();
+            await jest.advanceTimersByTimeAsync(0);
+
+            stream.send(job("j-a", "a", { status: "processing", result: withCover }));
+            stream.send(job("j-a", "a", { status: "done", result: withCover }));
+            await jest.advanceTimersByTimeAsync(0);
+            cover.resolve({ uri: "file:///art.jpg" });
+            await jest.advanceTimersByTimeAsync(0);
+
+            expect(applyAnalysisResult.mock.calls.map(([, , meta]) => meta.partial)).toEqual([
+                true,
+                false,
+            ]);
+            expect(status("a")).toBe("done");
+        });
+
+        it("goes on with the next job when the screen cannot be refreshed", async () => {
+            track("a", { analysisStatus: "processing", analysisJobId: "j-a" });
+            track("b", { analysisStatus: "processing", analysisJobId: "j-b" });
+            analysisApi.jobs.mockResolvedValue([job("j-a", "a"), job("j-b", "b")]);
+            manager.followJobs();
+            await jest.advanceTimersByTimeAsync(0);
+            const { refreshTracks } = jest.requireMock<{ refreshTracks: jest.Mock }>(
+                "../../src/data/music"
+            );
+            refreshTracks.mockImplementationOnce(() => {
+                throw new Error("database is locked");
+            });
+
+            stream.send(job("j-a", "a", { status: "done", result }));
+            stream.send(job("j-b", "b", { status: "done", result }));
+            await jest.advanceTimersByTimeAsync(0);
+            expect(status("b")).toBe("done");
+        });
+
+        it("keeps a result that arrives before the answer to its upload", async () => {
+            track("first", { analysisStatus: "processing", analysisJobId: "j-first" });
+            analysisApi.jobs.mockResolvedValue([job("j-first", "first")]);
+            manager.followJobs();
+            await jest.advanceTimersByTimeAsync(0);
+            const upload = deferred<unknown>();
+            analysisApi.enqueue.mockReturnValue(upload.promise);
+            const running = manager.analyzeTracks([track("a")]);
+            await jest.advanceTimersByTimeAsync(0);
+
+            stream.send(job("j-a", "a", { status: "done", result }));
+            await jest.advanceTimersByTimeAsync(0);
+            expect(status("a")).toBe("queued");
+
+            upload.resolve(job("j-a", "a"));
+            await running;
+            await jest.advanceTimersByTimeAsync(0);
+            expect(status("a")).toBe("done");
+        });
     });
 });

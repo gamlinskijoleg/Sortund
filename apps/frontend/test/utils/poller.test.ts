@@ -24,7 +24,7 @@ function deferred<T>() {
 }
 
 describe("createPoller", () => {
-    const tick = jest.fn<Promise<PollOutcome>, []>();
+    const tick = jest.fn<Promise<PollOutcome>, [AbortSignal]>();
     const onError = jest.fn();
     const make = () =>
         createPoller({
@@ -128,6 +128,26 @@ describe("createPoller", () => {
         slow.resolve("continue");
         await jest.advanceTimersByTimeAsync(60_000);
         expect(tick).toHaveBeenCalledTimes(1);
+    });
+
+    it("aborts a tick in flight when stopped or sent to the background", async () => {
+        tick.mockImplementation(
+            (signal) =>
+                new Promise((resolve) => {
+                    signal.addEventListener("abort", () => resolve("continue"));
+                })
+        );
+        const poller = make();
+        poller.start();
+        await jest.advanceTimersByTimeAsync(100);
+        setAppState("background");
+        expect(tick.mock.lastCall?.[0].aborted).toBe(true);
+        setAppState("active");
+        await jest.advanceTimersByTimeAsync(1000);
+        expect(tick).toHaveBeenCalledTimes(2);
+        expect(tick.mock.lastCall?.[0].aborted).toBe(false);
+        poller.stop();
+        expect(tick.mock.lastCall?.[0].aborted).toBe(true);
     });
 
     it("keeps exactly one loop when restarted while a tick is in flight", async () => {

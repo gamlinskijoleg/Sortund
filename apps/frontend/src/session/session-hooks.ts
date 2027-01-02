@@ -1,4 +1,4 @@
-import { startPolling, stopPolling, useAnalysisStore } from "../analysis/manager";
+import { followJobs, stopFollowingJobs, useAnalysisStore } from "../analysis/manager";
 import { hasSession } from "../api/client";
 import { onLibraryScanned } from "../data/music";
 import { runNameLookups } from "../library/name-lookup-runner";
@@ -17,14 +17,14 @@ export function registerSessionHooks() {
     onSignedIn(() => {
         // Only when already allowed: the permission is asked when the user starts an analysis.
         void registerForPushNotifications({ askPermission: false });
-        startPolling();
+        followJobs();
         void useAnalysisStore.getState().refreshUsage();
         const user = useAuthStore.getState().user;
         if (user) syncAfterSignIn(user.id);
         void runNameLookups();
     });
     onSignedOut(() => {
-        stopPolling();
+        stopFollowingJobs();
         resetSyncState();
     });
     // Remote data for tracks the last sync could not match is applied once new tracks are scanned.

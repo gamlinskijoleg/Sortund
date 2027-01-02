@@ -12,7 +12,8 @@ export type PollerOptions = {
     firstDelayMs: number;
     /** Delay of the tick after the app returns to the foreground. */
     resumeDelayMs: number;
-    tick: () => Promise<PollOutcome>;
+    /** `signal` aborts when the poller stops or the app goes to the background. */
+    tick: (signal: AbortSignal) => Promise<PollOutcome>;
     onError?: (error: unknown) => void;
 };
 
@@ -34,7 +35,7 @@ export function createPoller(options: PollerOptions): Poller {
     /** Incremented by start() and stop(), so a tick can tell that it outlived its loop. */
     let generation = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let inFlight = false;
+    let inFlight: AbortController | null = null;
     let failures = 0;
     let background = false;
     let appState: { remove: () => void } | null = null;
@@ -53,16 +54,17 @@ export function createPoller(options: PollerOptions): Poller {
     const run = async () => {
         timer = null;
         const loop = generation;
-        inFlight = true;
+        const controller = new AbortController();
+        inFlight = controller;
         let outcome: PollOutcome = "continue";
         try {
-            outcome = await options.tick();
+            outcome = await options.tick(controller.signal);
             failures = 0;
         } catch (error) {
             failures++;
             options.onError?.(error);
         } finally {
-            inFlight = false;
+            inFlight = null;
         }
         if (loop !== generation) {
             // Restarted while this tick was in flight: the new loop could not schedule until now.
@@ -84,6 +86,7 @@ export function createPoller(options: PollerOptions): Poller {
         if (state === "background") {
             background = true;
             clearTimer();
+            inFlight?.abort();
         } else if (state === "active") {
             background = false;
             schedule(options.resumeDelayMs);
@@ -94,6 +97,7 @@ export function createPoller(options: PollerOptions): Poller {
         running = false;
         generation++;
         clearTimer();
+        inFlight?.abort();
         appState?.remove();
         appState = null;
     }

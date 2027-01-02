@@ -3,8 +3,8 @@ jest.mock("@/utils/logger", () => ({
     log: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 jest.mock("../../src/analysis/manager", () => ({
-    startPolling: jest.fn(),
-    stopPolling: jest.fn(),
+    followJobs: jest.fn(),
+    stopFollowingJobs: jest.fn(),
     useAnalysisStore: { getState: () => ({ refreshUsage: jest.fn(() => Promise.resolve()) }) },
 }));
 jest.mock("../../src/notifications/push", () => ({
@@ -41,8 +41,8 @@ const { __hooks } = jest.requireMock<{
     __hooks: { in: (() => void)[]; out: (() => void)[] };
 }>("../../src/store/useAuthStore");
 const manager = jest.requireMock<{
-    startPolling: jest.Mock;
-    stopPolling: jest.Mock;
+    followJobs: jest.Mock;
+    stopFollowingJobs: jest.Mock;
 }>("../../src/analysis/manager");
 const sync = jest.requireMock<{
     syncNow: jest.Mock;
@@ -67,17 +67,17 @@ describe("registerSessionHooks", () => {
         expect(__hooks.out).toHaveLength(1);
     });
 
-    it("starts push, polling and the first sync of the signed-in account", () => {
+    it("starts push, the job stream and the first sync of the signed-in account", () => {
         __hooks.in.forEach((h) => h());
         // No permission prompt right after sign-in (it is asked when an analysis starts).
         expect(push.registerForPushNotifications).toHaveBeenCalledWith({ askPermission: false });
-        expect(manager.startPolling).toHaveBeenCalled();
+        expect(manager.followJobs).toHaveBeenCalled();
         expect(owner.syncAfterSignIn).toHaveBeenCalledWith("user-1");
     });
 
-    it("stops polling and resets the sync state on sign-out", () => {
+    it("closes the job stream and resets the sync state on sign-out", () => {
         __hooks.out.forEach((h) => h());
-        expect(manager.stopPolling).toHaveBeenCalled();
+        expect(manager.stopFollowingJobs).toHaveBeenCalled();
         expect(sync.resetSyncState).toHaveBeenCalled();
     });
 

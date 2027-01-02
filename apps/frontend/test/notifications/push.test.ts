@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 jest.mock("@/utils/logger", () => ({
     log: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
-jest.mock("../../src/analysis/manager", () => ({ pollNow: jest.fn() }));
+jest.mock("../../src/analysis/manager", () => ({ followJobsNow: jest.fn() }));
 jest.mock("../../src/api/endpoints", () => ({
     authApi: { setPushToken: jest.fn(() => Promise.resolve()) },
 }));

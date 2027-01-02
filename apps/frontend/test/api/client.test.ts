@@ -25,6 +25,14 @@ jest.mock("expo-file-system", () => ({
     UploadType: { MULTIPART: 1 },
 }));
 
+const mockStreamingFetch = jest.fn<
+    Promise<unknown>,
+    [string, { headers: Record<string, string>; signal: AbortSignal }]
+>();
+jest.mock("expo/fetch", () => ({
+    fetch: mockStreamingFetch,
+}));
+
 type Client = typeof import("../../src/api/client");
 type Endpoints = typeof import("../../src/api/endpoints");
 
@@ -50,6 +58,7 @@ beforeEach(() => {
     mockStore.clear();
     mockGetItem.mockClear();
     mockUpload.mockReset();
+    mockStreamingFetch.mockReset();
     fetchMock.mockReset();
     globalThis.fetch = fetchMock;
     process.env.EXPO_PUBLIC_API_URL = "https://api.test/";
@@ -184,6 +193,88 @@ describe("uploadFile()", () => {
             .catch((e: unknown) => e);
         expect(error).toBeInstanceOf(client.ApiError);
         expect(error instanceof client.ApiError && error.code).toBe("LIMIT_EXCEEDED");
+    });
+});
+
+describe("listenToEvents()", () => {
+    /** An open stream the test feeds; it breaks on abort, as Expo's fetch does. */
+    function openStream() {
+        let body!: ReadableStreamDefaultController<Uint8Array>;
+        const stream = new ReadableStream<Uint8Array>({
+            start: (c) => {
+                body = c;
+            },
+        });
+        mockStreamingFetch.mockImplementation((_url: string, init: { signal: AbortSignal }) => {
+            init.signal.addEventListener("abort", () => body.error(new Error("Aborted")));
+            return Promise.resolve({ status: 200, body: stream });
+        });
+        return body;
+    }
+    const callbacks = () => ({
+        onOpen: jest.fn(() => Promise.resolve()),
+        onEvent: jest.fn(),
+    });
+    beforeEach(() => client.saveTokens({ accessToken: "a1", refreshToken: "r1" }));
+
+    it("passes events on once subscribed, also when a letter is split between chunks", async () => {
+        const body = openStream();
+        const on = callbacks();
+        const listening = client.listenToEvents("/events", new AbortController().signal, on);
+        const bytes = new TextEncoder().encode("event: job\ndata: Обійми\n\n");
+        body.enqueue(bytes.slice(0, 18)); // ends inside "О"
+        body.enqueue(bytes.slice(18));
+        body.close();
+        await listening;
+
+        expect(on.onEvent.mock.calls).toEqual([[{ type: "job", data: "Обійми" }]]);
+        expect(on.onOpen.mock.invocationCallOrder[0]).toBeLessThan(
+            on.onEvent.mock.invocationCallOrder[0]!
+        );
+    });
+
+    it("ends when the caller aborts", async () => {
+        openStream();
+        const caller = new AbortController();
+        const on = callbacks();
+        on.onOpen.mockImplementation(() => {
+            caller.abort();
+            return Promise.resolve();
+        });
+        await expect(client.listenToEvents("/events", caller.signal, on)).resolves.toBeUndefined();
+    });
+
+    it("gives up a connection that stays silent longer than the server's pings", async () => {
+        jest.useFakeTimers();
+        const body = openStream();
+        const ended = jest.fn();
+        void client
+            .listenToEvents("/events", new AbortController().signal, callbacks())
+            .then(ended);
+        await jest.advanceTimersByTimeAsync(50_000);
+        body.enqueue(new TextEncoder().encode("event: ping\ndata: \n\n"));
+        await jest.advanceTimersByTimeAsync(50_000);
+        expect(ended).not.toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(10_000);
+        expect(ended).toHaveBeenCalled();
+    });
+
+    it("refreshes an expired access token, and rejects when the stream cannot be opened", async () => {
+        mockStreamingFetch.mockResolvedValue({ status: 401, text: () => Promise.resolve("") });
+        fetchMock.mockResolvedValueOnce(json(200, { accessToken: "a2", refreshToken: "r2" }));
+        const on = callbacks();
+        await expect(
+            client.listenToEvents("/events", new AbortController().signal, on)
+        ).rejects.toMatchObject({ status: 401 });
+        expect(mockStreamingFetch.mock.lastCall?.[1]).toMatchObject({
+            headers: { Authorization: "Bearer a2" },
+        });
+        expect(on.onOpen).not.toHaveBeenCalled();
+
+        mockStreamingFetch.mockRejectedValue(new Error("offline"));
+        await expect(
+            client.listenToEvents("/events", new AbortController().signal, on)
+        ).rejects.toBeInstanceOf(client.NetworkError);
     });
 });
 

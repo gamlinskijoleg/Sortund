@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { api, tokenPairSchema, uploadFile } from "./client";
+import { api, listenToEvents, tokenPairSchema, uploadFile } from "./client";
 
 const userProfileSchema = z.object({
     id: z.string(),
@@ -166,6 +166,17 @@ export const analysisApi = {
     // Job ids are server data stored in SQLite: encoded so they can never change the URL.
     jobs: (ids: string[]) =>
         api(`/analysis/jobs?ids=${ids.map(encodeURIComponent).join(",")}`, z.array(jobSchema)),
+    /** Calls `onJob` with every job of the account as it changes; see `listenToEvents`. */
+    jobEvents: (
+        signal: AbortSignal,
+        { onOpen, onJob }: { onOpen: () => Promise<void>; onJob: (job: Job) => void }
+    ) =>
+        listenToEvents("/analysis/events", signal, {
+            onOpen,
+            onEvent: ({ type, data }) => {
+                if (type === "job") onJob(jobSchema.parse(JSON.parse(data)));
+            },
+        }),
     retry: (id: string) =>
         api(`/analysis/jobs/${encodeURIComponent(id)}/retry`, jobSchema, { method: "POST" }),
     usage: () => api("/analysis/usage", usageSchema),

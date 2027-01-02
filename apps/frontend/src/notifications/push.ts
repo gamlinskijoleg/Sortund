@@ -2,7 +2,7 @@ import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { authApi } from "../api/endpoints";
-import { pollNow } from "../analysis/manager";
+import { followJobsNow } from "../analysis/manager";
 import { log } from "@/utils/logger";
 import { isRecord } from "../utils/guards";
 
@@ -42,7 +42,7 @@ let reportedUnavailable = false;
 /**
  * Registers the device for "analysis finished" pushes. The permission prompt is shown
  * only with `askPermission` (when the user starts an analysis), never right after sign-in.
- * Failures are non-fatal: polling still shows the results while the app is open.
+ * Failures are non-fatal: the event stream still brings the results while the app is open.
  */
 export async function registerForPushNotifications(options: {
     askPermission: boolean;
@@ -79,7 +79,7 @@ export async function registerForPushNotifications(options: {
 /** When a push arrives the job statuses are refreshed immediately. */
 export function listenForAnalysisPushes() {
     const sub = Notifications.addNotificationReceivedListener((n) => {
-        if (n.request.content.data?.type === "analysis_finished") pollNow();
+        if (n.request.content.data?.type === "analysis_finished") followJobsNow();
     });
     return () => sub.remove();
 }
