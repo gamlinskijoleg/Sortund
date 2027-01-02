@@ -5,9 +5,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from huggingface_hub.errors import LocalEntryNotFoundError
+from tokenizers import Tokenizer
+from tokenizers.models import WordLevel
+from tokenizers.pre_tokenizers import WhitespaceSplit
 
 from app.ml import models
-from app.ml.models import load_onnx_models
+from app.ml.models import MAX_TOKENS, TOKENIZER_PAD, TokenizerPadError, load_onnx_models, load_tokenizer
 
 
 @pytest.fixture(autouse=True)
@@ -46,6 +49,32 @@ def test_a_failed_download_is_logged(mocker, caplog, load_audio_models):
     load_onnx_models()
     assert "Failed to download the models" in caplog.text
     load_audio_models.assert_not_called()
+
+
+def save_tokenizer(path, *special):
+    """A real tokenizer file with a tiny vocabulary: the other tests replace the tokenizer with a fake."""
+    vocab = {word: i for i, word in enumerate(["<unk>", *special, "la", "about", "love", "war"])}
+    tokenizer = Tokenizer(WordLevel(vocab, unk_token="<unk>"))
+    tokenizer.pre_tokenizer = WhitespaceSplit()
+    tokenizer.save(str(path))
+    return path
+
+
+def test_tokenizer_cuts_long_lyrics_but_never_the_question(tmp_path):
+    tokenizer = load_tokenizer(save_tokenizer(tmp_path / "tokenizer.json", TOKENIZER_PAD))
+    question = tokenizer.encode("about love", add_special_tokens=False).ids
+
+    long, short = tokenizer.encode_batch([("la " * 500, "about love"), ("la", "about war")])
+
+    assert len(long.ids) == len(short.ids) == MAX_TOKENS  # one matrix width for the batch
+    assert long.ids[-2:] == question
+    assert short.attention_mask == [1] * 3 + [0] * (MAX_TOKENS - 3)
+    assert set(short.ids[3:]) == {1}  # the id of <pad>
+
+
+def test_tokenizer_without_the_pad_token_is_refused(tmp_path):
+    with pytest.raises(TokenizerPadError):
+        load_tokenizer(save_tokenizer(tmp_path / "tokenizer.json"))
 
 
 def test_zero_shot_scores_each_label_by_its_own_entailment(monkeypatch):
