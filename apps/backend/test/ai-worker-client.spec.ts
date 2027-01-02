@@ -63,11 +63,22 @@ describe("AiWorkerClient", () => {
             model_version: "v2",
             fingerprint: "f",
             skip_recognition: "true",
+            skip_themes: "true",
             recognition: JSON.stringify(recognition),
             artist_hint: "muse",
             title_hint: "starlight",
         });
         expect(result).toHaveProperty("lyrics");
+    });
+
+    it("asks for the themes of the lyrics on their own", async () => {
+        const themes = [{ label: "love", confidence: 0.9 }];
+        answer({ themes });
+
+        expect(await client().themes("All you need is love")).toEqual(themes);
+
+        expect(sent().url).toBe("http://worker:8000/v1/themes");
+        expect(await sent().json()).toEqual({ lyrics: "All you need is love" });
     });
 
     it("reports an unreachable worker as 503", async () => {

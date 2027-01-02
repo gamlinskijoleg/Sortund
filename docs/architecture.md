@@ -39,6 +39,14 @@ halves. Accuracy is measured on a golden set of ~1000 real files
    and queues it.
 2. The queue consumer asks the worker for the fingerprint. If the same recording was already analysed
    with the active model, the cached result is returned and **does not count towards the limit**.
-3. Otherwise the worker runs the full pipeline; the result, the embedding and the feature vector are cached.
-4. The app polls job statuses (_queued / processing / done / error_); when the user's queue is empty the
-   backend sends an Expo push notification.
+3. Otherwise the worker runs the pipeline in two stages. The first returns everything but the lyrics'
+   themes; the result (`themes: null`), the embedding and the feature vector are cached and the app
+   already shows them. The second (`/v1/themes`) adds the themes, the slowest step. The job stays
+   _processing_ in between, so a job interrupted by a restart continues with the second stage.
+4. The app does not poll. While it has pending jobs and is in the foreground, it keeps one server-sent
+   event stream open (`GET /analysis/events`); the backend sends a job with its result each time it
+   changes (_queued / processing / done / failed_), and a ping every 25 s. After every (re)connection the
+   app asks once for its pending jobs, so nothing is lost while it was away. The backend ends a stream
+   after 10 min, and the app reconnects with a fresh access token. Events are passed on in the
+   backend's memory: several backend instances would need a shared channel (Postgres `LISTEN/NOTIFY`).
+5. When the user's queue is empty the backend sends an Expo push notification.

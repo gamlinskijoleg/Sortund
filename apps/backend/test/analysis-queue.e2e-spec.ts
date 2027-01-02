@@ -12,6 +12,7 @@ import { AnalysisJob, JobStatus } from "../src/analysis/entities/analysis-job.en
 import { NameLookup } from "../src/analysis/entities/name-lookup.entity";
 import { NameLookupService, lookupKey } from "../src/analysis/name-lookup.service";
 import { PushService } from "../src/analysis/push.service";
+import { isRecord } from "../src/common/types/narrowing";
 import { ModelsService } from "../src/models/models.service";
 import { UsersService } from "../src/users/users.service";
 import { analysisResult, startBackend, type Backend } from "./support/backend";
@@ -212,6 +213,163 @@ describe("analysis queue (PostgreSQL)", () => {
                 const finished = await Promise.all(jobs.map((j) => stored(j.id)));
                 expect(finished.every((j) => j.status === JobStatus.Done)).toBe(true);
             });
+        });
+    });
+
+    describe("themes, the second stage", () => {
+        const themes = [{ label: "love", confidence: 0.9 }];
+        /** What the worker answers for a song with lyrics, or what a cached row holds after stage one. */
+        const unread = (fingerprint: string) => ({
+            ...analysisResult(fingerprint),
+            lyrics: "All you need is love",
+            themes: null,
+            tags: [{ label: "rock", category: "genre", confidence: 0.8 }],
+        });
+        beforeEach(() => {
+            backend.worker.themes.mockReset().mockResolvedValue(themes);
+            backend.worker.analyze.mockImplementation(
+                (_payload: Buffer, _name: string, options: { fingerprint: string }) =>
+                    Promise.resolve(unread(options.fingerprint))
+            );
+        });
+
+        it("offers the result while the themes are worked out, then adds them", async () => {
+            const user = await backend.newUser();
+            const job = await enqueue(user.id, "t");
+            let meanwhile: unknown;
+            backend.worker.themes.mockImplementation(async () => {
+                [meanwhile] = await service.getJobs(user.id, [job.id]);
+                return themes;
+            });
+
+            await processor.process(job.id);
+
+            expect(meanwhile).toMatchObject({
+                finishedAt: null,
+                result: { title: "Song", themes: null },
+            });
+            expect(backend.worker.themes).toHaveBeenCalledWith("All you need is love");
+            const [done] = await service.getJobs(user.id, [job.id]);
+            expect(done).toMatchObject({ status: JobStatus.Done, result: { themes } });
+            expect(done?.result?.tags).toEqual([
+                { label: "rock", category: "genre", confidence: 0.8 },
+                { label: "love", category: "theme", confidence: 0.9 },
+            ]);
+            expect(await service.usage(user.id)).toMatchObject({ used: 1, pending: 0 });
+        });
+
+        it("finishes without themes when they fail, and the next analysis adds them", async () => {
+            backend.worker.themes.mockRejectedValueOnce(new WorkerError("out of memory", 500));
+            const user = await backend.newUser();
+            const first = await enqueue(user.id, "t");
+            await processor.process(first.id);
+            expect(await service.getJobs(user.id, [first.id])).toMatchObject([
+                { status: JobStatus.Done, error: null, result: { title: "Song", themes: null } },
+            ]);
+
+            const second = await enqueue(user.id, "t");
+            await processor.process(second.id);
+
+            expect(await service.getJobs(user.id, [second.id])).toMatchObject([
+                { status: JobStatus.Done, fromCache: true, result: { themes } },
+            ]);
+            expect(backend.worker.analyze).toHaveBeenCalledTimes(1);
+        });
+
+        it("still counts a job that a restart interrupted between the stages", async () => {
+            const user = await backend.newUser();
+            const job = await enqueue(user.id, "t");
+            await processor.process(job.id);
+            // As the crash left it: the first stage is stored, the audio is not freed yet.
+            await dataSource.getRepository(AnalysisJob).update(job.id, {
+                status: JobStatus.Queued,
+                finishedAt: null,
+                payload: fragment,
+            });
+
+            await processor.process(job.id);
+
+            expect(backend.worker.analyze).toHaveBeenCalledTimes(1);
+            expect(await service.usage(user.id)).toMatchObject({ used: 1, pending: 0 });
+        });
+    });
+
+    describe("event stream", () => {
+        /** Opens GET /analysis/events; `next()` is the next event that is not a ping. */
+        async function openStream(accessToken: string) {
+            const abort = new AbortController();
+            const response = await fetch(`${backend.publicApi}/analysis/events`, {
+                headers: { Authorization: `Bearer ${accessToken}` },
+                signal: abort.signal,
+            });
+            const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+            let text = "";
+            const next = async (): Promise<unknown> => {
+                for (;;) {
+                    const end = text.indexOf("\n\n");
+                    if (end < 0) {
+                        const { done, value } = await reader.read();
+                        if (done) return null;
+                        text += value;
+                        continue;
+                    }
+                    const block = text.slice(0, end);
+                    text = text.slice(end + 2);
+                    const data = /^data: (.+)$/m.exec(block)?.[1];
+                    if (/^event: job$/m.test(block) && data) return JSON.parse(data);
+                }
+            };
+            return { response, next, close: () => abort.abort() };
+        }
+
+        it("tells the owner about every stage of a job, and nobody else", async () => {
+            const themes = [{ label: "love", confidence: 0.9 }];
+            backend.worker.themes.mockResolvedValue(themes);
+            backend.worker.analyze.mockResolvedValue({
+                ...analysisResult("unused"),
+                lyrics: "All you need is love",
+                themes: null,
+            });
+            const [owner, stranger] = [await backend.newUser(), await backend.newUser()];
+            const stream = await openStream((await backend.signIn(owner)).accessToken);
+            expect(stream.response.headers.get("content-type")).toContain("text/event-stream");
+
+            const foreign = await enqueue(stranger.id, "t");
+            await processor.process(foreign.id);
+            const job = await enqueue(owner.id, "t");
+            await processor.process(job.id);
+
+            // An event carries the job as it is when it is sent, so a quick job may show later stages early.
+            const last = async () => {
+                for (;;) {
+                    const event = await stream.next();
+                    expect(event).toMatchObject({ id: job.id, trackId: "t" });
+                    if (isRecord(event) && event.status === "done") return event;
+                }
+            };
+            expect(await last()).toMatchObject({
+                status: "done",
+                result: { title: "Song", themes },
+            });
+            stream.close();
+        });
+
+        it("announces failed jobs", async () => {
+            backend.worker.analyze.mockRejectedValue(new WorkerError("boom", 500));
+            const user = await backend.newUser();
+            const statuses: string[] = [];
+            const subscription = service.jobEvents(user.id).subscribe((event) => {
+                if (event.type === "job") statuses.push(event.data.status);
+            });
+
+            await processor.process((await enqueue(user.id, "t")).id);
+
+            await vi.waitFor(() => expect(statuses.at(-1)).toBe(JobStatus.Failed));
+            subscription.unsubscribe();
+        });
+
+        it("needs a session", async () => {
+            await request(backend.publicApi).get("/analysis/events").expect(401);
         });
     });
 

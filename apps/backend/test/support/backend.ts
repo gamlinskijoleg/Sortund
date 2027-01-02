@@ -13,6 +13,7 @@ export function fakeWorker() {
     return {
         fingerprint: vi.fn(),
         analyze: vi.fn(),
+        themes: vi.fn(),
         listModels: vi.fn().mockResolvedValue([]),
         exportModel: vi.fn(),
         uploadModel: vi.fn(),

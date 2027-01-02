@@ -7,6 +7,7 @@ import { NameLookupService } from "./name-lookup.service";
 import { AnalysisService } from "./analysis.service";
 import { AnalysisProcessor } from "./analysis.processor";
 import { AnalysisController } from "./analysis.controller";
+import { JobEvents } from "./job-events";
 import { PushService } from "./push.service";
 import { UsersModule } from "../users/users.module";
 import { ModelsModule } from "../models/models.module";
@@ -18,7 +19,7 @@ import { ModelsModule } from "../models/models.module";
         ModelsModule,
     ],
     controllers: [AnalysisController],
-    providers: [AnalysisService, AnalysisProcessor, PushService, NameLookupService],
+    providers: [AnalysisService, AnalysisProcessor, JobEvents, PushService, NameLookupService],
     exports: [AnalysisService],
 })
 export class AnalysisModule {}

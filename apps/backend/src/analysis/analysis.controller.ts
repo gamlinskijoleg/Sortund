@@ -9,6 +9,7 @@ import {
     ParseUUIDPipe,
     Post,
     Query,
+    Sse,
     UploadedFile,
     UseInterceptors,
 } from "@nestjs/common";
@@ -39,9 +40,10 @@ import {
     Min,
     isUUID,
 } from "class-validator";
+import type { Observable } from "rxjs";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/strategies/jwt.strategy";
-import { AnalysisService, MAX_FRAGMENT_BYTES } from "./analysis.service";
+import { AnalysisService, MAX_FRAGMENT_BYTES, type JobStreamEvent } from "./analysis.service";
 import { NameLookupService } from "./name-lookup.service";
 
 class EnqueueDto {
@@ -185,6 +187,12 @@ export class AnalysisController {
             .filter((s) => isUUID(s))
             .slice(0, 200);
         return this.analysisService.getJobs(user.id, list);
+    }
+
+    @Sse("events")
+    @ApiOperation({ summary: "Server-sent events: `job` when a job of the user changes, `ping`" })
+    events(@CurrentUser() user: AuthenticatedUser): Observable<JobStreamEvent> {
+        return this.analysisService.jobEvents(user.id);
     }
 
     @Post("jobs/:id/retry")

@@ -7,13 +7,16 @@ import { TrackAnalysis } from "./entities/track-analysis.entity";
 import {
     AiWorkerClient,
     FingerprintResult,
+    Themes,
     WorkerAnalysisResult,
     WorkerError,
 } from "../ai-worker/ai-worker.client";
 import { ModelsService } from "../models/models.service";
 import { UsersService } from "../users/users.service";
+import { JobEvents } from "./job-events";
 import { PushService } from "./push.service";
 import { z } from "zod";
+import { isRecord } from "../common/types/narrowing";
 import { returnedRows } from "../common/types/sql";
 
 const STALE_PROCESSING_MS = 15 * 60_000;
@@ -29,6 +32,23 @@ const MAX_ERROR_LENGTH = 2000;
 export const FAILED_PAYLOADS_KEPT_PER_USER = 10;
 export const FAILED_PAYLOAD_TTL_MS = 24 * 60 * 60_000;
 const FAILED_PAYLOAD_SWEEP_MS = 60 * 60_000;
+
+type StoredResult = TrackAnalysis["result"];
+
+/** Lyrics whose themes were left for the second stage (`themes` is null until then). */
+function lyricsWithoutThemes({ result }: TrackAnalysis): string | null {
+    return result.themes === null && typeof result.lyrics === "string" ? result.lyrics : null;
+}
+
+/** The stored result with its themes, which are also tags unless another tag has the same label. */
+export function withThemes(result: StoredResult, themes: Themes): StoredResult {
+    const tags: unknown[] = Array.isArray(result.tags) ? result.tags : [];
+    const labels = new Set(tags.map((tag) => (isRecord(tag) ? tag.label : undefined)));
+    const added = themes
+        .filter((theme) => !labels.has(theme.label))
+        .map((theme) => ({ ...theme, category: "theme" }));
+    return { ...result, themes, tags: [...tags, ...added] };
+}
 
 /**
  * In-process consumer of the Postgres-backed analysis queue.
@@ -55,6 +75,7 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
         private readonly modelsService: ModelsService,
         private readonly usersService: UsersService,
         private readonly push: PushService,
+        private readonly events: JobEvents,
         private readonly dataSource: DataSource,
         config: ConfigService
     ) {
@@ -120,16 +141,21 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
     /** Jobs left in "processing" by a crashed instance go back to the queue (up to MAX_JOB_ATTEMPTS). */
     async requeueStale(): Promise<void> {
         try {
-            await this.dataSource.query(
+            const timedOut: unknown = await this.dataSource.query(
                 `UPDATE analysis_jobs
                  SET status = 'failed',
                      error = 'Analysis timed out after repeated attempts',
                      finished_at = now()
                  WHERE status = 'processing'
                    AND attempts >= $2
-                   AND started_at < now() - ($1 || ' milliseconds')::interval`,
+                   AND started_at < now() - ($1 || ' milliseconds')::interval
+                 RETURNING id, user_id`,
                 [String(STALE_PROCESSING_MS), MAX_JOB_ATTEMPTS]
             );
+            const row = z.object({ id: z.string(), user_id: z.string() });
+            for (const job of returnedRows(timedOut, row)) {
+                this.events.publish(job.user_id, job.id);
+            }
             await this.dataSource.query(
                 `UPDATE analysis_jobs SET status = 'queued', started_at = NULL
                  WHERE status = 'processing'
@@ -190,10 +216,12 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
             this.logger.error(`Could not load job ${jobId}: ${String(error)}`);
             return;
         }
-        if (!job || !job.payload) {
-            await this.fail(jobId, "Audio fragment is missing");
+        if (!job) return;
+        if (!job.payload) {
+            await this.fail(job, "Audio fragment is missing");
             return;
         }
+        this.events.publish(job.userId, job.id);
 
         const started = Date.now();
         try {
@@ -213,25 +241,38 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
                 analysis = await this.storeResult(fp.fingerprint, modelVersion, analysed.result);
             }
 
-            await this.jobs.update(job.id, {
-                status: JobStatus.Done,
-                error: null,
+            const outcome = {
                 fromCache,
-                countsTowardLimit: !fromCache,
+                // A job resumed after a restart finds its own first stage in the cache.
+                countsTowardLimit: job.countsTowardLimit || !fromCache,
                 fingerprint: fp.fingerprint,
                 analysisId: analysis.id,
                 modelVersion,
+            };
+            const unread = lyricsWithoutThemes(analysis);
+            if (unread) {
+                // Everything but the themes is ready: the app shows it while they are worked out.
+                await this.jobs.update(job.id, outcome);
+                this.events.publish(job.userId, job.id);
+                await this.addThemes(analysis, unread);
+            }
+
+            await this.jobs.update(job.id, {
+                ...outcome,
+                status: JobStatus.Done,
+                error: null,
                 payload: null,
                 durationMs: Date.now() - started,
                 finishedAt: new Date(),
             });
+            this.events.publish(job.userId, job.id);
             this.logger.log(
                 `Job ${job.id} done (${fromCache ? "cache" : "analysed"}) in ${Date.now() - started} ms`
             );
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             this.logger.warn(`Job ${job.id} failed: ${message}`);
-            await this.fail(job.id, message, Date.now() - started);
+            await this.fail(job, message, Date.now() - started);
             await this.dropExcessFailedPayloads(job.userId);
         }
 
@@ -297,16 +338,29 @@ export class AnalysisProcessor implements OnModuleInit, OnModuleDestroy {
         return this.analyses.findOneOrFail({ where: { fingerprint, modelVersion } });
     }
 
-    private async fail(jobId: string, message: string, durationMs?: number): Promise<void> {
+    /** Second stage. A failure only leaves the themes out: the next analysis of the recording retries. */
+    private async addThemes(analysis: TrackAnalysis, lyrics: string): Promise<void> {
         try {
-            await this.jobs.update(jobId, {
+            const themes = await this.worker.themes(lyrics);
+            await this.analyses.update(analysis.id, {
+                result: withThemes(analysis.result, themes),
+            });
+        } catch (error) {
+            this.logger.warn(`No themes for analysis ${analysis.id}: ${String(error)}`);
+        }
+    }
+
+    private async fail(job: AnalysisJob, message: string, durationMs?: number): Promise<void> {
+        try {
+            await this.jobs.update(job.id, {
                 status: JobStatus.Failed,
                 error: message.slice(0, MAX_ERROR_LENGTH),
                 durationMs: durationMs ?? null,
                 finishedAt: new Date(),
             });
+            this.events.publish(job.userId, job.id);
         } catch (error) {
-            this.logger.error(`Could not mark job ${jobId} as failed: ${String(error)}`);
+            this.logger.error(`Could not mark job ${job.id} as failed: ${String(error)}`);
         }
     }
 

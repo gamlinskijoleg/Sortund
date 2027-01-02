@@ -6,9 +6,22 @@ import {
     NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
+import {
+    Observable,
+    concatMap,
+    from,
+    ignoreElements,
+    endWith,
+    map,
+    merge,
+    mergeAll,
+    takeUntil,
+    timer,
+} from "rxjs";
 import { DataSource, In, MoreThanOrEqual, Repository } from "typeorm";
 import { ACTIVE_STATUSES, AnalysisJob, JobStatus } from "./entities/analysis-job.entity";
 import { TrackAnalysis } from "./entities/track-analysis.entity";
+import { JobEvents } from "./job-events";
 import { UsersService } from "../users/users.service";
 import { ModelsService } from "../models/models.service";
 import { isRecord } from "../common/types/narrowing";
@@ -17,6 +30,11 @@ import { z } from "zod";
 
 export const SUPPORTED_EXTENSIONS = [".mp3", ".m4a", ".wav", ".ogg", ".flac"];
 export const MAX_FRAGMENT_BYTES = 12 * 1024 * 1024;
+
+/** Proxies and phones drop a connection that stays silent; the app reconnects after 60 s of silence. */
+const PING_INTERVAL_MS = 25_000;
+/** A stream is authorised only when it opens: a blocked user or ended session loses it by then. */
+const MAX_STREAM_MS = 10 * 60_000;
 
 export interface Usage {
     used: number;
@@ -39,6 +57,8 @@ export interface JobDto {
     finishedAt: Date | null;
     result?: Record<string, unknown> | null;
 }
+
+export type JobStreamEvent = { type: "job"; data: JobDto } | { type: "ping"; data: "" };
 
 export function monthBounds(now = new Date()): { start: Date; end: Date } {
     const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -96,6 +116,7 @@ export class AnalysisService {
         private readonly analyses: Repository<TrackAnalysis>,
         private readonly usersService: UsersService,
         private readonly modelsService: ModelsService,
+        private readonly events: JobEvents,
         private readonly dataSource: DataSource
     ) {}
 
@@ -228,6 +249,20 @@ export class AnalysisService {
         if (ids.length === 0) return [];
         const jobs = await this.jobs.find({ where: { userId, id: In(ids) } });
         return this.withResults(jobs);
+    }
+
+    /** The user's jobs with their results, each time one changes. Starts with a ping: "subscribed". */
+    jobEvents(userId: string): Observable<JobStreamEvent> {
+        const changed = this.events.changedJobs(userId);
+        const jobs = changed.pipe(
+            concatMap((jobId) => from(this.getJobs(userId, [jobId])).pipe(mergeAll())),
+            map((data): JobStreamEvent => ({ type: "job", data }))
+        );
+        const pings = timer(0, PING_INTERVAL_MS).pipe(
+            map((): JobStreamEvent => ({ type: "ping", data: "" }))
+        );
+        const shutdown = changed.pipe(ignoreElements(), endWith(true));
+        return merge(jobs, pings).pipe(takeUntil(merge(timer(MAX_STREAM_MS), shutdown)));
     }
 
     async recentJobs(userId: string, limit = 50): Promise<JobDto[]> {

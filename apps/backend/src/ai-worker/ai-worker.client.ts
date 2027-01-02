@@ -23,6 +23,9 @@ const fingerprintResultSchema = z.object({
 });
 export type FingerprintResult = z.infer<typeof fingerprintResultSchema>;
 
+const themesSchema = z.array(z.object({ label: z.string(), confidence: z.number() }));
+export type Themes = z.infer<typeof themesSchema>;
+
 /**
  * The worker's /v1/analyze-track response. Only the fields the backend relies on are checked;
  * the rest is kept as is, because the whole result is cached and sent to the app.
@@ -183,7 +186,10 @@ export class AiWorkerClient {
         });
     }
 
-    /** Full analysis of a fragment that `fingerprint` has already recognised (or not). */
+    /**
+     * Analysis of a fragment that `fingerprint` has already recognised (or not). Its `themes` are null
+     * when the lyrics still have to be read by `themes()`.
+     */
     analyze(
         payload: Buffer,
         filename: string,
@@ -200,6 +206,7 @@ export class AiWorkerClient {
             fingerprint: options.fingerprint,
             // Shazam already answered in the fingerprint step; "not recognised" is an answer too.
             skip_recognition: "true",
+            skip_themes: "true",
         };
         if (options.recognition) fields.recognition = JSON.stringify(options.recognition);
         if (options.hint) {
@@ -210,6 +217,18 @@ export class AiWorkerClient {
             method: "POST",
             body: this.form(payload, filename, fields),
         });
+    }
+
+    /** What the lyrics are about: the slowest step, so it is not a part of `analyze`. */
+    async themes(lyrics: string): Promise<Themes> {
+        const answer = await this.sendJson(
+            "POST",
+            "/v1/themes",
+            z.object({ themes: themesSchema }),
+            { lyrics },
+            300_000
+        );
+        return answer.themes;
     }
 
     listModels() {
